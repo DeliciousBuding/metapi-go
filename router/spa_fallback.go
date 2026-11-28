@@ -66,7 +66,7 @@ func setupSPAFallback(r chi.Router, distFS fs.FS) {
 			}
 			w.Header().Set("Content-Type", fileType)
 			w.Header().Set("Cache-Control", "no-cache")
-			w.Write(data)
+			_, _ = w.Write(data)
 		})))
 	}
 
@@ -87,7 +87,7 @@ func setupSPAFallback(r chi.Router, distFS fs.FS) {
 			}
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
-			w.Write(data)
+			_, _ = w.Write(data)
 		})))
 	}
 
@@ -99,14 +99,12 @@ func setupSPAFallback(r chi.Router, distFS fs.FS) {
 		}
 		data, err := fs.ReadFile(distFS, "index.html")
 		if err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(`{"error":"Not found"}`))
+			writeAPINotFound(w)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write([]byte(injectCSPNonceMeta(string(data), CSPNonceFromContext(r.Context()))))
+		_, _ = w.Write([]byte(injectCSPNonceMeta(string(data), CSPNonceFromContext(r.Context()))))
 	})))
 }
 
