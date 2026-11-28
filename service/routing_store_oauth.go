@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func (s *ProxyRoutingStore) LoadOAuthRouteUnitSummaries(ctx context.Context, unitIDs []int64) (map[int64]routing.OAuthRouteUnitSummary, error) {
@@ -13,14 +13,10 @@ func (s *ProxyRoutingStore) LoadOAuthRouteUnitSummaries(ctx context.Context, uni
 	if len(unitIDs) == 0 {
 		return result, nil
 	}
-	query, args, err := sqlx.In(`
+	rows, err := s.db.QueryContextIn(ctx, `
 		SELECT id, site_id, provider, name, strategy, enabled
 		FROM oauth_route_units
 		WHERE id IN (?)`, unitIDs)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.queryxContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +36,7 @@ func (s *ProxyRoutingStore) LoadOAuthRouteUnitMembers(ctx context.Context, unitI
 	if len(unitIDs) == 0 {
 		return result, nil
 	}
-	query, args, err := sqlx.In(`
+	rows, err := s.db.QueryContextIn(ctx, `
 		SELECT
 			m.id, m.unit_id, m.account_id, m.sort_order, m.success_count, m.fail_count,
 			m.total_latency_ms, m.total_cost, m.last_used_at, m.last_selected_at, m.last_fail_at,
@@ -51,10 +47,6 @@ func (s *ProxyRoutingStore) LoadOAuthRouteUnitMembers(ctx context.Context, unitI
 		JOIN sites s ON s.id = a.site_id
 		WHERE m.unit_id IN (?)
 		ORDER BY m.unit_id ASC, m.sort_order ASC, m.id ASC`, unitIDs)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.queryxContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +67,7 @@ func (s *ProxyRoutingStore) LoadOAuthRouteUnitMembers(ctx context.Context, unitI
 
 func (s *ProxyRoutingStore) FindRouteIDsByOAuthRouteUnitID(ctx context.Context, unitID int64) ([]int64, error) {
 	var ids []int64
-	err := s.selectContext(ctx, &ids, `SELECT route_id FROM route_channels WHERE oauth_route_unit_id = ?`, unitID)
+	err := s.db.SelectContext(ctx, &ids, `SELECT route_id FROM route_channels WHERE oauth_route_unit_id = ?`, unitID)
 	return ids, err
 }
 
@@ -84,7 +76,7 @@ func (s *ProxyRoutingStore) LoadRouteUnitMemberWithAccount(ctx context.Context, 
 	Account store.Account
 	Unit    store.OAuthRouteUnit
 }, error) {
-	rows, err := s.queryxContext(ctx, `
+	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			m.id, m.unit_id, m.account_id, m.sort_order, m.success_count, m.fail_count,
 			m.total_latency_ms, m.total_cost, m.last_used_at, m.last_selected_at, m.last_fail_at,
@@ -117,7 +109,7 @@ func (s *ProxyRoutingStore) LoadRouteUnitMemberWithAccount(ctx context.Context, 
 	}{Member: member, Account: account, Unit: unit}, rows.Err()
 }
 
-func scanRouteUnitMemberJoin(rows *sqlx.Rows) (store.OAuthRouteUnitMember, store.Account, store.Site, error) {
+func scanRouteUnitMemberJoin(rows *sql.Rows) (store.OAuthRouteUnitMember, store.Account, store.Site, error) {
 	var member store.OAuthRouteUnitMember
 	var account store.Account
 	var site store.Site
@@ -139,7 +131,7 @@ func scanRouteUnitMemberJoin(rows *sqlx.Rows) (store.OAuthRouteUnitMember, store
 	return member, account, site, err
 }
 
-func scanRouteUnitMemberAccountUnit(rows *sqlx.Rows) (store.OAuthRouteUnitMember, store.Account, store.OAuthRouteUnit, error) {
+func scanRouteUnitMemberAccountUnit(rows *sql.Rows) (store.OAuthRouteUnitMember, store.Account, store.OAuthRouteUnit, error) {
 	var member store.OAuthRouteUnitMember
 	var account store.Account
 	var unit store.OAuthRouteUnit

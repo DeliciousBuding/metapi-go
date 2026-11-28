@@ -121,6 +121,32 @@ func (db *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.R
 	return db.DB.ExecContext(ctx, query, args...)
 }
 
+// ExecContextIn expands slice arguments before executing the statement with ctx.
+func (db *DB) ExecContextIn(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	query, args, err := sqlx.In(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return db.ExecContext(ctx, query, args...)
+}
+
+// QueryContext queries rows with ctx, rebinding ? placeholders for PostgreSQL.
+func (db *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if db.Dialect == DialectPostgres {
+		query = db.Rebind(query)
+	}
+	return db.DB.QueryContext(ctx, query, args...)
+}
+
+// QueryContextIn expands slice arguments before querying rows with ctx.
+func (db *DB) QueryContextIn(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	query, args, err := sqlx.In(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return db.QueryContext(ctx, query, args...)
+}
+
 // QueryxContext executes a query and returns sqlx rows, honoring the request
 // context. For PostgreSQL, the query string is rebound from ? to $N
 // placeholders before execution.

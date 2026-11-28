@@ -15,7 +15,7 @@ func (s *ProxyRoutingStore) RecordDirectSuccess(ctx context.Context, itemID int6
 	if latency < 0 || cost < 0 || math.IsNaN(latency) || math.IsInf(latency, 0) || math.IsNaN(cost) || math.IsInf(cost, 0) {
 		return fmt.Errorf("invalid direct upstream observation")
 	}
-	result, err := s.execContext(ctx, `UPDATE upstream_grants SET success_count=success_count+1,
+	result, err := s.db.ExecContext(ctx, `UPDATE upstream_grants SET success_count=success_count+1,
   total_latency_ms=total_latency_ms+?,total_cost=total_cost+?,fail_count=fail_count/2,
   cooldown_until=NULL,cooldown_reason_code=NULL,last_used_at=?
   WHERE id=(SELECT grant_id FROM upstream_group_items WHERE id=?)`, int64(latency), cost, time.Now().UTC().Format(time.RFC3339), itemID)

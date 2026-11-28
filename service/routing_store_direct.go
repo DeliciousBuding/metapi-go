@@ -4,11 +4,10 @@ import (
 	"context"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func (s *ProxyRoutingStore) appendDirectRouteChannels(ctx context.Context, routeIDs []int64, result []routeChannelRow) ([]routeChannelRow, error) {
-	directQuery, directArgs, err := sqlx.In(`
+	directRows, err := s.db.QueryContextIn(ctx, `
 		SELECT i.id, i.priority, i.weight, i.protocol_order, i.association_conditions, i.last_selected_at, grt.id, rg.route_id, ug.id, ug.mode, ug.active_item_id,
 			c.id, c.name, c.base_url, c.dialect, c.provider, c.openai_chat_completion_path, c.openai_response_path,
 			c.anthropic_message_path, c.endpoint_config, c.channel_proxy, c.proxy, c.custom_header, c.param_override, c.request_config, c.rate_limit, c.stream_policy,
@@ -24,10 +23,6 @@ func (s *ProxyRoutingStore) appendDirectRouteChannels(ctx context.Context, route
 		WHERE rg.route_id IN (?) AND ug.enabled = ?
 			AND (ug.mode <> 'manual' OR i.id = ug.active_item_id)
 		ORDER BY i.priority ASC, i.id ASC`, routeIDs, true)
-	if err != nil {
-		return nil, err
-	}
-	directRows, err := s.queryxContext(ctx, directQuery, directArgs...)
 	if err != nil {
 		return nil, err
 	}
