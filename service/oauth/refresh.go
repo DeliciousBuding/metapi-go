@@ -23,9 +23,19 @@ func refreshLeasedAccount(ctx context.Context, db *store.DB, lease *store.Creden
 
 	family, err := acquireRefreshFamily(ctx, db, oauth.Provider, "", oauth.RefreshToken)
 	if err != nil {
+		if ctx.Err() != nil {
+			return refreshResult{AccountID: accountID, Err: ctx.Err()}
+		}
 		return refreshResult{AccountID: accountID, Err: safeAccountRefreshFailure(err)}
 	}
 	defer releaseRefreshFamily(family)
+	if err := ctx.Err(); err != nil {
+		return refreshResult{AccountID: accountID, Err: err}
+	}
+	// Once the issuer can consume the rotating token, finish publishing its
+	// successor even if the scheduler stops or the requesting client leaves.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
 	published := false
 	defer func() {
 		if !published && family.State == "refreshing" {

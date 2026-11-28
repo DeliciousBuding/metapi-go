@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ func TestAccountRefreshFailureDoesNotReturnProviderSecrets(t *testing.T) {
 	})
 	t.Cleanup(server.Close)
 	withCodexTokenURLSwap(t, server.URL)
-	result := doRefreshAccessToken(db, id)
+	result := doRefreshAccessToken(context.Background(), db, id)
 	if result.Err == nil || !strings.Contains(result.Err.Error(), "invalid_grant") {
 		t.Fatal("refresh did not preserve the rejection classification")
 	}

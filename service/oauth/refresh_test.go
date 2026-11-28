@@ -128,8 +128,8 @@ func TestRefreshPromiseBroadcastsResultToAllWaiters(t *testing.T) {
 	p := newRefreshPromise()
 
 	done := make(chan refreshResult, 2)
-	go func() { done <- p.wait() }()
-	go func() { done <- p.wait() }()
+	go func() { done <- p.wait(context.Background()) }()
+	go func() { done <- p.wait(context.Background()) }()
 
 	want := refreshResult{AccountID: 42, AccessToken: "shared-token"}
 	p.resolve(want)
@@ -326,7 +326,7 @@ func insertCodexTestAccount(t *testing.T, db *store.DB, accountKey, extraConfig 
 func TestDoRefreshAccessToken_NoDatabase(t *testing.T) {
 	// Ensure no DB is active so the early-return "database not initialized"
 	// branch is exercised.
-	result := doRefreshAccessToken(nil, 1)
+	result := doRefreshAccessToken(context.Background(), nil, 1)
 	if result.Err == nil {
 		t.Fatal("expected error when database is not initialized")
 	}
@@ -339,7 +339,7 @@ func TestDoRefreshAccessToken_AccountNotFound(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	result := doRefreshAccessToken(db, 99999)
+	result := doRefreshAccessToken(context.Background(), db, 99999)
 	if result.Err == nil {
 		t.Fatal("expected error for missing account")
 	}
@@ -355,7 +355,7 @@ func TestDoRefreshAccessToken_NoRefreshToken(t *testing.T) {
 	extraConfig := `{"oauth":{"provider":"codex","accountId":"acct-no-rt","accountKey":"acct-no-rt"}}`
 	insertCodexTestAccount(t, db, "acct-no-rt", extraConfig)
 
-	result := doRefreshAccessToken(db, 1)
+	result := doRefreshAccessToken(context.Background(), db, 1)
 	if result.Err == nil {
 		t.Fatal("expected error for account without refresh token")
 	}
@@ -395,7 +395,7 @@ func TestDoRefreshAccessToken_Success_Codex(t *testing.T) {
 	extraConfig := `{"oauth":{"provider":"codex","accountId":"acct-refresh-1","accountKey":"acct-refresh-1","refreshToken":"old-codex-rt","planType":"free","email":"old@example.com"}}`
 	accountID := insertCodexTestAccount(t, db, "acct-refresh-1", extraConfig)
 
-	result := doRefreshAccessToken(db, accountID)
+	result := doRefreshAccessToken(context.Background(), db, accountID)
 	if result.Err != nil {
 		t.Fatalf("refresh failed: %v", result.Err)
 	}
@@ -442,7 +442,7 @@ func TestDoRefreshAccessToken_RefreshFails(t *testing.T) {
 	extraConfig := `{"oauth":{"provider":"codex","accountId":"acct-fail","accountKey":"acct-fail","refreshToken":"dead-rt"}}`
 	accountID := insertCodexTestAccount(t, db, "acct-fail", extraConfig)
 
-	result := doRefreshAccessToken(db, accountID)
+	result := doRefreshAccessToken(context.Background(), db, accountID)
 	if result.Err == nil {
 		t.Fatal("expected refresh error to propagate")
 	}
@@ -479,7 +479,7 @@ func TestDoRefreshAccessToken_UnknownProvider(t *testing.T) {
 	}
 	accountID, _ := res.LastInsertId()
 
-	result := doRefreshAccessToken(db, accountID)
+	result := doRefreshAccessToken(context.Background(), db, accountID)
 	if result.Err == nil {
 		t.Fatal("expected error for unknown provider")
 	}

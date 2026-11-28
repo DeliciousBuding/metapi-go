@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -28,7 +29,7 @@ func TestOAuthAccountSiteQueriesUseExplicitProjection(t *testing.T) {
 		t.Fatalf("insert account: %v", err)
 	}
 
-	rows, err := selectOAuthAccountSiteRows(db, "ORDER BY a.id")
+	rows, err := selectOAuthAccountSiteRows(context.Background(), db, "ORDER BY a.id")
 	if err != nil {
 		t.Fatalf("select OAuth account/site rows: %v", err)
 	}
