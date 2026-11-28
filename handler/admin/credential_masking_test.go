@@ -15,24 +15,24 @@ import (
 
 // ---- test DB fixtures ----
 
-// newSQLiteInMemoryDB returns a real in-memory SQLite *sqlx.DB so tests can
+// newSQLiteInMemoryDB returns a real in-memory SQLite *store.DB so tests can
 // actually execute the SQL produced by store.CredentialFragmentsSelect() against
 // the SQLite dialect. DriverName() reports "sqlite".
-func newSQLiteInMemoryDB(t *testing.T) *sqlx.DB {
+func newSQLiteInMemoryDB(t *testing.T) *store.DB {
 	t.Helper()
 	db, err := sqlx.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open sqlite in-memory: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return db
+	return &store.DB{DB: db, Dialect: store.DialectSQLite}
 }
 
-// newPgxLabeledDB returns a *sqlx.DB whose DriverName() reports "pgx" without
+// newPgxLabeledDB returns a *store.DB whose DriverName() reports "pgx" without
 // needing a running PostgreSQL server. store.CredentialFragmentsSelect() only reads
 // DriverName() for the dialect-selection tests, so no query is ever executed
 // against this handle.
-func newPgxLabeledDB(t *testing.T) *sqlx.DB {
+func newPgxLabeledDB(t *testing.T) *store.DB {
 	t.Helper()
 	sqlx.BindDriver("pgx", sqlx.DOLLAR)
 	rawDB, err := sql.Open("pgx", "postgres://localhost:5432/metapi_test?sslmode=disable")
@@ -40,20 +40,20 @@ func newPgxLabeledDB(t *testing.T) *sqlx.DB {
 		t.Fatalf("open pgx handle: %v", err)
 	}
 	t.Cleanup(func() { _ = rawDB.Close() })
-	return sqlx.NewDb(rawDB, "pgx")
+	return &store.DB{DB: sqlx.NewDb(rawDB, "pgx"), Dialect: store.DialectPostgres}
 }
 
 // newLabeledDB opens a real SQLite in-memory handle but relabels it with an
 // arbitrary driver name. Used to prove that any non-"pgx" driver falls back to
 // the SQLite SUBSTR-based fragment branch. No query is executed against it.
-func newLabeledDB(t *testing.T, driverName string) *sqlx.DB {
+func newLabeledDB(t *testing.T, driverName string) *store.DB {
 	t.Helper()
 	rawDB, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open sqlite handle: %v", err)
 	}
 	t.Cleanup(func() { _ = rawDB.Close() })
-	return sqlx.NewDb(rawDB, driverName)
+	return &store.DB{DB: sqlx.NewDb(rawDB, driverName)}
 }
 
 // ---- store.CredentialFragmentsSelect: dialect string generation ----
@@ -64,18 +64,17 @@ func TestCredentialFragmentsSelectDialects(t *testing.T) {
 	sqliteWant := "SUBSTR(c.secret, 1, 4) AS cred_prefix, SUBSTR(c.secret, -4) AS cred_suffix, LENGTH(c.secret) AS cred_len"
 	pgxWant := "LEFT(c.secret, 4) AS cred_prefix, RIGHT(c.secret, 4) AS cred_suffix, LENGTH(c.secret) AS cred_len"
 
-	var nilDB *sqlx.DB
-
 	cases := []struct {
 		name string
-		db   *sqlx.DB
+		db   *store.DB
 		want string
 	}{
 		{"sqlite_driver", newSQLiteInMemoryDB(t), sqliteWant},
 		{"mysql_driver_falls_back_to_substr", newLabeledDB(t, "mysql"), sqliteWant},
 		{"empty_driver_name_falls_back_to_substr", newLabeledDB(t, ""), sqliteWant},
 		{"pgx_driver_uses_left_right", newPgxLabeledDB(t), pgxWant},
-		{"nil_db_falls_back_to_substr", nilDB, sqliteWant},
+		{"nil_db_falls_back_to_substr", nil, sqliteWant},
+		{"nil_pool_falls_back_to_substr", &store.DB{}, sqliteWant},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -556,7 +556,7 @@ func TestGatewayUserDialectCopyAndReset(t *testing.T) {
 			if err != nil || !slices.Equal(routes, []int64{f.routeA}) {
 				t.Fatalf("copied grants = %v %v", routes, err)
 			}
-			deleted, err := FactoryReset(target.DB)
+			deleted, err := FactoryReset(target)
 			if err != nil || deleted["gateway_users"] != 1 || deleted["gateway_user_groups"] != 2 || deleted["gateway_user_group_route_grants"] != 1 {
 				t.Fatalf("reset gateway identity data = %v %v", deleted, err)
 			}

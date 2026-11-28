@@ -24,19 +24,19 @@ func buildCredentialRefreshLeasesDDL(string) string {
 // CredentialRefreshLease coordinates one persisted credential record across
 // database handles/processes. It is not a refresh-token-family identity.
 type CredentialRefreshLease struct {
-	db          *sqlx.DB
+	db          *DB
 	key, owner  string
 	databaseNow string
 }
 
-func AcquireCredentialRefreshLease(ctx context.Context, db *sqlx.DB, scope string, id int64) (*CredentialRefreshLease, error) {
-	if db == nil || id <= 0 || scope != "account" && scope != "direct" {
+func AcquireCredentialRefreshLease(ctx context.Context, db *DB, scope string, id int64) (*CredentialRefreshLease, error) {
+	if db == nil || db.DB == nil || id <= 0 || scope != "account" && scope != "direct" {
 		return nil, ErrCredentialRefreshLeaseLost
 	}
 	return acquireCredentialRefreshLeaseKey(ctx, db, fmt.Sprintf("%s:%d", scope, id))
 }
 
-func acquireCredentialRefreshLeaseKey(ctx context.Context, db *sqlx.DB, key string) (*CredentialRefreshLease, error) {
+func acquireCredentialRefreshLeaseKey(ctx context.Context, db *DB, key string) (*CredentialRefreshLease, error) {
 	clock := ""
 	switch db.DriverName() {
 	case "sqlite":
@@ -57,7 +57,7 @@ func acquireCredentialRefreshLeaseKey(ctx context.Context, db *sqlx.DB, key stri
 		query := `INSERT INTO credential_refresh_leases(lease_key,owner,expires_at) VALUES(?,?,` + clock + `+180000)
 			ON CONFLICT(lease_key) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
 			WHERE credential_refresh_leases.expires_at<=` + clock
-		result, err := db.ExecContext(waitCtx, db.Rebind(query), lease.key, lease.owner)
+		result, err := db.ExecContext(waitCtx, query, lease.key, lease.owner)
 		if err != nil {
 			if waitCtx.Err() != nil {
 				return nil, waitCtx.Err()
@@ -112,7 +112,7 @@ func (l *CredentialRefreshLease) FenceTx(ctx context.Context, tx *sqlx.Tx) error
 func (l *CredentialRefreshLease) Release() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := l.db.ExecContext(ctx, l.db.Rebind(`DELETE FROM credential_refresh_leases WHERE lease_key=? AND owner=?`), l.key, l.owner)
+	_, err := l.db.ExecContext(ctx, `DELETE FROM credential_refresh_leases WHERE lease_key=? AND owner=?`, l.key, l.owner)
 	if err != nil {
 		return ErrCredentialRefreshLeaseLost
 	}

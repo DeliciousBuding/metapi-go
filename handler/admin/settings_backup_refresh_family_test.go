@@ -17,7 +17,7 @@ func TestRefreshFamilyPortableRestoreRetainsUncertainty(t *testing.T) {
 			source := catalogTestDB(t, dialect, ":memory:")
 			scope := `["codex","synthetic-client"]`
 			fingerprint := store.OAuthRefreshFingerprint(scope, "synthetic-restore-token")
-			family, err := store.AcquireCredentialRefreshFamily(context.Background(), source.DB, scope, fingerprint, store.CredentialRefreshConsumable)
+			family, err := store.AcquireCredentialRefreshFamily(context.Background(), source, scope, fingerprint, store.CredentialRefreshConsumable)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func TestRefreshFamilyPortableRestoreRetainsUncertainty(t *testing.T) {
 				if _, err := importBackupTables(target, tables, true); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := store.AcquireCredentialRefreshFamily(context.Background(), target.DB, scope, fingerprint, store.CredentialRefreshConsumable); !errors.Is(err, store.ErrRefreshUncertain) {
+				if _, err := store.AcquireCredentialRefreshFamily(context.Background(), target, scope, fingerprint, store.CredentialRefreshConsumable); !errors.Is(err, store.ErrRefreshUncertain) {
 					t.Fatalf("restore lost uncertainty: %v", err)
 				}
 			}
@@ -74,7 +74,7 @@ func TestRefreshFamilyImportCannotDowngradeTargetFacts(t *testing.T) {
 			scope := `["codex","synthetic-client"]`
 			oldFingerprint := store.OAuthRefreshFingerprint(scope, "synthetic-old-token")
 			nextFingerprint := store.OAuthRefreshFingerprint(scope, "synthetic-next-token")
-			family, err := store.AcquireCredentialRefreshFamily(context.Background(), db.DB, scope, oldFingerprint, store.CredentialRefreshConsumable)
+			family, err := store.AcquireCredentialRefreshFamily(context.Background(), db, scope, oldFingerprint, store.CredentialRefreshConsumable)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +95,7 @@ func TestRefreshFamilyImportCannotDowngradeTargetFacts(t *testing.T) {
 			if err := family.Release(); err != nil {
 				t.Fatal(err)
 			}
-			next, err := store.AcquireCredentialRefreshFamily(context.Background(), db.DB, scope, nextFingerprint, store.CredentialRefreshConsumable)
+			next, err := store.AcquireCredentialRefreshFamily(context.Background(), db, scope, nextFingerprint, store.CredentialRefreshConsumable)
 			if err != nil {
 				t.Fatal(err)
 			}

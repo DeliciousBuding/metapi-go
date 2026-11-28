@@ -1,10 +1,6 @@
 package store
 
-import (
-	"fmt"
-
-	"github.com/jmoiron/sqlx"
-)
+import "fmt"
 
 // ProbeHistoryRow is one model_probe_results row projected for the health
 // bar: newest-first within its entity group (probe_rank 1 = latest).
@@ -23,7 +19,7 @@ type ProbeHistoryRow struct {
 // (entityColumn = "channel_id" | "account_id") in one window-function query
 // that runs on both SQLite and PostgreSQL. Rows are ordered by entity, then
 // newest first. Entities without any probe results are simply absent.
-func RecentProbeHistory(db *sqlx.DB, entityColumn string, limit int) ([]ProbeHistoryRow, error) {
+func RecentProbeHistory(db *DB, entityColumn string, limit int) ([]ProbeHistoryRow, error) {
 	switch entityColumn {
 	case "channel_id", "account_id":
 	default:
@@ -41,7 +37,7 @@ func RecentProbeHistory(db *sqlx.DB, entityColumn string, limit int) ([]ProbeHis
 		ORDER BY entity_id ASC, probe_rank ASC`, entityColumn)
 
 	var rows []ProbeHistoryRow
-	if err := db.Select(&rows, db.Rebind(query), limit); err != nil {
+	if err := db.Select(&rows, query, limit); err != nil {
 		return nil, err
 	}
 	return rows, nil
