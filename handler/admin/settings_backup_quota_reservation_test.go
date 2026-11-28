@@ -126,15 +126,12 @@ func runBackupQuotaReservationRestore(t *testing.T, source, target *store.DB) {
 	// admission middleware. The restored usage leaves one of two request slots,
 	// so the first probe must be admitted and settle its own hold (as the
 	// completion path does), and the second must be denied with 429.
-	previousDB := store.GetDB()
-	store.OverrideDB(target)
-	t.Cleanup(func() { store.OverrideDB(previousDB) })
 	previousRuntime := config.RuntimeSafe()
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() { config.SetRuntime(previousRuntime) })
 
 	router := chi.NewRouter()
-	router.Use(auth.ProxyAuth(store.GetDB()))
+	router.Use(auth.ProxyAuth(target))
 	router.Get("/probe", func(w http.ResponseWriter, r *http.Request) {
 		pac := auth.GetProxyAuth(r.Context())
 		if pac == nil || pac.KeyID == nil || pac.QuotaReservationID == "" {
@@ -143,7 +140,7 @@ func runBackupQuotaReservationRestore(t *testing.T, source, target *store.DB) {
 			return
 		}
 		tokens := int64(1)
-		auth.RecordManagedKeyQuotaUsage(store.GetDB(), *pac.KeyID, pac.QuotaReservationID, &tokens, nil)
+		auth.RecordManagedKeyQuotaUsage(target, *pac.KeyID, pac.QuotaReservationID, &tokens, nil)
 		w.WriteHeader(http.StatusOK)
 	})
 	probe := func() *httptest.ResponseRecorder {

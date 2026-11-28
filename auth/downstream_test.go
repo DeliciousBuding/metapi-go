@@ -8,50 +8,11 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 )
 
-// ---------------------------------------------------------------------------
-// Shared test DB helpers (used by proxy_test.go and downstream_test.go)
-// ---------------------------------------------------------------------------
-
-// setupTestDB initializes an in-memory SQLite database and registers it
-// as the singleton via store.EnsureRuntimeDatabase. Returns a cleanup function.
-func setupTestDB(t *testing.T) {
-	t.Helper()
-
-	// If already initialized from a previous subtest, close first.
-	_ = store.CloseDatabase()
-
-	cfg := &config.Config{DataDir: t.TempDir()}
-	rt := &config.RuntimeSettings{DbType: "sqlite", DbUrl: ":memory:"}
-	if err := store.EnsureRuntimeDatabase(cfg, rt); err != nil {
-		t.Fatalf("failed to init test DB: %v", err)
-	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-}
-
-// testDB returns the current active test database. Fails the test if DB is nil.
-func testDB(t *testing.T) *store.DB {
-	t.Helper()
-	db := store.GetDB()
-	if db == nil {
-		t.Fatal("test database not initialized — call setupTestDB first")
-	}
-	return db
-}
-
-// ---------------------------------------------------------------------------
-// Downstream token auth — DB-backed tests
-// ---------------------------------------------------------------------------
-
-// Ensure the DB is initialized for all tests in this file and proxy_test.go.
-// TestMain would be another option, but we use a simple init approach: each test
-// that needs the DB calls setupTestDB.
-
 func TestGetManagedKeyByToken_Found(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -82,9 +43,9 @@ func TestGetManagedKeyByToken_Found(t *testing.T) {
 }
 
 func TestGetManagedKeyByToken_NotFound(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 
-	view, err := getManagedKeyByToken(testDB(t), "sk-does-not-exist")
+	view, err := getManagedKeyByToken(db, "sk-does-not-exist")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken should not error on not found: %v", err)
 	}
@@ -94,10 +55,10 @@ func TestGetManagedKeyByToken_NotFound(t *testing.T) {
 }
 
 func TestGetManagedKeyByToken_NoRows(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 
 	// Empty table → no rows
-	view, err := getManagedKeyByToken(testDB(t), "any-key")
+	view, err := getManagedKeyByToken(db, "any-key")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -111,8 +72,7 @@ func TestGetManagedKeyByToken_NoRows(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestDownstreamKeyCRUD_Insert(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -165,8 +125,7 @@ func TestDownstreamKeyCRUD_Insert(t *testing.T) {
 }
 
 func TestDownstreamKeyCRUD_Update(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 
@@ -209,8 +168,7 @@ func TestDownstreamKeyCRUD_Update(t *testing.T) {
 }
 
 func TestDownstreamKeyCRUD_Delete(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -251,8 +209,7 @@ func TestDownstreamKeyCRUD_Delete(t *testing.T) {
 }
 
 func TestDownstreamKeyCRUD_UniqueConstraint(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -286,8 +243,7 @@ func TestDownstreamKeyCRUD_UniqueConstraint(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestExpiration_PastDate(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	expiredAt := "2020-01-01T00:00:00Z" // 6+ years ago
@@ -313,8 +269,7 @@ func TestExpiration_PastDate(t *testing.T) {
 }
 
 func TestExpiration_FutureDate(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	futureExpiry := "2099-12-31T23:59:59Z"
@@ -340,8 +295,7 @@ func TestExpiration_FutureDate(t *testing.T) {
 }
 
 func TestExpiration_NilExpiresAt(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -363,8 +317,7 @@ func TestExpiration_NilExpiresAt(t *testing.T) {
 }
 
 func TestExpiration_InvalidDateFormat(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	invalidDate := "not-a-date"
@@ -392,8 +345,7 @@ func TestExpiration_InvalidDateFormat(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestCostQuota_UnderLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxCost := 100.0
@@ -416,8 +368,7 @@ func TestCostQuota_UnderLimit(t *testing.T) {
 }
 
 func TestCostQuota_AtLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxCost := 50.0
@@ -443,8 +394,7 @@ func TestCostQuota_AtLimit(t *testing.T) {
 }
 
 func TestCostQuota_OverLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxCost := 50.0
@@ -470,8 +420,7 @@ func TestCostQuota_OverLimit(t *testing.T) {
 }
 
 func TestCostQuota_NilMaxCost(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -498,8 +447,7 @@ func TestCostQuota_NilMaxCost(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRequestQuota_UnderLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxReqs := int64(1000)
@@ -522,8 +470,7 @@ func TestRequestQuota_UnderLimit(t *testing.T) {
 }
 
 func TestRequestQuota_AtLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxReqs := int64(500)
@@ -549,8 +496,7 @@ func TestRequestQuota_AtLimit(t *testing.T) {
 }
 
 func TestRequestQuota_OverLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxReqs := int64(100)
@@ -580,8 +526,7 @@ func TestRequestQuota_OverLimit(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestConsumeManagedKeyRequest_AtomicIncrement(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -624,8 +569,7 @@ func TestConsumeManagedKeyRequest_AtomicIncrement(t *testing.T) {
 }
 
 func TestConsumeManagedKeyRequest_RespectsMaxRequests(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -660,8 +604,7 @@ func TestConsumeManagedKeyRequest_RespectsMaxRequests(t *testing.T) {
 
 func TestConsumeManagedKeyRequest_FromNull(t *testing.T) {
 	// used_requests starts as NULL from schema default — COALESCE should handle it
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Insert with explicit NULL used_requests
@@ -691,8 +634,7 @@ func TestConsumeManagedKeyRequest_FromNull(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_PositiveCost(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -722,8 +664,7 @@ func TestRecordManagedKeyCostUsage_PositiveCost(t *testing.T) {
 
 func TestRecordManagedKeyCostUsage_ZeroCost(t *testing.T) {
 	// Zero cost should be skipped (no-op)
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -752,8 +693,7 @@ func TestRecordManagedKeyCostUsage_ZeroCost(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_NegativeCost(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -782,8 +722,7 @@ func TestRecordManagedKeyCostUsage_NegativeCost(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_NaN(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -813,8 +752,7 @@ func TestRecordManagedKeyCostUsage_NaN(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_Inf(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -850,8 +788,7 @@ func TestRecordManagedKeyCostUsage_Inf(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestDisabledKey_Rejected(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -1285,8 +1222,7 @@ func TestParseExcludedCredentialRefs_DefaultApiKey(t *testing.T) {
 // match nothing and allow refs reject every candidate. Regression guard for
 // the #1026 credential dimension.
 func TestGetManagedKeyByToken_CredentialRefsRoundtrip(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	excluded := `[{"kind":"account_token","siteId":11,"accountId":12,"tokenId":13}]`

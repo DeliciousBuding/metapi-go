@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 )
 
 // TestExtractProxyToken_QueryKeyOnlyOnModelListRoutes pins audit L2: the ?key=
@@ -90,12 +91,12 @@ func TestExtractProxyToken_WebSocketSubprotocol(t *testing.T) {
 // the middleware boundary: model-list GETs authenticate from ?key=, every other
 // route still requires a header.
 func TestProxyAuthMiddleware_QueryKeyScopeMatrix(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	config.SetRuntime(proxyCfg("synthetic-global-token"))
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	insertTestKeyWithRPM(t, "sk-query-scope", nil, 0, nil, nil)
+	insertTestKeyWithRPM(t, db, "sk-query-scope", nil, 0, nil, nil)
 
-	handler := ProxyAuth(testDB(t))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -114,12 +115,12 @@ func TestProxyAuthMiddleware_QueryKeyScopeMatrix(t *testing.T) {
 }
 
 func TestProxyAuthMiddleware_WebSocketSubprotocolAuthenticates(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	config.SetRuntime(proxyCfg("synthetic-global-token"))
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	insertTestKeyWithRPM(t, "sk-ws-protocol", nil, 0, nil, nil)
+	insertTestKeyWithRPM(t, db, "sk-ws-protocol", nil, 0, nil, nil)
 
-	handler := ProxyAuth(testDB(t))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 

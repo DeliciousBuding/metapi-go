@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func TestDownstreamQuotaAdmissionAndIncompleteUsage(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	requests := int64(2)
 	tokens := int64(100)
 	cost := 0.5

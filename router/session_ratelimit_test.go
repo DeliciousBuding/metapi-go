@@ -3,11 +3,10 @@ package router
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/web"
 )
 
@@ -26,7 +25,7 @@ func TestFailedAuthIsRateLimited(t *testing.T) {
 		ProxyToken: "proxy-token",
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	r := New(store.GetDB(), cfg, web.Dist)
+	r := New(nil, cfg, web.Dist)
 
 	sawTooMany := false
 	sawAuthFailure := false
@@ -71,16 +70,11 @@ func TestLoginEndpointIsRateLimited(t *testing.T) {
 	config.SetRuntime(&config.RuntimeSettings{
 		AuthToken:  "admin-token",
 		ProxyToken: "proxy-token",
-		DbType:     store.DialectSQLite,
-		DbUrl:      filepath.Join(dataDir, "login-ratelimit.db"),
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
 	// Login needs the session store (503 without one, fail-closed).
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-	r := New(store.GetDB(), cfg, web.Dist)
+	db := sqlitetest.Open(t)
+	r := New(db, cfg, web.Dist)
 
 	sawTooMany := false
 	for i := 0; i < 5; i++ {

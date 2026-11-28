@@ -16,14 +16,10 @@ import (
 )
 
 func TestWireModelProbeScheduler_ProbeMutatesHealth(t *testing.T) {
-	// Create temp dir first so its cleanup is registered early (runs last = after DB close).
 	dataDir := t.TempDir()
 
-	_ = store.CloseDatabase()
 	routing.ResetSiteRuntimeHealthState()
-	// Close DB before TempDir removal (LIFO: this runs before TempDir cleanup).
 	t.Cleanup(func() {
-		_ = store.CloseDatabase()
 		proxyhandler.SetUpstreamConfig(nil)
 		rememberProbeRouter(nil, nil)
 		scheduler.SetGlobalModelProbeScheduler(nil)
@@ -67,10 +63,7 @@ func TestWireModelProbeScheduler_ProbeMutatesHealth(t *testing.T) {
 	t.Cleanup(func() { config.SetRuntime(nil) })
 	config.Set(cfg)
 
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
-	db := store.GetDB()
+	db := openProxyTestDB(t, config.RuntimeSafe())
 
 	// Seed cooling channel so success clears cooldown + stamps probe status.
 	now := time.Now().UTC().Format(time.RFC3339)

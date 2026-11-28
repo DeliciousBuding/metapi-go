@@ -3,12 +3,11 @@ package router
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/web"
 )
 
@@ -25,17 +24,10 @@ func newMonitorWiringRouter(t *testing.T) http.Handler {
 	config.SetRuntime(&config.RuntimeSettings{
 		AuthToken:  "admin-token",
 		ProxyToken: "proxy-token",
-		DbType:     store.DialectSQLite,
-		DbUrl:      filepath.Join(dataDir, "monitor-wiring.db"),
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = store.CloseDatabase()
-	})
-	return New(store.GetDB(), cfg, web.Dist)
+	db := sqlitetest.Open(t)
+	return New(db, cfg, web.Dist)
 }
 
 // TestMonitorProxyReachableWithoutBearerHeader is the monitor-auth

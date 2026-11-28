@@ -22,9 +22,6 @@ func (w *videoTaskBudgetAdmitter) AdmitProxyUserBudget(r *http.Request, _ *Proxy
 
 func TestOwnsDirectVideoTaskExemptsV3AndUserOwnedKeysFromQuota(t *testing.T) {
 	db := sqlitetest.Open(t)
-	prevDB := store.GetDB()
-	store.OverrideDB(db)
-	t.Cleanup(func() { store.OverrideDB(prevDB) })
 
 	now := time.Now().UTC().Format(time.RFC3339)
 
