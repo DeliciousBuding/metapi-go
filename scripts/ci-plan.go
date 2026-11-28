@@ -24,15 +24,18 @@ const module = "github.com/deliciousbuding/metapi-go"
 var packageDir = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
 
 type plan struct {
-	Mode         string          `json:"mode"`
-	Reason       []string        `json:"reason"`
-	Packages     []string        `json:"packages"`
-	LintPackages []string        `json:"lintPackages"`
-	Modules      bool            `json:"modules"`
-	Backend      bool            `json:"backend"`
-	Frontend     bool            `json:"frontend"`
-	AllPackages  bool            `json:"allPackages"`
-	Jobs         map[string]bool `json:"jobs"`
+	Mode             string          `json:"mode"`
+	Reason           []string        `json:"reason"`
+	Packages         []string        `json:"packages"`
+	BehaviorPackages []string        `json:"behaviorPackages"`
+	PGFixture        bool            `json:"pgFixture"`
+	Workflows        bool            `json:"workflows"`
+	LintPackages     []string        `json:"lintPackages"`
+	Modules          bool            `json:"modules"`
+	Backend          bool            `json:"backend"`
+	Frontend         bool            `json:"frontend"`
+	AllPackages      bool            `json:"allPackages"`
+	Jobs             map[string]bool `json:"jobs"`
 }
 
 func git(args ...string) ([]byte, error) {
@@ -124,6 +127,7 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 		}
 	}
 	selected := map[string]bool{}
+	behavior := map[string]bool{}
 	p.AllPackages = mode == "full" || len(changes) == 0
 	if p.AllPackages {
 		p.Reason = append(p.Reason, "full request or no attributable change")
@@ -131,6 +135,29 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 	for _, file := range changes {
 		if strings.ContainsAny(file, "\r\n") {
 			return p, fmt.Errorf("unsupported newline in changed path")
+		}
+		if strings.HasSuffix(file, ".md") && !strings.HasPrefix(file, "web/") {
+			continue
+		}
+		dir := path.Dir(file)
+		if dir == ".github/workflows" && (path.Ext(file) == ".yml" || path.Ext(file) == ".yaml") || file == "scripts/check-workflows.sh" {
+			p.Workflows = true
+		}
+		// Select directly changed owners, including their data fixtures. Reverse
+		// importers are already covered by vet and the nightly integration suite.
+		for pkg := dir; pkg != "."; pkg = path.Dir(pkg) {
+			if imports[pkg] == nil {
+				continue
+			}
+			if pkg == "internal/pgtest" {
+				p.PGFixture = true
+			}
+			for _, owner := range []string{"auth", "scheduler", "store", "config", "internal/ssrf"} {
+				if pkg == owner || strings.HasPrefix(pkg, owner+"/") {
+					behavior[pkg] = true
+				}
+			}
+			break
 		}
 		if file == "go.mod" || file == "go.sum" {
 			p.Modules = true
@@ -154,7 +181,7 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 			} else {
 				selected[dir] = true
 			}
-		case strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "docs/") && !strings.HasSuffix(file, ".go"):
+		case strings.HasPrefix(file, "docs/") && !strings.HasSuffix(file, ".go"):
 			// Documentation always runs the complete docs contract suite below.
 		default:
 			p.AllPackages = true
@@ -182,6 +209,10 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 			p.Packages = append(p.Packages, module+"/"+pkg)
 		}
 	}
+	for pkg := range behavior {
+		p.BehaviorPackages = append(p.BehaviorPackages, "./"+pkg)
+	}
+	sort.Strings(p.BehaviorPackages)
 	sort.Strings(p.Packages)
 	p.Backend = len(p.Packages) > 0
 	if len(selected) > 0 && !p.Backend {
@@ -208,7 +239,7 @@ func (p *plan) finish() {
 		"lint": p.Backend, "vet": p.Backend, "vulncheck": p.Modules,
 		"mod-verify": p.Modules, "secret-scan": p.Mode != "release", "docs-hygiene": p.Mode != "release",
 		"frontend": p.Frontend, "web-dist": p.Backend || p.Frontend,
-		"a11y": false, "test-sqlite": false, "test-pg": false,
+		"a11y": false, "test-sqlite": len(p.BehaviorPackages) > 0, "test-pg": p.PGFixture,
 		"build": p.Backend, "test-e2e": false, "runtime-smoke-matrix": false,
 	}
 }

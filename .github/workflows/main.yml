@@ -231,6 +231,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Validate workflow semantics
+        if: fromJSON(needs.scope.outputs.plan).workflows
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          bash scripts/check-workflows.sh
+          go test ./scripts -count=1 -run '^Test(WorkflowSemanticGate|ReleaseGateWiring)$'
       - name: Repository hygiene gates (Markdown, programme codes, tracked file size)
         run: go test ./docs -count=1
 
@@ -299,22 +306,44 @@ jobs:
           retention-days: 3
 
   a11y:
-    if: ${{ false }}
+    needs: scope
+    if: ${{ fromJSON(needs.scope.outputs.plan).jobs['a11y'] }}
     runs-on: ubuntu-latest
     steps:
       - run: exit 1  # Implemented by nightly.yml; an accidental invocation must fail.
 
   test-sqlite:
-    if: ${{ false }}
+    needs: scope
+    if: ${{ fromJSON(needs.scope.outputs.plan).jobs['test-sqlite'] }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - run: exit 1  # Implemented by nightly.yml; an accidental invocation must fail.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go-toolchain
+      - env:
+          PLAN: ${{ needs.scope.outputs.plan }}
+        run: bash scripts/test-changed-owners.sh <<< "$PLAN"
 
   test-pg:
-    if: ${{ false }}
+    needs: scope
+    if: ${{ fromJSON(needs.scope.outputs.plan).jobs['test-pg'] }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 1s --health-timeout 3s --health-retries 15
     steps:
-      - run: exit 1  # Implemented by nightly.yml; an accidental invocation must fail.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go-toolchain
+      - env:
+          PGPASSWORD: test
+          PG_TEST_DSN: postgres://postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
+        run: go test -count=1 ./internal/pgtest
 
   build:
     if: ${{ needs.scope.outputs.backend == 'true' }}
@@ -331,13 +360,15 @@ jobs:
       - run: go build -trimpath ./cmd/server ./cmd/migrate
 
   test-e2e:
-    if: ${{ false }}
+    needs: scope
+    if: ${{ fromJSON(needs.scope.outputs.plan).jobs['test-e2e'] }}
     runs-on: ubuntu-latest
     steps:
       - run: exit 1  # Implemented by nightly.yml; an accidental invocation must fail.
 
   runtime-smoke-matrix:
-    if: ${{ false }}
+    needs: scope
+    if: ${{ fromJSON(needs.scope.outputs.plan).jobs['runtime-smoke-matrix'] }}
     runs-on: ubuntu-latest
     steps:
       - run: exit 1  # Implemented by nightly.yml; an accidental invocation must fail.

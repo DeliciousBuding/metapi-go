@@ -133,43 +133,76 @@ func TestCITestShardsCLI(t *testing.T) {
 			{name: "sqlite", body: runBody("      - name: Run tests (shard"), wantArgs: "-count=1\n-race\n"},
 			{name: "postgres", body: runBody("      - name: Run PostgreSQL tests (shard"), wantArgs: "-count=1\n-tags=integration\n-p\n1\n"},
 		}
+		// Bash and Python both invoke go. A native executable ensures that both
+		// reach the same fixture on Windows, where Python cannot exec a shebang.
+		toolDir := t.TempDir()
+		source := filepath.Join(toolDir, "stub.go")
+		mustWrite(t, source, []byte(`package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	mode := os.Getenv("STUB_MODE")
+	switch os.Args[1] {
+	case "list":
+		if mode != "list-empty" {
+			for _, pkg := range []string{"a", "b", "c", "d"} {
+				fmt.Println(os.Getenv("STUB_MODULE") + pkg)
+			}
+		}
+		if mode == "list-fail" {
+			os.Exit(17)
+		}
+	case "run":
+		if mode == "selector-empty" {
+			return
+		}
+		if mode == "selector-fail" {
+			fmt.Println(os.Getenv("STUB_MODULE") + "a")
+			os.Exit(17)
+		}
+		cmd := exec.Command(os.Getenv("SELECTOR_BIN"), os.Args[3:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			os.Exit(1)
+		}
+	case "test":
+		if err := os.WriteFile(filepath.Join(os.Getenv("RUNNER_TEMP"), "invoked"), []byte(strings.Join(os.Args[1:], "\n")+"\n"), 0600); err != nil {
+			panic(err)
+		}
+	default:
+		os.Exit(99)
+	}
+}
+`))
+		stubBin := filepath.Join(toolDir, "go")
+		if runtime.GOOS == "windows" {
+			stubBin += ".exe"
+		}
+		if out, err := exec.Command("go", "build", "-o", stubBin, source).CombinedOutput(); err != nil {
+			t.Fatalf("build shard fixture: %v\n%s", err, out)
+		}
 		for _, entry := range entries {
 			workflowBody := strings.NewReplacer(
-				"scripts/ci-test-shards.weights.tsv", weights,
-				"scripts/ci-test-pg.weights.tsv", weights,
+				"scripts/ci-test-shards.weights.tsv", `"$STUB_WEIGHTS"`,
+				"scripts/ci-test-pg.weights.tsv", `"$STUB_WEIGHTS"`,
 			).Replace(entry.body)
 			for _, mode := range []string{"normal", "list-fail", "selector-fail", "selector-empty", "list-empty", "invalid-shard"} {
 				t.Run(entry.name+"/"+mode, func(t *testing.T) {
 					tmp := t.TempDir()
-					stub := `#!/usr/bin/env bash
-set -euo pipefail
-case "$1" in
-  list)
-    if [[ "$STUB_MODE" != list-empty ]]; then printf '%s\n' "${STUB_MODULE}a" "${STUB_MODULE}b" "${STUB_MODULE}c" "${STUB_MODULE}d"; fi
-    if [[ "$STUB_MODE" == list-fail ]]; then exit 17; fi
-    ;;
-  run)
-    if [[ "$STUB_MODE" == selector-empty ]]; then exit 0; fi
-    if [[ "$STUB_MODE" == selector-fail ]]; then printf '%s\n' "${STUB_MODULE}a"; exit 17; fi
-    shift 2
-    "$SELECTOR_BIN" "$@"
-    ;;
-  test) printf '%s\n' "$@" > "$RUNNER_TEMP/invoked" ;;
-  *) exit 99 ;;
-esac
-`
-					goStub := filepath.Join(tmp, "go")
-					mustWrite(t, goStub, []byte(stub))
-					if err := os.Chmod(goStub, 0o755); err != nil {
-						t.Fatal(err)
-					}
 					shard := "0"
 					if mode == "invalid-shard" {
 						shard = "bad"
 					}
 					cmd := exec.Command("bash", "-c", workflowBody)
 					cmd.Dir = root
-					cmd.Env = append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"), "SHARD="+shard, "SHARD_TOTAL=2", "RUNNER_TEMP="+tmp, "STUB_MODE="+mode, "SELECTOR_BIN="+bin, "STUB_MODULE="+shardModule, "PG_SCHEME=postgres", "PG_USER=postgres", "PG_PASSWORD=test", "PG_DATABASE=metapi_test")
+					cmd.Env = append(os.Environ(), "PATH="+toolDir+string(os.PathListSeparator)+os.Getenv("PATH"), "SHARD="+shard, "SHARD_TOTAL=2", "RUNNER_TEMP="+tmp, "STUB_MODE="+mode, "SELECTOR_BIN="+filepath.ToSlash(bin), "STUB_WEIGHTS="+filepath.ToSlash(weights), "STUB_MODULE="+shardModule, "PG_SCHEME=postgres", "PG_USER=postgres", "PG_PASSWORD=test", "PG_DATABASE=metapi_test")
 					out, err := cmd.CombinedOutput()
 					invoked, invocationErr := os.ReadFile(filepath.Join(tmp, "invoked"))
 					if mode == "normal" {
