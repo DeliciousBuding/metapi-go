@@ -1,6 +1,7 @@
 package proxyhandler
 
 import (
+	"container/list"
 	"fmt"
 	"strings"
 	"sync"
@@ -16,13 +17,15 @@ const (
 )
 
 type sessionResponseEntry struct {
+	key         string
 	responseID  string
 	updatedAtMs int64
 }
 
 var (
 	codexSessionResponseMu  sync.Mutex
-	codexSessionResponseIDs = map[string]sessionResponseEntry{}
+	codexSessionRecency     list.List
+	codexSessionResponseIDs = map[string]*list.Element{}
 )
 
 func codexSessionTTL() time.Duration {
@@ -72,21 +75,21 @@ func getCodexSessionResponseID(sessionID string) string {
 	if key == "" {
 		return ""
 	}
-	now := time.Now().UnixMilli()
 	ttl := codexSessionTTL().Milliseconds()
 	codexSessionResponseMu.Lock()
 	defer codexSessionResponseMu.Unlock()
-	sweepExpiredSessionResponseIDsLocked(now, ttl)
-	entry, ok := codexSessionResponseIDs[key]
-	if !ok {
+	elem := codexSessionResponseIDs[key]
+	if elem == nil {
 		return ""
 	}
+	now := time.Now().UnixMilli()
+	entry := elem.Value.(*sessionResponseEntry)
 	if entry.updatedAtMs+ttl <= now {
-		delete(codexSessionResponseIDs, key)
+		removeCodexSessionLocked(elem)
 		return ""
 	}
 	entry.updatedAtMs = now
-	codexSessionResponseIDs[key] = entry
+	codexSessionRecency.MoveToFront(elem)
 	return entry.responseID
 }
 
@@ -96,51 +99,47 @@ func setCodexSessionResponseID(sessionID, responseID string) {
 	if key == "" || rid == "" {
 		return
 	}
-	now := time.Now().UnixMilli()
 	ttl := codexSessionTTL().Milliseconds()
 	codexSessionResponseMu.Lock()
 	defer codexSessionResponseMu.Unlock()
-	sweepExpiredSessionResponseIDsLocked(now, ttl)
-	if len(codexSessionResponseIDs) >= codexSessionMaxKeys {
-		// Drop oldest entry (linear scan; bounded by max keys).
-		var oldestKey string
-		var oldestMs int64
-		for k, e := range codexSessionResponseIDs {
-			if oldestKey == "" || e.updatedAtMs < oldestMs {
-				oldestKey = k
-				oldestMs = e.updatedAtMs
-			}
-		}
-		if oldestKey != "" {
-			delete(codexSessionResponseIDs, oldestKey)
-		}
+	now := time.Now().UnixMilli()
+	if elem := codexSessionResponseIDs[key]; elem != nil {
+		entry := elem.Value.(*sessionResponseEntry)
+		entry.responseID, entry.updatedAtMs = rid, now
+		codexSessionRecency.MoveToFront(elem)
+		return
 	}
-	codexSessionResponseIDs[key] = sessionResponseEntry{responseID: rid, updatedAtMs: now}
+	// Reads and writes both refresh the TTL. Only visit the expired suffix
+	// and, if still at capacity, the least recently used live entry.
+	for oldest := codexSessionRecency.Back(); oldest != nil; oldest = codexSessionRecency.Back() {
+		if len(codexSessionResponseIDs) < codexSessionMaxKeys && oldest.Value.(*sessionResponseEntry).updatedAtMs+ttl > now {
+			break
+		}
+		removeCodexSessionLocked(oldest)
+	}
+	codexSessionResponseIDs[key] = codexSessionRecency.PushFront(&sessionResponseEntry{key: key, responseID: rid, updatedAtMs: now})
+}
+
+func removeCodexSessionLocked(elem *list.Element) {
+	delete(codexSessionResponseIDs, elem.Value.(*sessionResponseEntry).key)
+	codexSessionRecency.Remove(elem)
 }
 
 func clearCodexSessionResponseID(sessionID string) {
 	key := normalizeCodexSessionKey(sessionID)
-	if key == "" {
-		return
-	}
 	codexSessionResponseMu.Lock()
-	delete(codexSessionResponseIDs, key)
-	codexSessionResponseMu.Unlock()
-}
-
-func sweepExpiredSessionResponseIDsLocked(nowMs, ttlMs int64) {
-	for k, e := range codexSessionResponseIDs {
-		if e.updatedAtMs+ttlMs <= nowMs {
-			delete(codexSessionResponseIDs, k)
-		}
+	defer codexSessionResponseMu.Unlock()
+	if elem := codexSessionResponseIDs[key]; elem != nil {
+		removeCodexSessionLocked(elem)
 	}
 }
 
 // ResetCodexSessionResponseStoreForTest clears process-local state (tests only).
 func ResetCodexSessionResponseStoreForTest() {
 	codexSessionResponseMu.Lock()
-	codexSessionResponseIDs = map[string]sessionResponseEntry{}
-	codexSessionResponseMu.Unlock()
+	defer codexSessionResponseMu.Unlock()
+	clear(codexSessionResponseIDs)
+	codexSessionRecency.Init()
 }
 
 // ---- socket session store ----

@@ -185,7 +185,7 @@ func TestModelProbeScheduler_SetEnabledHotToggle(t *testing.T) {
 	runnerRunning := func() bool {
 		s.runner.mu.Lock()
 		defer s.runner.mu.Unlock()
-		return s.runner.running
+		return s.runner.current != nil
 	}
 
 	if runnerRunning() {

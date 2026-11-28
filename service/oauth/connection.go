@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -90,7 +91,7 @@ func ListOauthConnections(db *store.DB, input ListConnectionsInput) (*ListConnec
 		return nil, fmt.Errorf("count oauth accounts: %w", err)
 	}
 
-	rows, err := selectOAuthAccountSiteRows(db, "ORDER BY a.id DESC LIMIT ? OFFSET ?", limit, offset)
+	rows, err := selectOAuthAccountSiteRows(context.Background(), db, "ORDER BY a.id DESC LIMIT ? OFFSET ?", limit, offset)
 	if err != nil {
 		return nil, err
 	}

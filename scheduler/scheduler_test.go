@@ -1536,7 +1536,7 @@ func TestProxyLogRetentionScheduler_DisabledByLogCleanup(t *testing.T) {
 	}
 	time.Sleep(30 * time.Millisecond)
 	s.runner.mu.Lock()
-	started := s.runner.running
+	started := s.runner.current != nil
 	s.runner.mu.Unlock()
 	if started {
 		t.Error("scheduler should be disabled when logCleanup is configured")
@@ -1551,7 +1551,7 @@ func TestProxyLogRetentionScheduler_DisabledByZeroDays(t *testing.T) {
 	ctx := context.Background()
 	_ = s.Start(ctx)
 	s.runner.mu.Lock()
-	started := s.runner.running
+	started := s.runner.current != nil
 	s.runner.mu.Unlock()
 	if started {
 		t.Error("scheduler should be disabled when retention_days=0")
