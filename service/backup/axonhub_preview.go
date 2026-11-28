@@ -42,15 +42,15 @@ func IsAxonHubV14Payload(raw []byte) bool {
 // previous import of the same origin created. It writes nothing.
 func PreviewAxonHubV14(db *store.DB, raw []byte, originKey string) (*AxonHubImportPreview, error) {
 	if err := validateOriginKey(originKey); err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	src, err := ParseAxonHubSource(raw)
 	if err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	plan, err := CompileAxonHubPlan(src)
 	if err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	preview := &AxonHubImportPreview{
 		Source:      AxonHubV14Origin,

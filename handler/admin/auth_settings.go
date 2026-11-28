@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"context"
 	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/auth"
@@ -14,18 +16,20 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// The runtime master token is process-wide. Hold a read lock from login's check
+// through session insertion, and the write lock across rotation and publication.
+var adminCredentialMu sync.RWMutex
+
 // RegisterAuthSettingsRoutes registers all /api/settings/auth routes.
-// sessions may be nil (tests): rotation then skips session revocation.
-func RegisterAuthSettingsRoutes(r chi.Router, db *store.DB, sessions *auth.SessionManager) {
-	handler := &authSettingsHandler{db: db, sessions: sessions}
+func RegisterAuthSettingsRoutes(r chi.Router, db *store.DB) {
+	handler := &authSettingsHandler{db: db}
 
 	r.Get("/api/settings/auth/info", handler.getInfo)
 	r.Post("/api/settings/auth/change", handler.changeToken)
 }
 
 type authSettingsHandler struct {
-	db       *store.DB
-	sessions *auth.SessionManager
+	db *store.DB
 }
 
 // GET /api/settings/auth/info
@@ -70,6 +74,9 @@ func (h *authSettingsHandler) changeToken(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	adminCredentialMu.Lock()
+	defer adminCredentialMu.Unlock()
+
 	// Constant-time compare (matches AdminAuth middleware). Reject unequal
 	// lengths after a dummy compare so length mismatches do not short-circuit
 	// before crypto/subtle.ConstantTimeCompare.
@@ -91,8 +98,8 @@ func (h *authSettingsHandler) changeToken(w http.ResponseWriter, r *http.Request
 	// Persist to settings table before mutating in-memory RuntimeSettings so a
 	// storage failure cannot desynchronize live auth from durable state.
 	now := timeNowUTC()
-	if err := upsertSettingDB(h.db, "auth_token", body.NewToken); err != nil {
-		slog.Error("failed to persist auth_token setting", "error", err)
+	if err := h.rotateToken(r.Context(), body.NewToken); err != nil {
+		slog.Error("master token rotation transaction failed")
 		writeError(w, http.StatusInternalServerError, "Failed to update token")
 		return
 	}
@@ -100,11 +107,6 @@ func (h *authSettingsHandler) changeToken(w http.ResponseWriter, r *http.Request
 	// Publish the rotated token atomically; every subsequent admin/proxy
 	// auth check sees the new value without a restart.
 	config.UpdateRuntime(func(r *config.RuntimeSettings) { r.AuthToken = body.NewToken })
-
-	// #1034: every session was minted against the OLD master token. Revoke
-	// them all — rotation must end every live admin session, full stop.
-	// (nil-safe when sessions are unavailable.)
-	h.sessions.RevokeAll(r.Context())
 
 	// Defense-in-depth: expire HttpOnly meta_monitor_auth so browsers drop the
 	// dead cookie after AuthToken rotation (HMAC already invalidates server-side).
@@ -134,6 +136,21 @@ func (h *authSettingsHandler) changeToken(w http.ResponseWriter, r *http.Request
 		resp["newToken"] = body.NewToken
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *authSettingsHandler) rotateToken(ctx context.Context, token string) error {
+	tx, err := h.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := upsertSettingDB(tx, "auth_token", token); err != nil {
+		return err
+	}
+	if err := auth.RevokeAllAdminSessions(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // constantTimeTokenEqual compares a and b as UTF-8 bytes in constant time when

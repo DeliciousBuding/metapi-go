@@ -121,7 +121,7 @@ var enterpriseAdditiveSteps = []AdditiveStep{
 		// Security: per-downstream-key IP allowlist/blocklist.
 		// ip_allowlist: newline/comma-separated CIDR or exact IPs; empty = unrestricted.
 		// ip_blocklist: same format; deny first (blocklist wins over allowlist).
-		// Enforced at the ProxyAuth edge via auth.parseAllowlist/isIPAllowed.
+		// Enforced at the ProxyAuth edge via the compiled IP policy.
 		Version:     "sc2_010_downstream_key_ip_lists",
 		Description: "downstream_api_keys.ip_allowlist / ip_blocklist TEXT NULL — per-key IP allow/block; empty means unrestricted",
 		Apply: func(db *DB) error {

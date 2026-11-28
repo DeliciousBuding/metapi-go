@@ -65,6 +65,8 @@ func (h *sessionRoutesHandler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "token is required")
 		return
 	}
+	adminCredentialMu.RLock()
+	defer adminCredentialMu.RUnlock()
 	if !constantTimeEqual(config.Runtime().AuthToken, body.Token) {
 		// Same status/message shape as AdminAuth's Bearer rejection so the
 		// sign-in form keeps its existing error classification.
@@ -117,7 +119,10 @@ func (h *sessionRoutesHandler) status(w http.ResponseWriter, r *http.Request) {
 // so the UI can always land on the sign-in page.
 func (h *sessionRoutesHandler) logout(w http.ResponseWriter, r *http.Request) {
 	if cookieToken := auth.SessionCookieFromRequest(r); cookieToken != "" {
-		h.sessions.Revoke(r.Context(), cookieToken)
+		if err := h.sessions.Revoke(r.Context(), cookieToken); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "session store unavailable")
+			return
+		}
 	}
 	auth.ClearSessionCookie(w, r, h.cfg.AdminSessionCookieSecure)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})

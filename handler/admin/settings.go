@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
@@ -25,8 +26,9 @@ func RegisterSettingsRoutes(r chi.Router, db *store.DB, cfg *config.Config) {
 }
 
 type settingsHandler struct {
-	db  *store.DB
-	cfg *config.Config
+	aclMu sync.Mutex // Serialize ACL persistence and publication.
+	db    *store.DB
+	cfg   *config.Config
 }
 
 // GET /api/settings/runtime

@@ -14,10 +14,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/deliciousbuding/metapi-go/internal/trustedproxy"
 )
 
 // SameOriginGuard rejects state-changing requests whose declaring origin does
-// not match the request host. allowedOrigins is an explicit list of extra
+// not match the trusted request scheme and host. allowedOrigins is an explicit list of extra
 // origins (scheme://host[:port]) accepted for deployments that front the API
 // with a different public host; comparison is exact on the serialized origin.
 func SameOriginGuard(allowedOrigins []string) func(http.Handler) http.Handler {
@@ -36,7 +38,7 @@ func SameOriginGuard(allowedOrigins []string) func(http.Handler) http.Handler {
 			}
 
 			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
-				if !originAllowed(origin, r.Host, allowed) {
+				if !originAllowed(origin, r, allowed) {
 					writeCrossSiteRejected(w)
 					return
 				}
@@ -58,18 +60,12 @@ func SameOriginGuard(allowedOrigins []string) func(http.Handler) http.Handler {
 	}
 }
 
-func originAllowed(origin, requestHost string, allowed map[string]bool) bool {
-	if strings.EqualFold(strings.TrimSpace(origin), "null") {
-		return false
+func originAllowed(origin string, r *http.Request, allowed map[string]bool) bool {
+	scheme := "http"
+	if trustedproxy.IsHTTPS(r) {
+		scheme = "https"
 	}
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return false
-	}
-	if allowed[strings.ToLower(parsed.Scheme+"://"+parsed.Host)] {
-		return true
-	}
-	return strings.EqualFold(parsed.Host, requestHost)
+	return strings.EqualFold(origin, scheme+"://"+r.Host) || allowed[strings.ToLower(origin)]
 }
 
 func normalizeOrigin(raw string) (string, bool) {
@@ -77,7 +73,7 @@ func normalizeOrigin(raw string) (string, bool) {
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return "", false
 	}
-	if parsed.Path != "" && parsed.Path != "/" {
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
 		return "", false
 	}
 	return strings.ToLower(parsed.Scheme + "://" + parsed.Host), true

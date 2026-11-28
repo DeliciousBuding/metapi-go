@@ -17,7 +17,7 @@ func ApplyRuntimeSettings(cfg *config.Config, rt *config.RuntimeSettings, settin
 	var unknown []string
 	for key, rawValue := range settingsMap {
 		value := strings.TrimSpace(rawValue)
-		if value == "" {
+		if value == "" && key != "admin_ip_allowlist" {
 			// A blank cell is absent. A JSON empty string is an explicit clear.
 			continue
 		}
@@ -45,10 +45,12 @@ func ApplyRuntimeSettings(cfg *config.Config, rt *config.RuntimeSettings, settin
 		// admin API", so an unparseable value must not wipe a persisted
 		// allowlist: that would silently re-open the control plane on restart.
 		case "admin_ip_allowlist":
-			if list, ok := parseStringListSetting(value); ok {
-				rt.AdminIpAllowlist = list
+			list, err := decodeAdminIPAllowlist(value)
+			rt.AdminIPAllowlistMalformed = err != nil
+			if err != nil {
+				slog.Warn("settings: invalid admin_ip_allowlist; denying admin access", "reason", err)
 			} else {
-				slog.Warn("settings: ignoring invalid admin_ip_allowlist value")
+				rt.AdminIpAllowlist = list
 			}
 
 		// Proxy retry/disable status-code range policy: blank keeps

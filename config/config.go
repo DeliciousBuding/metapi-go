@@ -179,7 +179,13 @@ func Load(env map[string]string) (*Config, *RuntimeSettings) {
 	cfg.RedisURL = firstNonEmpty(get("REDIS_URL"), get("METAPI_REDIS_URL"))
 
 	// ---- §3.12 Admin ----
-	rt.AdminIpAllowlist = parseCsvList(get("ADMIN_IP_ALLOWLIST"))
+	rt.AdminIpAllowlist = []string{}
+	if raw := strings.TrimSpace(get("ADMIN_IP_ALLOWLIST")); raw != "" {
+		rt.AdminIpAllowlist = strings.Split(raw, ",")
+		for i, entry := range rt.AdminIpAllowlist {
+			rt.AdminIpAllowlist[i] = strings.TrimSpace(entry)
+		}
+	}
 	cfg.AdminCorsAllowedOrigins = parseCsvList(get("ADMIN_CORS_ALLOWED_ORIGINS"))
 	cfg.TrustedProxyCidrs = parseCsvList(get("TRUSTED_PROXY_CIDRS"))
 	// Admin/OAuth per-IP token-bucket rate limits. Defaults preserve the

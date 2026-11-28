@@ -39,7 +39,7 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 		originKey := magpieOriginKey(r)
 		preview, err := backupsvc.PreviewMagpieBackup(h.db, raw, passphrase, originKey)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, magpieImportErrorMessage(err))
+			writeBackupImportError(w, err, "magpie preview")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "plan": preview})
@@ -49,7 +49,7 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 		originKey := strings.TrimSpace(r.Header.Get("X-External-Origin-Key"))
 		preview, err := backupsvc.PreviewOctopusV5(h.db, raw, originKey)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeBackupImportError(w, err, "octopus preview")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "plan": preview})
@@ -59,7 +59,7 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 		originKey := strings.TrimSpace(r.Header.Get("X-External-Origin-Key"))
 		preview, err := backupsvc.PreviewAxonHubV14(h.db, raw, originKey)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeBackupImportError(w, err, "axonhub preview")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "plan": preview})
@@ -74,7 +74,7 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 		}
 		preview, err := backupsvc.PreviewTSV21(h.db, raw)
 		if err != nil {
-			writeError(w, backupImportErrorStatus(err), err.Error())
+			writeBackupImportError(w, err, "ts-v2.1 preview")
 			return
 		}
 		response := map[string]any{
@@ -101,7 +101,7 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 
 	plan, err := previewBackupImportTables(h.db, body)
 	if err != nil {
-		writeError(w, backupImportErrorStatus(err), err.Error())
+		writeBackupImportError(w, err, "tables preview")
 		return
 	}
 

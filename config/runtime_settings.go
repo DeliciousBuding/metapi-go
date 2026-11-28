@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"sync"
 	"sync/atomic"
 )
@@ -130,8 +131,10 @@ type RuntimeSettings struct {
 	// low_balance while still receiving token_expired alerts.
 	NotifyTaskToggles map[string]bool
 	// Admin (3 fields)
-	AdminIpAllowlist        []string
-	RoutingFallbackUnitCost float64
+	AdminIpAllowlist          []string
+	AdminIPAllowlistMalformed bool `json:"-"` // Unreadable persisted list; deny until corrected.
+	adminIPPolicy             IPAllowlist
+	RoutingFallbackUnitCost   float64
 	// CacheRatioDefault / CacheRatioClaude override the prompt-cache ratio
 	// fallbacks used when an upstream pricing row omits cache_ratio. 0/missing =
 	// use the code defaults (DefaultCacheRatio=1.0, ClaudeCacheRatio=0.1).
@@ -182,7 +185,7 @@ func SetRuntime(rt *RuntimeSettings) {
 		return
 	}
 	cp := *rt
-	runtimePtr.Store(&cp)
+	publishRuntime(&cp)
 }
 
 // Runtime returns the current immutable runtime-settings snapshot.
@@ -219,5 +222,18 @@ func UpdateRuntime(mutate func(*RuntimeSettings)) {
 		draft = *cur
 	}
 	mutate(&draft)
-	runtimePtr.Store(&draft)
+	publishRuntime(&draft)
 }
+
+func publishRuntime(rt *RuntimeSettings) {
+	rt.adminIPPolicy = IPAllowlist{}
+	if !rt.AdminIPAllowlistMalformed {
+		policy, err := CompileIPAllowlist(rt.AdminIpAllowlist)
+		if err != nil {
+			slog.Error("admin IP allowlist invalid; denying admin access", "reason", err)
+		}
+		rt.adminIPPolicy = policy
+	}
+	runtimePtr.Store(rt)
+}
+func (rt *RuntimeSettings) AllowsAdminIP(ip string) bool { return rt.adminIPPolicy.Allows(ip) }

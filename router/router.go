@@ -155,7 +155,7 @@ func New(db *store.DB, cfg *config.Config, webFS embed.FS) chi.Router {
 			admin.RegisterSchedulerStatusRoutes(r, db)
 			admin.RegisterTestRoutes(r, db, cfg)
 			admin.RegisterSiteAnnouncementsRoutes(r, db)
-			admin.RegisterAuthSettingsRoutes(r, db, sessions)
+			admin.RegisterAuthSettingsRoutes(r, db)
 			admin.RegisterCheckinRoutes(r, db, cfg)
 			admin.RegisterTokenRoutesWithDeps(r, db, tokenRoutesDeps())
 			admin.RegisterChannelTestRoutes(r, db, cfg)
