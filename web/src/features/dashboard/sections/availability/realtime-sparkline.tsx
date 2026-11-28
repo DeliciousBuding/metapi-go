@@ -63,7 +63,7 @@ export function RealtimeSparkline({
         const health = sparkHealthFor(point)
         return (
           <div
-            // eslint-disable-next-line react/no-array-index-key
+            // oxlint-disable-next-line react/no-array-index-key -- each bar is a fixed plot position in a sliding window
             key={index}
             className={cn(
               'min-w-0 flex-1 rounded-sm',

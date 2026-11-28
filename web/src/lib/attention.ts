@@ -1,13 +1,7 @@
-// metapi-go/lib — shared attention-item label localization.
-//
-// The backend attention API (`GET /api/stats/attention`) keeps an English
-// `label` for API compat and ships structured `params` alongside (username /
-// site name / balance / announcement title) so the SPA can re-localize. Both
-// consumers — the header bell popover and the dashboard availability panel —
-// must render through `attentionLabel`; never render `item.label` verbatim.
-// When the params a category needs are missing (old backend, malformed
-// payload) the raw label is used instead of a string with empty
-// placeholders.
+import { queryOptions } from '@tanstack/react-query'
+
+import { api } from './api'
+import { eventTitleSlug } from './event-titles'
 
 /** One attention item from GET /api/stats/attention. */
 export type AttentionItem = {
@@ -24,12 +18,46 @@ export type AttentionItem = {
   params?: Record<string, string | number>
 }
 
-import { eventTitleSlug } from './event-titles'
-
 /** Attention response envelope. */
-export type AttentionResponse = {
+type AttentionResponse = {
   items: AttentionItem[]
   total: number
+}
+
+export const attentionQueryKey = ['dashboard-attention'] as const
+
+export function attentionQuery(limit = 20) {
+  return queryOptions({
+    queryKey: [...attentionQueryKey, limit] as const,
+    queryFn: () => api.getAttention(limit) as Promise<AttentionResponse>,
+  })
+}
+
+export const attentionTone = {
+  critical: { variant: 'destructive', dot: 'bg-destructive' },
+  warning: { variant: 'warning', dot: 'bg-warning' },
+  info: { variant: 'info', dot: 'bg-info' },
+} as const
+
+/** Account/site targets identify the affected entity. Legacy events and
+ * announcements without a row ID are distinguishable only by their payload. */
+export function keyedAttentionItems(items: AttentionItem[]) {
+  const occurrences = new Map<string, number>()
+  return items.map((item) => {
+    let identity: unknown[] = [item.category, item.target]
+    if (item.category === 'event' || item.category === 'site_announcement') {
+      const id =
+        item.params?.[item.category === 'event' ? 'eventId' : 'announcementId']
+      identity =
+        id == null
+          ? [...identity, item.createdAt, item.label, item.severity]
+          : [item.category, String(id)]
+    }
+    const base = JSON.stringify(identity)
+    const occurrence = occurrences.get(base) ?? 0
+    occurrences.set(base, occurrence + 1)
+    return { key: `${base}:${occurrence}`, item }
+  })
 }
 
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string

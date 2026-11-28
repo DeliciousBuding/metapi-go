@@ -13,22 +13,19 @@ import {
   CardContent,
 } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api } from '@/lib/api'
-import { attentionLabel, type AttentionResponse } from '@/lib/attention-label'
+import {
+  attentionLabel,
+  attentionQuery,
+  attentionTone,
+  keyedAttentionItems,
+} from '@/lib/attention'
 
 import { resolveAttentionTarget } from '../../availability/attention-target'
-
-const severityVariant = {
-  critical: 'destructive',
-  warning: 'warning',
-  info: 'info',
-} as const
 
 export function AttentionPanel() {
   const { t } = useTranslation()
   const query = useQuery({
-    queryKey: ['dashboard', 'overview-attention'],
-    queryFn: () => api.getAttention(6) as Promise<AttentionResponse>,
+    ...attentionQuery(6),
     refetchInterval: 60_000,
   })
   const unavailable =
@@ -67,38 +64,35 @@ export function AttentionPanel() {
             {t('dashboard.overviewInsights.attentionEmpty')}
           </p>
         )}
-        {!query.error && (
+        {!query.error && !unavailable && (
           <ul className='divide-border divide-y'>
-            {query.data?.items?.slice(0, 6).map((item, index) => {
-              const target = resolveAttentionTarget(item.target)
-              const label = attentionLabel(item, t)
-              return (
-                <li
-                  // The API has no stable item ID; position distinguishes repeated summaries.
-                  // eslint-disable-next-line react/no-array-index-key
-                  key={`${item.target}-${index}`}
-                  className='flex items-start gap-2 py-2'
-                >
-                  <Badge
-                    variant={severityVariant[item.severity]}
-                    className='mt-0.5 shrink-0'
-                  >
-                    {t(`dashboard.overviewInsights.${item.severity}`)}
-                  </Badge>
-                  {target ? (
-                    <Link
-                      {...target}
-                      className='hover:text-primary flex min-w-0 flex-1 items-start gap-1 text-sm leading-5'
+            {keyedAttentionItems(query.data?.items?.slice(0, 6) ?? []).map(
+              ({ key, item }) => {
+                const target = resolveAttentionTarget(item.target)
+                const label = attentionLabel(item, t)
+                return (
+                  <li key={key} className='flex items-start gap-2 py-2'>
+                    <Badge
+                      variant={attentionTone[item.severity]?.variant}
+                      className='mt-0.5 shrink-0'
                     >
-                      <span className='min-w-0 break-words'>{label}</span>
-                      <ArrowUpRight className='mt-1 ml-auto size-3 shrink-0' />
-                    </Link>
-                  ) : (
-                    <span className='text-sm leading-5'>{label}</span>
-                  )}
-                </li>
-              )
-            })}
+                      {t(`dashboard.overviewInsights.${item.severity}`)}
+                    </Badge>
+                    {target ? (
+                      <Link
+                        {...target}
+                        className='hover:text-primary flex min-w-0 flex-1 items-start gap-1 text-sm leading-5'
+                      >
+                        <span className='min-w-0 break-words'>{label}</span>
+                        <ArrowUpRight className='mt-1 ml-auto size-3 shrink-0' />
+                      </Link>
+                    ) : (
+                      <span className='text-sm leading-5'>{label}</span>
+                    )}
+                  </li>
+                )
+              }
+            )}
           </ul>
         )}
         <Link

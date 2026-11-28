@@ -76,8 +76,9 @@ describe('overview operational insights', () => {
     })
     const { queryClient } = mount(<AttentionPanel />)
     expect(await screen.findAllByRole('listitem')).toHaveLength(3)
+    screen.getByRole('link', { name: 'Another incident' }).focus()
     await act(async () => {
-      queryClient.setQueryData(['dashboard', 'overview-attention'], {
+      queryClient.setQueryData(['dashboard-attention', 6], {
         items: [other, warning],
         total: 2,
       })
@@ -88,6 +89,7 @@ describe('overview operational insights', () => {
       'href',
       '/accounts?accountId=8'
     )
+    expect(within(rows[0]).getByRole('link')).toHaveFocus()
     expect(rows[0]).toHaveTextContent('Another incident')
     expect(rows[1]).toHaveTextContent(/warning/i)
     expect(screen.queryByText(/^critical$/i)).not.toBeInTheDocument()

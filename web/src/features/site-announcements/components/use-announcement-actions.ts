@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/lib/api'
+import { attentionQueryKey } from '@/lib/attention'
 import { toast } from '@/lib/toast'
 
 import { siteAnnouncementsKeys } from '../types'
@@ -13,7 +14,7 @@ export function useAnnouncementActions() {
     void queryClient.invalidateQueries({
       queryKey: siteAnnouncementsKeys.all,
     })
-    void queryClient.invalidateQueries({ queryKey: ['dashboard-attention'] })
+    void queryClient.invalidateQueries({ queryKey: attentionQueryKey })
   }
   const markReadMutation = useMutation({
     mutationFn: async (id: number) => api.markSiteAnnouncementRead(id),
