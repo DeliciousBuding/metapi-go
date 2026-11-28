@@ -103,12 +103,14 @@ func (s *ModelProbeScheduler) Stop() error {
 // as Start). Admin probe-now paths stay available either way.
 func (s *ModelProbeScheduler) SetEnabled(enabled bool) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	config.UpdateRuntime(func(r *config.RuntimeSettings) { r.ModelAvailabilityProbeEnabled = enabled })
 	if !enabled {
 		slog.Info("model-probe: disabled at runtime (probe not enabled)")
-		return s.runner.stop()
+		generation := s.runner.detach()
+		s.mu.Unlock()
+		return generation.drain()
 	}
+	defer s.mu.Unlock()
 	intervalMs := int64(config.MaxInt(s.cfg.ModelAvailabilityProbeIntervalMs, 60_000))
 	interval := time.Duration(intervalMs) * time.Millisecond
 	ctx := s.ctx
