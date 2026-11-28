@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary -- connection-tone uses chained ternaries */
 import { Radio, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -23,6 +22,7 @@ import { formatTimeOfDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { useRealtimeOps } from '../../hooks/use-realtime-ops'
+import type { RealtimeOpsSample } from '../../types'
 import { RealtimeSparkline } from './realtime-sparkline'
 
 function formatRate(rate: number): string {
@@ -54,19 +54,42 @@ function formatUptime(
   })
 }
 
+function connectionStatus({ gaveUp, connected }: RealtimeOpsSample) {
+  if (gaveUp)
+    return {
+      tone: 'border-destructive/40 bg-destructive/5',
+      label: 'dashboard.availability.realtime.statusDisconnected',
+    } as const
+  if (connected)
+    return {
+      tone: 'border-success/40 bg-success/5',
+      label: 'dashboard.availability.realtime.statusLive',
+    } as const
+  return {
+    tone: 'border-border',
+    label: 'dashboard.availability.realtime.statusConnecting',
+  } as const
+}
+
+function indicatorColors({ connected, gaveUp }: RealtimeOpsSample) {
+  if (connected) return { text: 'text-success', dot: 'bg-success' }
+  if (gaveUp) return { text: 'text-destructive', dot: 'bg-destructive' }
+  return {
+    text: 'text-muted-foreground',
+    dot: 'animate-pulse bg-muted-foreground/50',
+  }
+}
+
 export function RealtimeOpsPanel() {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
   const { sample, reconnect, lastFrameAt } = useRealtimeOps()
 
-  const tone = sample.gaveUp
-    ? 'border-destructive/40 bg-destructive/5'
-    : sample.connected
-      ? 'border-success/40 bg-success/5'
-      : 'border-border'
+  const status = connectionStatus(sample)
+  const colors = indicatorColors(sample)
 
   return (
-    <Card className={cn(tone)}>
+    <Card className={cn(status.tone)}>
       <CardHeader className='pb-2'>
         <CardTitle className='flex items-center justify-between'>
           <span className='flex items-center gap-2'>
@@ -76,28 +99,11 @@ export function RealtimeOpsPanel() {
           <span
             className={cn(
               'flex items-center gap-1.5 text-xs font-normal',
-              sample.connected
-                ? 'text-success'
-                : sample.gaveUp
-                  ? 'text-destructive'
-                  : 'text-muted-foreground'
+              colors.text
             )}
           >
-            <span
-              className={cn(
-                'size-2 rounded-full',
-                sample.connected
-                  ? 'bg-success'
-                  : sample.gaveUp
-                    ? 'bg-destructive'
-                    : 'animate-pulse bg-muted-foreground/50'
-              )}
-            />
-            {sample.gaveUp
-              ? t('dashboard.availability.realtime.statusDisconnected')
-              : sample.connected
-                ? t('dashboard.availability.realtime.statusLive')
-                : t('dashboard.availability.realtime.statusConnecting')}
+            <span className={cn('size-2 rounded-full', colors.dot)} />
+            {t(status.label)}
           </span>
         </CardTitle>
         <CardDescription className='text-xs'>

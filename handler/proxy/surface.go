@@ -183,7 +183,7 @@ func PrepareCtx(r *http.Request, cfg SurfConfig) (*Ctx, *SurfResult) {
 
 	// Client detection
 	headers := HeaderMapFromRequest(r.Header)
-	clientCtx := DetectClientContext(cfg.DownstreamPath, headers, body)
+	clientCtx := proxy.DetectClientContext(cfg.DownstreamPath, headers, body)
 
 	maxRetries := cfg.MaxRetries
 	if maxRetries <= 0 {

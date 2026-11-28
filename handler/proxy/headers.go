@@ -10,6 +10,17 @@ import (
 	"github.com/deliciousbuding/metapi-go/proxy"
 )
 
+// HeaderMapFromRequest takes the first value of each non-empty header list.
+func HeaderMapFromRequest(headers map[string][]string) map[string]string {
+	result := make(map[string]string, len(headers))
+	for name, values := range headers {
+		if len(values) > 0 {
+			result[name] = values[0]
+		}
+	}
+	return result
+}
+
 // clientProtocolHeaders are the downstream client headers that carry protocol
 // semantics for the upstream. The data plane builds a fresh upstream request
 // (Content-Type + site custom_headers + the selected account token), so without

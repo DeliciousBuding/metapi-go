@@ -77,7 +77,7 @@ func tryAcquireSchedulerLease(ctx context.Context, db *store.DB, name string) (*
 	}
 
 	key := schedulerLeaseKey(name)
-	conn, err := db.DB.DB.Conn(ctx)
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		noteLeaseAcquireFailure(err)
 		return nil, false, fmt.Errorf("open lease connection: %w", err)
@@ -101,14 +101,8 @@ func shouldUseLocalLease(db *store.DB) bool {
 	if leasePressure.forceLocal.Load() {
 		return true
 	}
-	if db == nil || db.DB == nil || db.DB.DB == nil {
-		return false
-	}
-	// sql.DB.Stats().MaxOpenConnections reflects SetMaxOpenConns.
-	if maxOpen := db.DB.DB.Stats().MaxOpenConnections; maxOpen > 0 && maxOpen <= leaseTinyPoolMaxOpen {
-		return true
-	}
-	return false
+	stats, ok := db.PoolStats()
+	return ok && stats.MaxOpenConnections > 0 && stats.MaxOpenConnections <= leaseTinyPoolMaxOpen
 }
 
 func tryAcquireLocalSchedulerLease(name string) (*schedulerLease, bool, error) {

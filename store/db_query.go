@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -13,6 +14,29 @@ import (
 type DB struct {
 	*sqlx.DB
 	Dialect string
+}
+
+func (db *DB) pool() *sql.DB {
+	if db == nil || db.DB == nil {
+		return nil
+	}
+	return db.DB.DB
+}
+
+// PoolStats returns a snapshot of the connection pool when one is configured.
+func (db *DB) PoolStats() (sql.DBStats, bool) {
+	if pool := db.pool(); pool != nil {
+		return pool.Stats(), true
+	}
+	return sql.DBStats{}, false
+}
+
+// Conn reserves a connection from the pool. The caller must close it after use.
+func (db *DB) Conn(ctx context.Context) (*sql.Conn, error) {
+	if pool := db.pool(); pool != nil {
+		return pool.Conn(ctx)
+	}
+	return nil, errors.New("database connection pool is unavailable")
 }
 
 // Exec executes a query that does not return rows. For PostgreSQL, the query

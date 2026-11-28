@@ -44,9 +44,7 @@ func (h *accountsHandler) listAccounts(w http.ResponseWriter, r *http.Request) {
 	if forceRefresh {
 		globalAccountsCache.clear()
 	}
-	data, cacheHit, err := globalAccountsCache.getOrCompute(func() ([]byte, error) {
-		return h.computeAccountsSnapshot()
-	})
+	data, cacheHit, err := globalAccountsCache.getOrCompute(accountsSnapshotKey, h.computeAccountsSnapshot)
 	if err != nil {
 		slog.Error("Failed to load accounts", "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to load accounts", "errorCode": "resourceLoadFailed"})

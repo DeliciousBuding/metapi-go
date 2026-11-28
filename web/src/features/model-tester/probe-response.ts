@@ -1,5 +1,3 @@
-/* eslint-disable no-nested-ternary -- error-shape selection uses chained ternaries */
-
 import { parseAnyStreamDelta } from './protocol-delta'
 import type { TestResponse } from './types'
 
@@ -29,15 +27,29 @@ type ParsedUpstreamBody = {
 export function extractErrorMessage(payload: unknown): string {
   if (!payload || typeof payload !== 'object') return ''
   const record = payload as Record<string, unknown>
-  const message =
-    typeof record.message === 'string'
-      ? record.message
-      : typeof record.error === 'string'
-        ? record.error
-        : typeof record.error === 'object' && record.error !== null
-          ? (record.error as Record<string, unknown>).message
-          : undefined
-  return typeof message === 'string' ? message : ''
+  if (typeof record.message === 'string') return record.message
+  if (typeof record.error === 'string') return record.error
+  if (
+    record.error &&
+    typeof record.error === 'object' &&
+    'message' in record.error
+  ) {
+    const message = record.error.message
+    if (typeof message === 'string') return message
+  }
+  return ''
+}
+
+function parseFirstByteLatency(value: unknown) {
+  if (value === null) return null
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  return undefined
+}
+
+function parseReportedModel(value: unknown) {
+  if (value === null) return null
+  if (typeof value === 'string') return value.trim() || null
+  return undefined
 }
 
 function parseChatTestHarnessEnvelope(
@@ -66,19 +78,8 @@ function parseChatTestHarnessEnvelope(
     throw new Error('Invalid chat test harness response')
   }
 
-  const firstByteLatencyMs =
-    typeof record.firstByteLatencyMs === 'number' &&
-    Number.isFinite(record.firstByteLatencyMs)
-      ? record.firstByteLatencyMs
-      : record.firstByteLatencyMs === null
-        ? null
-        : undefined
-  const upstreamReportedModel =
-    typeof record.upstreamReportedModel === 'string'
-      ? record.upstreamReportedModel.trim() || null
-      : record.upstreamReportedModel === null
-        ? null
-        : undefined
+  const firstByteLatencyMs = parseFirstByteLatency(record.firstByteLatencyMs)
+  const upstreamReportedModel = parseReportedModel(record.upstreamReportedModel)
   const basis =
     typeof record.basis === 'string' && record.basis.trim().length > 0
       ? record.basis.trim()
