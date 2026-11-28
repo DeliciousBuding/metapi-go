@@ -171,7 +171,7 @@ func (h *accountsHandler) refreshOneAccountHealth(accountID int64) healthRefresh
 		}
 	}
 
-	result, refreshErr := balanceService.RefreshBalance(h.cfg, h.db.DB, accountID)
+	result, refreshErr := balanceService.RefreshBalance(h.cfg, h.db, accountID)
 
 	// Re-read after refresh so state reflects persisted runtimeHealth / status.
 	if updated, loadErr := service.GetAccountWithSiteByID(h.db.DB, accountID); loadErr == nil {

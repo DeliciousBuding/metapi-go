@@ -153,7 +153,7 @@ func pricingCatalogResolver(cfg *config.Config, db *store.DB) *catalogsync.Manag
 	if pricingCatalogManager != nil {
 		return pricingCatalogManager
 	}
-	manager, err := catalogsync.NewManager(db.DB, catalogsync.Options{
+	manager, err := catalogsync.NewManager(db, catalogsync.Options{
 		Interval:            time.Duration(cfg.PricingCatalogRefreshMin) * time.Minute,
 		LegacyURL:           cfg.PricingCatalogURL,
 		SiteSnapshotSource:  &siteSnapshotSource{db: db},

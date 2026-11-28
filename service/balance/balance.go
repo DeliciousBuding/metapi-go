@@ -13,7 +13,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/service"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // IsSiteDisabled checks if a site is disabled.
@@ -91,7 +91,7 @@ func ExplainRefreshFailure(err error) string {
 
 // RefreshBalance refreshes the balance for a single account.
 // Mirrors TS refreshBalance().
-func RefreshBalance(cfg *config.Config, db *sqlx.DB, accountID int64) (*BalanceResult, error) {
+func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
 	aws, err := service.GetAccountWithSiteByID(db, accountID)
 	if err != nil {
 		// A missing row is a legitimate "not found" and the caller answers 404.
@@ -244,7 +244,7 @@ afterRetry:
 
 // RefreshAllBalances refreshes balances for all active accounts.
 // Mirrors TS refreshAllBalances().
-func RefreshAllBalances(cfg *config.Config, db *sqlx.DB) []struct {
+func RefreshAllBalances(cfg *config.Config, db *store.DB) []struct {
 	AccountID int64
 	Balance   *float64
 } {

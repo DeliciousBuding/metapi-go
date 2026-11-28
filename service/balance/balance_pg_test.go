@@ -60,8 +60,8 @@ func TestRecordBalanceSnapshotPostgres(t *testing.T) {
 	}
 
 	// First insert, then a conflicting second insert (UPSERT path).
-	recordBalanceSnapshot(db.DB, accountID, 10.5, 1.25, 0)
-	recordBalanceSnapshot(db.DB, accountID, 9.75, 2.5, 0)
+	recordBalanceSnapshot(db, accountID, 10.5, 1.25, 0)
+	recordBalanceSnapshot(db, accountID, 9.75, 2.5, 0)
 
 	var rows int
 	if err := db.Get(&rows,

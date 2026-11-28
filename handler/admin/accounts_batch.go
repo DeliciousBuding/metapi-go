@@ -61,7 +61,7 @@ func (h *accountsHandler) batchAccounts(w http.ResponseWriter, r *http.Request) 
 		id := int64(rawID)
 
 		if action == "refreshBalance" {
-			result, err := balanceService.RefreshBalance(h.cfg, h.db.DB, id)
+			result, err := balanceService.RefreshBalance(h.cfg, h.db, id)
 			if result == nil && err == nil {
 				failedItems = append(failedItems, map[string]any{"id": id, "message": "Account not found"})
 				continue

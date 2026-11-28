@@ -7,7 +7,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // AccountTodayMetrics holds per-account today truth. Status semantics match
@@ -41,7 +40,7 @@ func legacyCreatedAtExpr(alias string) string {
 // CollectDailySummaryMetrics: same local-day window, same reward parser and
 // income fallback, active sites only. Accounts with no rows today have no
 // entry — callers treat that as 0/complete (real zero, not missing).
-func CollectPerAccountTodayMetrics(db *sqlx.DB, now time.Time) (map[int64]*AccountTodayMetrics, error) {
+func CollectPerAccountTodayMetrics(db *store.DB, now time.Time) (map[int64]*AccountTodayMetrics, error) {
 	dayRange := service.GetLocalDayRangeUTC(now)
 	out := make(map[int64]*AccountTodayMetrics)
 
@@ -51,14 +50,14 @@ func CollectPerAccountTodayMetrics(db *sqlx.DB, now time.Time) (map[int64]*Accou
 		AccountID   int64   `db:"account_id"`
 		ExtraConfig *string `db:"extra_config"`
 	}
-	err := db.Select(&checkinRows, db.Rebind(`
+	err := db.Select(&checkinRows, `
 		SELECT cl.*, a.extra_config FROM checkin_logs cl
 		INNER JOIN accounts a ON cl.account_id = a.id
 		INNER JOIN sites s ON a.site_id = s.id
 		WHERE `+legacyCreatedAtExpr("cl")+` >= ?
 		AND `+legacyCreatedAtExpr("cl")+` < ?
 		AND s.status = 'active'
-	`), dayRange.StartUTC, dayRange.EndUTC)
+	`, dayRange.StartUTC, dayRange.EndUTC)
 	if err != nil {
 		return nil, fmt.Errorf("load per-account checkin logs: %w", err)
 	}
@@ -116,7 +115,7 @@ func CollectPerAccountTodayMetrics(db *sqlx.DB, now time.Time) (map[int64]*Accou
 		TotalCost   float64 `db:"total_cost"`
 	}
 	var proxyRows []proxyAgg
-	err = db.Select(&proxyRows, db.Rebind(`
+	err = db.Select(&proxyRows, `
 		SELECT
 			pl.account_id,
 			COUNT(*) AS total,
@@ -131,7 +130,7 @@ func CollectPerAccountTodayMetrics(db *sqlx.DB, now time.Time) (map[int64]*Accou
 		INNER JOIN sites s ON s.id = a.site_id
 		WHERE pl.created_at >= ? AND pl.created_at < ? AND s.status = 'active'
 		GROUP BY pl.account_id
-	`), dayRange.StartUTC, dayRange.EndUTC)
+	`, dayRange.StartUTC, dayRange.EndUTC)
 	if err != nil {
 		return nil, fmt.Errorf("load per-account proxy metrics: %w", err)
 	}

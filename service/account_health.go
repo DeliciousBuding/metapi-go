@@ -7,7 +7,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // RuntimeHealthState is the health state of an account at runtime.
@@ -54,7 +53,7 @@ type RuntimeHealthInput struct {
 
 // SetAccountRuntimeHealth writes runtime health state into the account's extraConfig.
 // Mirrors TS setAccountRuntimeHealth().
-func SetAccountRuntimeHealth(db *sqlx.DB, accountID int64, entry RuntimeHealthEntry) error {
+func SetAccountRuntimeHealth(db accountQueryExecer, accountID int64, entry RuntimeHealthEntry) error {
 	// Fetch current extraConfig
 	var extraConfig *string
 	err := db.Get(&extraConfig, db.Rebind("SELECT extra_config FROM accounts WHERE id = ?"), accountID)

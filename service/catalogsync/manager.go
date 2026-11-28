@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/service/pricingcatalog"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Manager owns the runtime catalog: the DB registry (Store) plus the
@@ -58,7 +58,7 @@ type Options struct {
 
 // NewManager builds a Manager, seeds the default registry when empty, and
 // wires the provider to the persisted sources. Call Start to begin syncing.
-func NewManager(db *sqlx.DB, opts Options) (*Manager, error) {
+func NewManager(db *store.DB, opts Options) (*Manager, error) {
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()

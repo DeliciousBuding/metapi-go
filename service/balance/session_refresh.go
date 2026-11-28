@@ -12,7 +12,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // sub2apiRefreshSingleflight provides deduplication for concurrent Sub2Api token refreshes.
@@ -50,7 +49,7 @@ func (p *sub2apiRefreshPromise) resolve(result sub2apiRefreshResult) {
 
 // refreshSub2ApiManagedSessionSingleflight refreshes a Sub2Api managed session token.
 // Uses singleflight pattern: concurrent callers for the same accountID wait on the first call.
-func refreshSub2ApiManagedSessionSingleflight(cfg *config.Config, db *sqlx.DB, accountID int64, account *store.Account, site *store.Site, managedAuth map[string]any) (string, error) {
+func refreshSub2ApiManagedSessionSingleflight(cfg *config.Config, db *store.DB, accountID int64, account *store.Account, site *store.Site, managedAuth map[string]any) (string, error) {
 	sub2apiRefreshMu.Lock()
 	if p, ok := sub2apiRefreshInFlight[accountID]; ok {
 		sub2apiRefreshMu.Unlock()
@@ -91,7 +90,7 @@ func shouldAttemptAutoReloginBalance(message string) bool {
 }
 
 // tryAutoReloginBalance attempts re-login for balance refresh.
-func tryAutoReloginBalance(cfg *config.Config, db *sqlx.DB, account *store.Account, site *store.Site) (string, error) {
+func tryAutoReloginBalance(cfg *config.Config, db *store.DB, account *store.Account, site *store.Site) (string, error) {
 	adp := platform.GetAdapter(site.Platform)
 	if adp == nil {
 		return "", fmt.Errorf("no adapter for platform %s", site.Platform)
@@ -123,7 +122,7 @@ func tryAutoReloginBalance(cfg *config.Config, db *sqlx.DB, account *store.Accou
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err = db.Exec(
-		db.Rebind("UPDATE accounts SET access_token = ?, status = ?, updated_at = ? WHERE id = ?"),
+		"UPDATE accounts SET access_token = ?, status = ?, updated_at = ? WHERE id = ?",
 		result.AccessToken, newStatus, now, account.ID,
 	)
 	if err != nil {

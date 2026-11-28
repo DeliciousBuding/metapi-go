@@ -20,7 +20,7 @@ func GetAccountByID(db *sqlx.DB, id int64) (*store.Account, error) {
 }
 
 // GetAccountWithSiteByID reads an account joined with its site (no row lock).
-func GetAccountWithSiteByID(db *sqlx.DB, id int64) (*AccountWithSite, error) {
+func GetAccountWithSiteByID(db accountQueryExecer, id int64) (*AccountWithSite, error) {
 	return getAccountWithSiteBy(db, id, false)
 }
 
@@ -78,7 +78,7 @@ func InsertAccount(db *sqlx.DB, account map[string]any) (int64, error) {
 }
 
 // UpdateAccountFields writes a set of account columns in one UPDATE.
-func UpdateAccountFields(db *sqlx.DB, accountID int64, updates map[string]any) error {
+func UpdateAccountFields(db accountQueryExecer, accountID int64, updates map[string]any) error {
 	return updateAccountFieldsOn(db, accountID, updates)
 }
 

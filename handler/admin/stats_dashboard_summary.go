@@ -91,7 +91,7 @@ func (h *statsHandler) collectDashboardSummary(metrics *dashboardMetrics, now ti
 		metrics.fields["totalCost"] = roundMicro(proxy24h.TotalCost)
 	}
 
-	dailyMetrics, metricsErr := dailyservice.CollectDailySummaryMetrics(h.db.DB, now)
+	dailyMetrics, metricsErr := dailyservice.CollectDailySummaryMetrics(h.db, now)
 	if metricsErr != nil {
 		metrics.markFailed("todayMetricStatus", "load local-day metrics", metricsErr)
 		metrics.fields["todaySpend"] = nil

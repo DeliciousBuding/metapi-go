@@ -12,7 +12,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/service"
 	notifypkg "github.com/deliciousbuding/metapi-go/service/notify"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // TokenExpiredParams holds parameters for reportTokenExpired.
@@ -29,7 +29,7 @@ type TokenExpiredParams struct {
 // this function no-ops unless classification confirms ClassExpired. Generic 401,
 // network, 429, and 5xx must never force-mark accounts.status='expired'.
 // Mirrors TS reportTokenExpired() with a hard mark guard.
-func ReportTokenExpired(cfg *config.RuntimeSettings, db *sqlx.DB, params TokenExpiredParams) {
+func ReportTokenExpired(cfg *config.RuntimeSettings, db *store.DB, params TokenExpiredParams) {
 	if !ShouldMarkAccountExpired(params.HTTPStatus, params.Detail) {
 		slog.Info("ReportTokenExpired skipped: detail is not confirmed credential expiry",
 			"accountID", params.AccountID,
@@ -64,7 +64,7 @@ func ReportTokenExpired(cfg *config.RuntimeSettings, db *sqlx.DB, params TokenEx
 		message, "error", params.AccountID, "account")
 
 	// Update account status
-	db.Exec(db.Rebind("UPDATE accounts SET status = 'expired', updated_at = ? WHERE id = ?"),
+	db.Exec("UPDATE accounts SET status = 'expired', updated_at = ? WHERE id = ?",
 		time.Now().UTC().Format(time.RFC3339), params.AccountID)
 
 	// Set runtime health
@@ -103,7 +103,7 @@ const lowBalanceEventWindow = 24 * time.Hour
 // G1: the TS original only counted lowBalanceAccounts in a daily summary
 // (balance < 1) — it never fired a real-time trigger. metapi-go does better:
 // the alert lands as soon as the refresh observes the low balance.
-func ReportLowBalance(cfg *config.RuntimeSettings, db *sqlx.DB, params LowBalanceParams) {
+func ReportLowBalance(cfg *config.RuntimeSettings, db *store.DB, params LowBalanceParams) {
 	if db == nil || params.Balance >= params.Threshold {
 		return
 	}
@@ -112,9 +112,9 @@ func ReportLowBalance(cfg *config.RuntimeSettings, db *sqlx.DB, params LowBalanc
 	since := time.Now().UTC().Add(-lowBalanceEventWindow).Format(time.RFC3339)
 	var recent int
 	if err := db.Get(&recent,
-		db.Rebind(`SELECT COUNT(*) FROM events
+		`SELECT COUNT(*) FROM events
 		 WHERE type = 'balance' AND related_id = ? AND related_type = 'account'
-		   AND created_at >= ?`),
+		   AND created_at >= ?`,
 		params.AccountID, since); err == nil && recent > 0 {
 		return
 	}
@@ -199,7 +199,7 @@ func maybePruneProxyAllFailedThrottle(nowMs int64, cooldownMs int64) {
 // notification per cooldown window (cfg.NotifyCooldownSec, floored at
 // proxyAllFailedCooldownFloorMs) so a dead upstream cannot spam operators on
 // every request.
-func ReportProxyAllFailed(cfg *config.RuntimeSettings, db *sqlx.DB, params ProxyAllFailedParams) {
+func ReportProxyAllFailed(cfg *config.RuntimeSettings, db *store.DB, params ProxyAllFailedParams) {
 	if db == nil || params.Model == "" {
 		return
 	}

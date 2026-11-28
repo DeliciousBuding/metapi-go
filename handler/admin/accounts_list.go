@@ -78,7 +78,7 @@ func (h *accountsHandler) computeAccountsSnapshot() ([]byte, error) {
 	// Per-account today truth. Failure degrades to "no metrics" (frontend shows
 	// — instead of fake zeros) and is logged; the account list itself must not
 	// fail because an auxiliary aggregation query broke.
-	todayMetrics, metricsErr := dailyservice.CollectPerAccountTodayMetrics(h.db.DB, time.Now())
+	todayMetrics, metricsErr := dailyservice.CollectPerAccountTodayMetrics(h.db, time.Now())
 	if metricsErr != nil {
 		slog.Error("Failed to load per-account today metrics", "err", metricsErr)
 	} else {
@@ -139,7 +139,7 @@ func (h *accountsHandler) listAccountsPaginated(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	todayMetrics, metricsErr := dailyservice.CollectPerAccountTodayMetrics(h.db.DB, time.Now())
+	todayMetrics, metricsErr := dailyservice.CollectPerAccountTodayMetrics(h.db, time.Now())
 	if metricsErr != nil {
 		slog.Error("Failed to load per-account today metrics", "err", metricsErr)
 	} else {

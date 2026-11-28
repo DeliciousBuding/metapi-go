@@ -50,7 +50,7 @@ func TestConfigureProxyUpstreamWiresPricingCatalogResolver(t *testing.T) {
 	// Pre-seed the registry with a single custom source pointing at the test
 	// server so EnsureDefaults does not seed the internet presets (and the
 	// initial sync stays hermetic).
-	if _, err := catalogsync.NewStore(db.DB).CreateSource(context.Background(), catalogsync.SourceInput{
+	if _, err := catalogsync.NewStore(db).CreateSource(context.Background(), catalogsync.SourceInput{
 		Name:    "test-catalog",
 		URL:     catalogServer.URL,
 		Enabled: boolPtr(true),

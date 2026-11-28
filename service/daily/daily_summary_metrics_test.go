@@ -65,7 +65,7 @@ func TestCollectDailySummaryMetricsIncludesLegacySQLTimestampAtLocalDayStart(t *
 		t.Fatalf("insert proxy log: %v", err)
 	}
 
-	metrics, err := CollectDailySummaryMetrics(db.DB, now)
+	metrics, err := CollectDailySummaryMetrics(db, now)
 	if err != nil {
 		t.Fatalf("collect metrics: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestCollectDailySummaryMetricsMarksIncompleteFallbackAndProxyCoverage(t *te
 		t.Fatalf("insert unattributed proxy log: %v", err)
 	}
 
-	metrics, err := CollectDailySummaryMetrics(db.DB, now)
+	metrics, err := CollectDailySummaryMetrics(db, now)
 	if err != nil {
 		t.Fatalf("collect metrics: %v", err)
 	}

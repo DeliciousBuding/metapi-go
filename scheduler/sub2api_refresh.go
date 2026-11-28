@@ -160,7 +160,7 @@ func (s *Sub2APIRefreshScheduler) runPassLocked(dbw *store.DB) {
 			// Boundary recovery: a panicking upstream adapter must not
 			// take the process down; the wg/sem defers above still run.
 			safeJob("sub2api-refresh-account", func() {
-				_, err := balance.RefreshBalance(s.cfg, dbw.DB, c.id)
+				_, err := balance.RefreshBalance(s.cfg, dbw, c.id)
 				if err != nil {
 					failed.Add(1)
 					slog.Warn("sub2api-refresh: RefreshBalance failed",

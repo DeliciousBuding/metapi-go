@@ -16,7 +16,7 @@ func TestReportProxyAllFailed_BoundsAttackerControlledModelName(t *testing.T) {
 	rt := &config.RuntimeSettings{AuthToken: "a", ProxyToken: "p"}
 
 	model := strings.Repeat("m", 8<<20)
-	ReportProxyAllFailed(rt, db.DB, ProxyAllFailedParams{Model: model, Reason: "no channels"})
+	ReportProxyAllFailed(rt, db, ProxyAllFailedParams{Model: model, Reason: "no channels"})
 
 	var message string
 	if err := db.Get(&message, `SELECT message FROM events WHERE type = 'proxy' ORDER BY id DESC LIMIT 1`); err != nil {
