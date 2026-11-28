@@ -1,6 +1,8 @@
-/* eslint-disable no-nested-ternary -- error-shape selection uses chained ternaries */
-
 import type { TestStreamDelta } from './types'
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
 
 /**
  * Normalize a parsed event payload into a content/reasoning/done delta.
@@ -48,12 +50,8 @@ export function parseAnyStreamDelta(eventPayload: unknown): TestStreamDelta {
       )
     return {
       contentDelta: content
-        .map((part) =>
-          typeof part.text === 'string'
-            ? part.text
-            : typeof part.refusal === 'string'
-              ? part.refusal
-              : ''
+        .map(
+          (part) => stringField(part.text) ?? stringField(part.refusal) ?? ''
         )
         .join(''),
       reasoningDelta: summary
@@ -68,21 +66,12 @@ export function parseAnyStreamDelta(eventPayload: unknown): TestStreamDelta {
     const delta = (choice?.delta ?? {}) as Record<string, unknown>
     const message = choice?.message as Record<string, unknown> | undefined
     const reasoningDelta =
-      typeof delta.reasoning_content === 'string'
-        ? delta.reasoning_content
-        : typeof delta.reasoning === 'string'
-          ? delta.reasoning
-          : typeof message?.reasoning_content === 'string'
-            ? message.reasoning_content
-            : typeof message?.reasoning === 'string'
-              ? message.reasoning
-              : ''
+      stringField(delta.reasoning_content) ??
+      stringField(delta.reasoning) ??
+      stringField(message?.reasoning_content) ??
+      stringField(message?.reasoning)
     const contentDelta =
-      typeof delta.content === 'string'
-        ? delta.content
-        : typeof message?.content === 'string'
-          ? message.content
-          : ''
+      stringField(delta.content) ?? stringField(message?.content)
     return {
       contentDelta: contentDelta || undefined,
       reasoningDelta: reasoningDelta || undefined,
@@ -102,20 +91,14 @@ export function parseAnyStreamDelta(eventPayload: unknown): TestStreamDelta {
       return {}
     }
     if (type === 'response.output_text.delta') {
-      const delta = payload.delta
-      const text = payload.text
-      const content =
-        typeof delta === 'string' ? delta : typeof text === 'string' ? text : ''
+      const content = stringField(payload.delta) ?? stringField(payload.text)
       return { contentDelta: content || undefined }
     }
     if (
       type === 'response.reasoning_summary_text.delta' ||
       type === 'response.reasoning.delta'
     ) {
-      const delta = payload.delta
-      const text = payload.text
-      const reasoning =
-        typeof delta === 'string' ? delta : typeof text === 'string' ? text : ''
+      const reasoning = stringField(payload.delta) ?? stringField(payload.text)
       return { reasoningDelta: reasoning || undefined }
     }
     if (type === 'response.completed' || type === 'response.failed') {
@@ -138,11 +121,8 @@ export function parseAnyStreamDelta(eventPayload: unknown): TestStreamDelta {
     if (type === 'message_delta') {
       const messageDelta = (payload.delta ?? {}) as Record<string, unknown>
       const stopReason =
-        typeof messageDelta.stop_reason === 'string'
-          ? messageDelta.stop_reason
-          : typeof payload.stop_reason === 'string'
-            ? payload.stop_reason
-            : ''
+        stringField(messageDelta.stop_reason) ??
+        stringField(payload.stop_reason)
       return { done: Boolean(stopReason) }
     }
     if (type === 'message_stop') {

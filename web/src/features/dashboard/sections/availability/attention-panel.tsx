@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary -- loading, error, empty and populated attention states */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Inbox, ShieldCheck, TriangleAlert } from 'lucide-react'
@@ -149,7 +148,109 @@ export function AttentionPanel() {
   })
 
   const items = data?.items ?? []
-  const mergedItems = mergeAttentionItems(items)
+
+  function renderContent() {
+    if (isLoading) return <Skeleton className='h-48 w-full rounded-md' />
+    if (isError) {
+      return (
+        <Empty className='min-h-48 border'>
+          <EmptyHeader>
+            <EmptyMedia
+              variant='icon'
+              className='bg-destructive/10 text-destructive-soft-fg'
+            >
+              <TriangleAlert />
+            </EmptyMedia>
+            <EmptyDescription className='text-destructive'>
+              {t('dashboard.availability.monitors.loadError')}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )
+    }
+    if (items.length === 0) {
+      return (
+        <Empty className='min-h-48 border'>
+          <EmptyHeader>
+            <EmptyMedia variant='icon'>
+              <Inbox />
+            </EmptyMedia>
+            <EmptyDescription>
+              {t('dashboard.availability.monitors.empty')}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )
+    }
+    return (
+      <ul className='space-y-2'>
+        {mergeAttentionItems(items).map(({ item, count }, index) => {
+          const tone = SEVERITY_TONE[item.severity] ?? SEVERITY_TONE.info
+          const label = t(
+            `dashboard.availability.monitors.severity.${item.severity}`
+          )
+          const itemLabel = attentionLabel(item, t)
+          const relativeTime = formatRelativeTime(item.createdAt, locale)
+          // Unrecognized targets (backend drift, malformed url) render as
+          // plain text — never a dead anchor.
+          const targetLocation = item.target
+            ? resolveAttentionTarget(item.target)
+            : null
+          return (
+            <li
+              // The API has no stable item ID; position distinguishes repeated summaries.
+              // eslint-disable-next-line react/no-array-index-key
+              key={`${item.target}-${index}`}
+              className='flex items-start gap-3'
+            >
+              <div className='mt-1 flex shrink-0 items-center gap-1'>
+                <Badge variant={tone.variant}>
+                  <span
+                    aria-hidden='true'
+                    className={cn('size-1.5 rounded-full', tone.dot)}
+                  />
+                  {label}
+                </Badge>
+                {count > 1 ? (
+                  <Badge
+                    variant='outline'
+                    title={t('dashboard.availability.monitors.mergedCount', {
+                      count,
+                    })}
+                  >
+                    ×{count}
+                  </Badge>
+                ) : null}
+              </div>
+              <div className='min-w-0 flex-1'>
+                {targetLocation ? (
+                  <AttentionTargetLink
+                    location={targetLocation}
+                    title={itemLabel}
+                  >
+                    {itemLabel}
+                  </AttentionTargetLink>
+                ) : (
+                  <span className='block truncate text-sm' title={itemLabel}>
+                    {itemLabel}
+                  </span>
+                )}
+              </div>
+              {relativeTime ? (
+                <time
+                  dateTime={item.createdAt}
+                  title={formatAbsoluteDateTime(item.createdAt, locale)}
+                  className='text-muted-foreground mt-0.5 shrink-0 text-xs tabular-nums'
+                >
+                  {relativeTime}
+                </time>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
 
   return (
     <Card>
@@ -162,107 +263,7 @@ export function AttentionPanel() {
           {t('dashboard.availability.monitors.description')}
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <Skeleton className='h-48 w-full rounded-md' />
-        ) : isError ? (
-          <Empty className='min-h-48 border'>
-            <EmptyHeader>
-              <EmptyMedia
-                variant='icon'
-                className='bg-destructive/10 text-destructive-soft-fg'
-              >
-                <TriangleAlert />
-              </EmptyMedia>
-              <EmptyDescription className='text-destructive'>
-                {t('dashboard.availability.monitors.loadError')}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : items.length === 0 ? (
-          <Empty className='min-h-48 border'>
-            <EmptyHeader>
-              <EmptyMedia variant='icon'>
-                <Inbox />
-              </EmptyMedia>
-              <EmptyDescription>
-                {t('dashboard.availability.monitors.empty')}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ul className='space-y-2'>
-            {mergedItems.map(({ item, count }, index) => {
-              const tone = SEVERITY_TONE[item.severity] ?? SEVERITY_TONE.info
-              const label = t(
-                `dashboard.availability.monitors.severity.${item.severity}`
-              )
-              const itemLabel = attentionLabel(item, t)
-              const relativeTime = formatRelativeTime(item.createdAt, locale)
-              // Unrecognized targets (backend drift, malformed url) render as
-              // plain text — never a dead anchor.
-              const targetLocation = item.target
-                ? resolveAttentionTarget(item.target)
-                : null
-              return (
-                <li
-                  // The API has no stable item ID; position distinguishes repeated summaries.
-                  // eslint-disable-next-line react/no-array-index-key
-                  key={`${item.target}-${index}`}
-                  className='flex items-start gap-3'
-                >
-                  <div className='mt-1 flex shrink-0 items-center gap-1'>
-                    <Badge variant={tone.variant}>
-                      <span
-                        aria-hidden='true'
-                        className={cn('size-1.5 rounded-full', tone.dot)}
-                      />
-                      {label}
-                    </Badge>
-                    {count > 1 ? (
-                      <Badge
-                        variant='outline'
-                        title={t(
-                          'dashboard.availability.monitors.mergedCount',
-                          { count }
-                        )}
-                      >
-                        ×{count}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className='min-w-0 flex-1'>
-                    {targetLocation ? (
-                      <AttentionTargetLink
-                        location={targetLocation}
-                        title={itemLabel}
-                      >
-                        {itemLabel}
-                      </AttentionTargetLink>
-                    ) : (
-                      <span
-                        className='block truncate text-sm'
-                        title={itemLabel}
-                      >
-                        {itemLabel}
-                      </span>
-                    )}
-                  </div>
-                  {relativeTime ? (
-                    <time
-                      dateTime={item.createdAt}
-                      title={formatAbsoluteDateTime(item.createdAt, locale)}
-                      className='text-muted-foreground mt-0.5 shrink-0 text-xs tabular-nums'
-                    >
-                      {relativeTime}
-                    </time>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </CardContent>
+      <CardContent>{renderContent()}</CardContent>
     </Card>
   )
 }

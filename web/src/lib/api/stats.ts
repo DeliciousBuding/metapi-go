@@ -1,5 +1,4 @@
 import { gatewayOverviewFieldsSchema } from './gateway-requests'
-/* eslint-disable no-nested-ternary -- legacy chained ternary in refresh fallback */
 import { request, buildQueryString } from './transport'
 import type {
   OverviewPeriod,
@@ -21,6 +20,12 @@ import type {
   ProxyLogsQuery,
   ProxyLogsResponse,
 } from './types'
+
+function normalizeRefresh(refresh: boolean | number | undefined) {
+  if (refresh === true) return 1
+  if (typeof refresh === 'number') return refresh
+  return undefined
+}
 
 export const statsApi = {
   getOverviewReport: async (period: OverviewPeriod) => {
@@ -54,18 +59,11 @@ export const statsApi = {
       refresh?: number | boolean
     }
   ) => {
-    const refresh =
-      params?.refresh === true
-        ? 1
-        : typeof params?.refresh === 'number'
-          ? params.refresh
-          : undefined
     const queryParams = {
       ...params,
       view: 'meta',
-      ...(refresh !== undefined ? { refresh } : {}),
-    } as Record<string, string | number | boolean | null | undefined>
-    if (refresh === undefined) delete queryParams.refresh
+      refresh: normalizeRefresh(params?.refresh),
+    }
     return request(
       `/api/stats/proxy-logs${buildQueryString(queryParams)}`
     ) as Promise<{
