@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -26,7 +25,7 @@ func TestResetCurrentSchema(t *testing.T) {
 	// integration database's existing fixtures.
 	db.SetMaxOpenConns(1)
 	suffix := uuid.NewString()
-	own := pgx.Identifier{`pgtest_own_"` + suffix}.Sanitize()
+	own := pgx.Identifier{ownedSchema}.Sanitize()
 	sibling := pgx.Identifier{"pgtest_sibling_" + suffix}.Sanitize()
 	exec := func(query string) {
 		t.Helper()
@@ -34,15 +33,12 @@ func TestResetCurrentSchema(t *testing.T) {
 			t.Fatalf("execute fixture SQL: %v", err)
 		}
 	}
-	for _, schema := range []string{own, sibling} {
-		exec("CREATE SCHEMA " + schema)
-		t.Cleanup(func() {
-			if _, err := db.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
-				t.Errorf("drop fixture schema: %v", err)
-			}
-		})
-	}
-	exec("SET search_path TO " + own + ", " + sibling)
+	exec("CREATE SCHEMA " + sibling)
+	t.Cleanup(func() {
+		if _, err := db.Exec("DROP SCHEMA " + sibling + " CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
 	Reset(t, db) // A fresh schema is a valid reset target.
 
 	// Quoted table/schema identifiers exercise the generated TRUNCATE statement.
@@ -54,6 +50,14 @@ func TestResetCurrentSchema(t *testing.T) {
 	exec(`INSERT INTO schema_migrations VALUES (42)`)
 	exec("CREATE TABLE " + sibling + ".sentinel (value text)")
 	exec("INSERT INTO " + sibling + ".sentinel VALUES ('untouched')")
+
+	t.Run("refuse unowned schema", func(t *testing.T) {
+		exec("SET search_path TO " + sibling)
+		defer exec("RESET search_path")
+		if err := reset(db); !errors.Is(err, errUnowned) {
+			t.Fatalf("unowned reset: %v", err)
+		}
+	})
 
 	Reset(t, db)
 	for _, table := range []string{`"parent""rows"`, "children"} {

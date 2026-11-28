@@ -102,7 +102,7 @@ func TestPostgresAutoMigrateAllTables(t *testing.T) {
 		err := db.QueryRow(
 			`SELECT EXISTS (
 				SELECT FROM information_schema.tables
-				WHERE table_schema = 'public' AND table_name = $1
+				WHERE table_schema = current_schema() AND table_name = $1
 			)`, table,
 		).Scan(&exists)
 		if err != nil {

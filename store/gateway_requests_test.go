@@ -18,7 +18,7 @@ func TestGatewayRequestPersistenceAndUpgrade(t *testing.T) {
 				if os.Getenv("PG_TEST_DSN") == "" {
 					t.Skip("PG_TEST_DSN not set")
 				}
-				dsn = pgScratchDSN(t, "_request_upgrade")
+				dsn = pgDSN()
 			}
 			db, err := Open(dialect, dsn, false)
 			if err != nil {
@@ -176,7 +176,7 @@ func TestGatewayRequestRetentionWindow(t *testing.T) {
 				if os.Getenv("PG_TEST_DSN") == "" {
 					t.Skip("PG_TEST_DSN not set")
 				}
-				dsn = pgScratchDSN(t, "_request_retention")
+				dsn = pgDSN()
 			}
 			db, err := Open(dialect, dsn, false)
 			if err != nil {

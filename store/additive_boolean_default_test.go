@@ -227,7 +227,7 @@ func pgScratchDSN(t *testing.T, suffix string) string {
 	t.Helper()
 	skipIfNoPG(t)
 
-	base := pgDSN()
+	base := scratchBaseDSN
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatalf("parse PG_TEST_DSN: %v", err)
