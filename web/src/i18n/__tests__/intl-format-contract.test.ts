@@ -22,15 +22,9 @@ const RAW_I18N_LANGUAGE_IN_INTL_RE =
 
 /**
  * Files allowed to call `.toLocaleString()` directly:
- * - `lib/format.ts` is the single formatting owner.
- * - The two `dashboard/` files below are owned by parallel UI Mission 2 and
- *   should be removed from this list once migrated.
+ * - `lib/format.ts` is the single formatting owner across the SPA.
  */
-const TO_LOCALE_STRING_ALLOWLIST = new Set([
-  'lib/format.ts',
-  'features/dashboard/components/distribution-charts.tsx',
-  'features/dashboard/sections/models/models-section.tsx',
-])
+const TO_LOCALE_STRING_ALLOWLIST = new Set(['lib/format.ts'])
 
 function walkSources(dir: string): string[] {
   const out: string[] = []
