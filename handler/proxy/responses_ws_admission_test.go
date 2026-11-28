@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -62,13 +63,13 @@ func readWSRequestCount(t *testing.T, db *store.DB, id int64) int64 {
 
 // dialResponsesWS starts a ProxyAuth-gated Responses WS server and returns a
 // connected client. Cleanup closes the connection and server.
-func dialResponsesWS(t *testing.T, key string) *websocket.Conn {
+func dialResponsesWS(t *testing.T, db *store.DB, key string) *websocket.Conn {
 	t.Helper()
 	previous := config.RuntimeSafe()
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() { config.SetRuntime(previous) })
 
-	handler := RequestLifecycle(store.GetDB())(auth.ProxyAuth(store.GetDB())(http.HandlerFunc(HandleResponsesWebsocket)))
+	handler := RequestLifecycle(db)(auth.ProxyAuth(db)(http.HandlerFunc(HandleResponsesWebsocket)))
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
@@ -97,13 +98,13 @@ const wsPrewarmTurn = `{"type":"response.create","model":"model-a","generate":fa
 // mid-session stops the next turn, the handshake itself is not billed, and the
 // first turn is billed exactly once.
 func TestResponsesWebsocketTurnRejectsDisabledKey(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	maxRequests := int64(100)
 	id := insertWSAdmissionKey(t, db, "sk-ws-disabled", nil, 0, &maxRequests, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn := dialResponsesWS(t, "sk-ws-disabled")
+	conn := dialResponsesWS(t, db, "sk-ws-disabled")
 
 	// Local prewarm turn: synthetically completes without an upstream.
 	writeWSMessage(t, ctx, conn, wsPrewarmTurn)
@@ -149,14 +150,14 @@ func TestResponsesWebsocketTurnRejectsDisabledKey(t *testing.T) {
 // TestResponsesWebsocketTurnRejectsOverCostKey verifies H9: max_cost is
 // re-checked on every turn instead of only at handshake.
 func TestResponsesWebsocketTurnRejectsOverCostKey(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	maxCost := 1.0
 	maxRequests := int64(100)
 	id := insertWSAdmissionKey(t, db, "sk-ws-overcost", &maxCost, 0, &maxRequests, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn := dialResponsesWS(t, "sk-ws-overcost")
+	conn := dialResponsesWS(t, db, "sk-ws-overcost")
 
 	writeWSMessage(t, ctx, conn, wsPrewarmTurn)
 	if frame := readWSFrame(t, ctx, conn); frame["type"] != "response.created" {
@@ -195,13 +196,13 @@ func TestResponsesWebsocketTurnRejectsOverCostKey(t *testing.T) {
 // takes effect on the next turn (the session no longer runs on the handshake
 // snapshot).
 func TestResponsesWebsocketTurnPolicyReloaded(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	maxRequests := int64(100)
 	id := insertWSAdmissionKey(t, db, "sk-ws-policy", nil, 0, &maxRequests, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn := dialResponsesWS(t, "sk-ws-policy")
+	conn := dialResponsesWS(t, db, "sk-ws-policy")
 
 	writeWSMessage(t, ctx, conn, wsPrewarmTurn)
 	readWSFrame(t, ctx, conn) // response.created

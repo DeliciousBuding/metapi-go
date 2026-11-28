@@ -13,7 +13,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/scheduler"
-	"github.com/deliciousbuding/metapi-go/store"
 )
 
 type statusProbeStub struct{}
@@ -61,9 +60,6 @@ func TestSchedulerStatusModelProbeRecentRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert channel: %v", err)
 	}
-
-	store.OverrideDB(db)
-	t.Cleanup(func() { store.OverrideDB(nil) })
 
 	prev := scheduler.GetGlobalModelProbeScheduler()
 	t.Cleanup(func() { scheduler.SetGlobalModelProbeScheduler(prev) })

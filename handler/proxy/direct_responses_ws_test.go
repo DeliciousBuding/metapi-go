@@ -20,17 +20,17 @@ import (
 )
 
 func dialDirectResponsesGateway(t *testing.T, token string) (context.Context, *websocket.Conn) {
-	return dialDirectResponsesGatewayObserved(t, token, nil)
+	return dialDirectResponsesGatewayObserved(t, nil, token, nil)
 }
 
-func dialDirectResponsesGatewayObserved(t *testing.T, token string, writer gatewayRequestWriter) (context.Context, *websocket.Conn) {
+func dialDirectResponsesGatewayObserved(t *testing.T, db *store.DB, token string, writer gatewayRequestWriter) (context.Context, *websocket.Conn) {
 	t.Helper()
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pac := &auth.ProxyAuthContext{Token: token, Source: "global", Policy: auth.EmptyDownstreamRoutingPolicy}
 		HandleResponsesWebsocket(w, r.WithContext(auth.WithProxyAuth(r.Context(), pac)))
 	}))
 	if writer != nil {
-		handler = requestLifecycleMiddleware(store.GetDB(), handler, writer)
+		handler = requestLifecycleMiddleware(db, handler, writer)
 	}
 	gateway := httptest.NewServer(handler)
 	t.Cleanup(gateway.Close)

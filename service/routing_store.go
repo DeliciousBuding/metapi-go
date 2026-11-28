@@ -7,13 +7,11 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // Compile-time assertions: the routing store satisfies the interfaces the
@@ -34,7 +32,7 @@ func NewProxyRoutingStore(db *store.DB) *ProxyRoutingStore {
 
 func (s *ProxyRoutingStore) LoadEnabledRoutes(ctx context.Context) ([]store.TokenRoute, error) {
 	var routes []store.TokenRoute
-	err := s.selectContext(ctx, &routes, `
+	err := s.db.SelectContext(ctx, &routes, `
 		SELECT id, model_pattern, display_name, display_icon, route_mode, model_mapping,
 		       decision_snapshot, decision_refreshed_at, routing_strategy, trace_sticky_mode, context_length,
 		       sort_order, enabled, created_at, updated_at
@@ -53,15 +51,11 @@ func (s *ProxyRoutingStore) LoadRouteGroupSources(ctx context.Context, groupRout
 	if len(groupRouteIDs) == 0 {
 		return result, nil
 	}
-	query, args, err := sqlx.In(`
+	rows, err := s.db.QueryContextIn(ctx, `
 		SELECT group_route_id, source_route_id
 		FROM route_group_sources
 		WHERE group_route_id IN (?)
 		ORDER BY group_route_id ASC, source_route_id ASC`, groupRouteIDs)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.queryxContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +75,7 @@ func (s *ProxyRoutingStore) UpdateRouteDecisionSnapshot(ctx context.Context, rou
 	if strings.TrimSpace(refreshedAt) == "" {
 		refreshedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	_, err := s.execContext(ctx, `
+	_, err := s.db.ExecContext(ctx, `
 		UPDATE token_routes
 		SET decision_snapshot = ?, decision_refreshed_at = ?, updated_at = ?
 		WHERE id = ?`, snapshot, refreshedAt, refreshedAt, routeID)
@@ -90,7 +84,7 @@ func (s *ProxyRoutingStore) UpdateRouteDecisionSnapshot(ctx context.Context, rou
 
 // ClearRouteDecisionSnapshot clears one route decision snapshot.
 func (s *ProxyRoutingStore) ClearRouteDecisionSnapshot(ctx context.Context, routeID int64) error {
-	_, err := s.execContext(ctx, `
+	_, err := s.db.ExecContext(ctx, `
 		UPDATE token_routes
 		SET decision_snapshot = NULL, decision_refreshed_at = NULL
 		WHERE id = ?`, routeID)
@@ -102,38 +96,18 @@ func (s *ProxyRoutingStore) ClearRouteDecisionSnapshots(ctx context.Context, rou
 	if len(routeIDs) == 0 {
 		return nil
 	}
-	query, args, err := sqlx.In(`
+	_, err := s.db.ExecContextIn(ctx, `
 		UPDATE token_routes
 		SET decision_snapshot = NULL, decision_refreshed_at = NULL
 		WHERE id IN (?)`, routeIDs)
-	if err != nil {
-		return err
-	}
-	_, err = s.execContext(ctx, query, args...)
 	return err
 }
 
 // ClearAllRouteDecisionSnapshots clears every route decision snapshot.
 func (s *ProxyRoutingStore) ClearAllRouteDecisionSnapshots(ctx context.Context) error {
-	_, err := s.execContext(ctx, `
+	_, err := s.db.ExecContext(ctx, `
 		UPDATE token_routes
 		SET decision_snapshot = NULL, decision_refreshed_at = NULL
 		WHERE decision_snapshot IS NOT NULL OR decision_refreshed_at IS NOT NULL`)
 	return err
-}
-
-// queryxContext/selectContext/execContext delegate to store.DB's Context
-// helpers, which rebind ? to $N for PostgreSQL internally. Keeping the dialect
-// branch out of the routing store means callers never branch on dialect here.
-
-func (s *ProxyRoutingStore) queryxContext(ctx context.Context, query string, args ...interface{}) (*sqlx.Rows, error) {
-	return s.db.QueryxContext(ctx, query, args...)
-}
-
-func (s *ProxyRoutingStore) selectContext(ctx context.Context, dest interface{}, query string, args ...interface{}) error {
-	return s.db.SelectContext(ctx, dest, query, args...)
-}
-
-func (s *ProxyRoutingStore) execContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error) {
-	return s.db.ExecContext(ctx, query, args...)
 }

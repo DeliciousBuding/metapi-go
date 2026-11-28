@@ -12,11 +12,10 @@ import (
 )
 
 func TestUserKeyAdmissionFailClosedAndScopedDiagnosis(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	previous := config.RuntimeSafe()
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() { config.SetRuntime(previous) })
-	db := testDB(t)
 	users := store.NewGatewayUserStore(db)
 	user, err := users.CreateUser(context.Background(), "person", "", 0, true)
 	if err != nil {

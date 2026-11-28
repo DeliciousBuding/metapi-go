@@ -5,7 +5,6 @@ import (
 	"database/sql"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // channelAccountSiteSelect is the shared account + site column fragment used
@@ -38,7 +37,7 @@ func (s *ProxyRoutingStore) LoadRouteChannels(ctx context.Context, routeIDs []in
 	if len(routeIDs) == 0 {
 		return result, nil
 	}
-	query, args, err := sqlx.In(`
+	rows, err := s.db.QueryContextIn(ctx, `
 		SELECT
 			rc.id, rc.route_id, rc.account_id, rc.token_id, rc.oauth_route_unit_id, rc.source_model,
 			rc.priority, rc.weight, rc.enabled, rc.manual_override, rc.success_count, rc.fail_count,
@@ -56,10 +55,6 @@ func (s *ProxyRoutingStore) LoadRouteChannels(ctx context.Context, routeIDs []in
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.queryxContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
 	defer rows.Close()
 	for rows.Next() {
 		row, err := scanRouteChannelJoin(rows)
@@ -74,7 +69,7 @@ func (s *ProxyRoutingStore) LoadRouteChannels(ctx context.Context, routeIDs []in
 	return s.appendDirectRouteChannels(ctx, routeIDs, result)
 }
 
-func scanRouteChannelJoin(rows *sqlx.Rows) (routeChannelRow, error) {
+func scanRouteChannelJoin(rows *sql.Rows) (routeChannelRow, error) {
 	var channel store.RouteChannel
 	var account store.Account
 	var site store.Site
@@ -149,10 +144,10 @@ func (t *nullableAccountToken) value() *store.AccountToken {
 func (s *ProxyRoutingStore) LoadCredentialScopedChannelIDs(ctx context.Context, channel store.RouteChannel, accountID int64) ([]int64, error) {
 	var ids []int64
 	if channel.TokenID != nil && *channel.TokenID > 0 {
-		err := s.selectContext(ctx, &ids, `SELECT id FROM route_channels WHERE token_id = ?`, *channel.TokenID)
+		err := s.db.SelectContext(ctx, &ids, `SELECT id FROM route_channels WHERE token_id = ?`, *channel.TokenID)
 		return ids, err
 	}
-	err := s.selectContext(ctx, &ids, `SELECT id FROM route_channels WHERE account_id = ? AND token_id IS NULL`, accountID)
+	err := s.db.SelectContext(ctx, &ids, `SELECT id FROM route_channels WHERE account_id = ? AND token_id IS NULL`, accountID)
 	return ids, err
 }
 
@@ -200,7 +195,7 @@ func (s *ProxyRoutingStore) loadChannelAccountRoute(ctx context.Context, channel
 		JOIN accounts a ON a.id = rc.account_id
 		JOIN token_routes tr ON tr.id = rc.route_id
 		WHERE rc.id = ?`
-	rows, err := s.queryxContext(ctx, query, channelID)
+	rows, err := s.db.QueryContext(ctx, query, channelID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +217,7 @@ func (s *ProxyRoutingStore) loadChannelAccountRoute(ctx context.Context, channel
 	}{Channel: channel, Account: account, Route: route}, rows.Err()
 }
 
-func scanChannelAccountRoute(rows *sqlx.Rows) (store.RouteChannel, store.Account, store.TokenRoute, error) {
+func scanChannelAccountRoute(rows *sql.Rows) (store.RouteChannel, store.Account, store.TokenRoute, error) {
 	var channel store.RouteChannel
 	var account store.Account
 	var route store.TokenRoute
@@ -244,13 +239,13 @@ func scanChannelAccountRoute(rows *sqlx.Rows) (store.RouteChannel, store.Account
 
 func (s *ProxyRoutingStore) LoadChannelsByTokenID(ctx context.Context, tokenID int64) ([]store.RouteChannel, error) {
 	var channels []store.RouteChannel
-	err := s.selectContext(ctx, &channels, routeChannelSelectSQL+` WHERE token_id = ?`, tokenID)
+	err := s.db.SelectContext(ctx, &channels, routeChannelSelectSQL+` WHERE token_id = ?`, tokenID)
 	return channels, err
 }
 
 func (s *ProxyRoutingStore) LoadChannelsByAccountIDWithoutToken(ctx context.Context, accountID int64) ([]store.RouteChannel, error) {
 	var channels []store.RouteChannel
-	err := s.selectContext(ctx, &channels, routeChannelSelectSQL+` WHERE account_id = ? AND token_id IS NULL`, accountID)
+	err := s.db.SelectContext(ctx, &channels, routeChannelSelectSQL+` WHERE account_id = ? AND token_id IS NULL`, accountID)
 	return channels, err
 }
 

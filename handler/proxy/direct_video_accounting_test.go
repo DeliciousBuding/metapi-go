@@ -306,8 +306,7 @@ func TestDirectVideoAccountingAcrossConnections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			reopen()
-			peer := store.GetDB()
+			peer := reopen()
 			var keyID int64
 			_ = db.QueryRow(`SELECT id FROM downstream_api_keys WHERE key='client-one'`).Scan(&keyID)
 			var wg sync.WaitGroup

@@ -174,13 +174,13 @@ func TestDirectResponsesWSTerminalOutcomeAndUsage(t *testing.T) {
 				_ = conn.Write(r.Context(), websocket.MessageText, []byte(fmt.Sprintf(`{"type":%q,"response":%s}`, kind, response)))
 			}))
 			t.Cleanup(upstream.Close)
-			installDirectMediaRuntime(t, store.DialectSQLite, store.DirectEndpoints{ResponsesWebsocket: &store.DirectEndpoint{URL: "ws" + strings.TrimPrefix(upstream.URL, "http"), Auth: store.DirectAuthBearer}}, store.DirectProtocolResponsesWebsocket, "")
+			db := installDirectMediaRuntime(t, store.DialectSQLite, store.DirectEndpoints{ResponsesWebsocket: &store.DirectEndpoint{URL: "ws" + strings.TrimPrefix(upstream.URL, "http"), Auth: store.DirectAuthBearer}}, store.DirectProtocolResponsesWebsocket, "")
 			cfg := *getUpstreamConfig()
 			logs := make(chan proxy.ProxyLogEntry, 1)
 			cfg.LogProxy = func(_ context.Context, e proxy.ProxyLogEntry) error { logs <- e; return nil }
 			SetUpstreamConfig(&cfg)
 			requests := make(chan store.GatewayRequest, 4)
-			ctx, conn := dialDirectResponsesGatewayObserved(t, "terminal-key", func(_ context.Context, e store.GatewayRequest) error { requests <- e; return nil })
+			ctx, conn := dialDirectResponsesGatewayObserved(t, db, "terminal-key", func(_ context.Context, e store.GatewayRequest) error { requests <- e; return nil })
 			writeWSMessage(t, ctx, conn, `{"type":"response.create","model":"client-alias","input":[{"role":"user","content":"hello"}]}`)
 			frame := readWSFrame(t, ctx, conn)
 			if frame["type"] != kind {

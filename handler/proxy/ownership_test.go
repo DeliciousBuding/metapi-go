@@ -13,33 +13,6 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Ownership fixtures shared by the files/videos isolation tests.
-//
-// Tests that exercise the files or shared-upstream video surfaces need the real
-// schema: ownership is read from proxy_file_objects / proxy_video_tasks, so an
-// in-memory store with the production migrations is the cheapest faithful
-// fixture. store.OverrideDB is process-global, so every fixture restores the
-// previous handle on cleanup; none of these tests use t.Parallel.
-
-func openProxyOwnershipDB(t *testing.T) *store.DB {
-	t.Helper()
-	db, err := store.Open(store.DialectSQLite, ":memory:", false)
-	if err != nil {
-		t.Fatalf("open ownership db: %v", err)
-	}
-	if err := store.AutoMigrate(db); err != nil {
-		db.Close()
-		t.Fatalf("migrate ownership db: %v", err)
-	}
-	previous := store.GetDB()
-	store.OverrideDB(db)
-	t.Cleanup(func() {
-		store.OverrideDB(previous)
-		_ = db.Close()
-	})
-	return db
-}
-
 func managedKeyAuth(keyID int64) *auth.ProxyAuthContext {
 	id := keyID
 	return &auth.ProxyAuthContext{
@@ -93,18 +66,18 @@ func keyAuthMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func chiRouterForFilesWithKeys() chi.Router {
+func chiRouterForFilesWithKeys(db *store.DB) chi.Router {
 	r := chi.NewRouter()
-	r.Use(RequestLifecycle(store.GetDB()), keyAuthMiddleware)
+	r.Use(RequestLifecycle(db), keyAuthMiddleware)
 	r.Route("/v1", func(r chi.Router) {
 		RegisterFilesRoutes(r)
 	})
 	return r
 }
 
-func chiRouterForVideoWithKeys() chi.Router {
+func chiRouterForVideoWithKeys(db *store.DB) chi.Router {
 	r := chi.NewRouter()
-	r.Use(RequestLifecycle(store.GetDB()), keyAuthMiddleware)
+	r.Use(RequestLifecycle(db), keyAuthMiddleware)
 	r.Post("/v1/videos", HandleVideosCreate)
 	r.Get("/v1/videos/{id}", HandleVideosGet)
 	r.Delete("/v1/videos/{id}", HandleVideosDelete)

@@ -9,27 +9,11 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/auth"
-	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
 )
-
-func setupManagedKeyCostTestDB(t *testing.T) *store.DB {
-	t.Helper()
-	_ = store.CloseDatabase()
-	cfg := &config.Config{DataDir: t.TempDir()}
-	rt := &config.RuntimeSettings{DbType: "sqlite", DbUrl: ":memory:"}
-	if err := store.EnsureRuntimeDatabase(cfg, rt); err != nil {
-		t.Fatalf("init test DB: %v", err)
-	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-	db := store.GetDB()
-	if db == nil {
-		t.Fatal("test database not initialized")
-	}
-	return db
-}
 
 func insertManagedKeyWithCost(t *testing.T, db *store.DB, name, key string, usedCost float64) int64 {
 	t.Helper()
@@ -62,7 +46,7 @@ func readUsedCost(t *testing.T, db *store.DB, id int64) float64 {
 }
 
 func TestRecordManagedKeyCostOnSuccess_IncrementsUsedCost(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	id := insertManagedKeyWithCost(t, db, "cost-wire", "sk-cost-wire", 10.0)
 
 	keyID := id
@@ -74,7 +58,7 @@ func TestRecordManagedKeyCostOnSuccess_IncrementsUsedCost(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostOnSuccess_NilKeyIDNoop(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	id := insertManagedKeyWithCost(t, db, "cost-nil-key", "sk-cost-nil-key", 10.0)
 
 	// Global/proxy token path: Auth.KeyID is nil — must not invent an owner or crash.
@@ -86,7 +70,7 @@ func TestRecordManagedKeyCostOnSuccess_NilKeyIDNoop(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostOnSuccess_SkipsZeroNaNInf(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	id := insertManagedKeyWithCost(t, db, "cost-skip", "sk-cost-skip", 10.0)
 	keyID := id
 
@@ -106,7 +90,7 @@ type proxyLogCapture struct {
 }
 
 func TestWriteSuccessProxyLog_RecordsManagedKeyCost(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	id := insertManagedKeyWithCost(t, db, "cost-success-log", "sk-cost-success-log", 1.0)
 
 	var logged []proxyLogCapture
@@ -146,7 +130,7 @@ func TestWriteSuccessProxyLog_RecordsManagedKeyCost(t *testing.T) {
 }
 
 func TestWriteFailureProxyLog_DoesNotRecordManagedKeyCost(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	id := insertManagedKeyWithCost(t, db, "cost-fail-log", "sk-cost-fail-log", 1.0)
 
 	cfg := &UpstreamConfig{

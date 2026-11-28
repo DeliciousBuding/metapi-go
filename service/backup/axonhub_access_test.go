@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/internal/pgtest"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -20,22 +18,10 @@ import (
 
 func accessRuntimeDB(t *testing.T) *store.DB {
 	t.Helper()
-	_ = store.CloseDatabase()
-	rt := &config.RuntimeSettings{DbType: store.DialectSQLite, DbUrl: ":memory:", ProxyToken: "fixture-global"}
-	if dsn := os.Getenv("PG_TEST_DSN"); dsn != "" {
-		rt.DbType = store.DialectPostgres
-		rt.DbUrl = dsn
-	}
+	db := openAxonHubTestDB(t)
 	old := config.RuntimeSafe()
-	config.SetRuntime(rt)
-	if err := store.EnsureRuntimeDatabase(&config.Config{DataDir: t.TempDir()}, rt); err != nil {
-		t.Fatal(err)
-	}
-	db := store.GetDB()
-	if db.Dialect == store.DialectPostgres {
-		pgtest.Reset(t, db.DB)
-	}
-	t.Cleanup(func() { _ = store.CloseDatabase(); config.SetRuntime(old) })
+	config.SetRuntime(&config.RuntimeSettings{DbType: db.Dialect, ProxyToken: "fixture-global"})
+	t.Cleanup(func() { config.SetRuntime(old) })
 	return db
 }
 

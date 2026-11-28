@@ -16,6 +16,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/handler/shared"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -643,7 +644,8 @@ func TestVideosCreateMultipartForwardsFormToUpstream(t *testing.T) {
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	rec := httptest.NewRecorder()
 
-	HandleVideosCreate(rec, req)
+	db := sqlitetest.Open(t)
+	RequestLifecycle(db)(http.HandlerFunc(HandleVideosCreate)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -661,14 +663,14 @@ func TestVideosCreateMultipartForwardsFormToUpstream(t *testing.T) {
 	if publicID == "" || !strings.HasPrefix(publicID, "video_") {
 		t.Fatalf("public id = %q, want video_*", publicID)
 	}
-	task := GetProxyVideoTaskByPublicID(store.GetDB(), publicID)
+	task := GetProxyVideoTaskByPublicID(db, publicID)
 	if task == nil {
 		t.Fatalf("expected mapping for publicId %q", publicID)
 	}
 	if task.UpstreamVideoID != "vid_123" {
 		t.Fatalf("UpstreamVideoID = %q, want vid_123", task.UpstreamVideoID)
 	}
-	t.Cleanup(func() { DeleteProxyVideoTaskByPublicID(store.GetDB(), publicID) })
+	t.Cleanup(func() { DeleteProxyVideoTaskByPublicID(db, publicID) })
 }
 
 func TestSiteConcurrencySaturateSkipsWithoutFailure(t *testing.T) {
@@ -991,7 +993,7 @@ func TestDispatchUpstream_RetryThenSuccessKeepsSameRequestIDInProxyLog(t *testin
 	req := makeProxyReq("POST", "/v1/chat/completions", `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`)
 	req = req.WithContext(proxy.WithRequestID(req.Context(), wantID))
 	var gateway store.GatewayRequest
-	state, req := newRequestLifecycle(store.GetDB(), req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
+	state, req := newRequestLifecycle(nil, req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
 	rec := httptest.NewRecorder()
 	dispatchUpstream(&requestResponseWriter{ResponseWriter: rec, state: state}, req, &Ctx{
 		proxyRequestScope: proxyRequestScope{lifecycle: state},

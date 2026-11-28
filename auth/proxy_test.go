@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -247,15 +248,15 @@ func TestAuthorizeDownstreamToken_WhitespaceOnlyToken(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_RootKeyRequiresMigration(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	rt := proxyCfg("global-secret")
-	if result := AuthorizeDownstreamToken(testDB(t), "global-secret", rt); result.OK || result.StatusCode != 401 {
+	if result := AuthorizeDownstreamToken(db, "global-secret", rt); result.OK || result.StatusCode != 401 {
 		t.Fatal("unmanaged root credential was accepted")
 	}
-	if err := store.MigrateLegacyProxyToken(testDB(t), rt, 0); err != nil {
+	if err := store.MigrateLegacyProxyToken(db, rt, 0); err != nil {
 		t.Fatal(err)
 	}
-	result := AuthorizeDownstreamToken(testDB(t), "global-secret", rt)
+	result := AuthorizeDownstreamToken(db, "global-secret", rt)
 	if !result.OK {
 		t.Fatalf("expected OK=true, got error: %s (code=%d)", result.Error, result.StatusCode)
 	}
@@ -271,7 +272,6 @@ func TestAuthorizeDownstreamToken_RootKeyRequiresMigration(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_DatabaseFailureRejectsRootCredential(t *testing.T) {
-	_ = store.CloseDatabase()
 	result := AuthorizeDownstreamToken(nil, "synthetic-root", proxyCfg("synthetic-root"))
 	if result.OK || result.StatusCode != 503 || result.Reason != "unavailable" {
 		t.Fatalf("database outage result: %+v", result)
@@ -280,8 +280,8 @@ func TestAuthorizeDownstreamToken_DatabaseFailureRejectsRootCredential(t *testin
 
 func TestAuthorizeDownstreamToken_UnknownToken(t *testing.T) {
 	// Unknown token that is neither a managed key nor the global proxy token
-	setupTestDB(t)
-	result := AuthorizeDownstreamToken(testDB(t), "unknown-key-12345", proxyCfg("global-secret"))
+	db := sqlitetest.Open(t)
+	result := AuthorizeDownstreamToken(db, "unknown-key-12345", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for unknown token")
 	}
@@ -302,9 +302,8 @@ func TestAuthorizeDownstreamToken_UnknownToken(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // insertTestKey inserts a downstream_api_key row and returns the ID.
-func insertTestKey(t *testing.T, key string, enabled bool, maxCost *float64, usedCost float64, maxRequests *int64, usedRequests int64, expiresAt *string) int64 {
+func insertTestKey(t *testing.T, db *store.DB, key string, enabled bool, maxCost *float64, usedCost float64, maxRequests *int64, usedRequests int64, expiresAt *string) int64 {
 	t.Helper()
-	db := testDB(t)
 
 	now := "2026-07-04T00:00:00Z"
 	res, err := db.Exec(
@@ -324,10 +323,10 @@ func insertTestKey(t *testing.T, key string, enabled bool, maxCost *float64, use
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyMatch(t *testing.T) {
-	setupTestDB(t)
-	id := insertTestKey(t, "sk-managed-valid", true, nil, 0, nil, 0, nil)
+	db := sqlitetest.Open(t)
+	id := insertTestKey(t, db, "sk-managed-valid", true, nil, 0, nil, 0, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-managed-valid", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-managed-valid", proxyCfg("global-secret"))
 	if !result.OK {
 		t.Fatalf("expected OK=true, got error: %s (code=%d)", result.Error, result.StatusCode)
 	}
@@ -347,10 +346,10 @@ func TestAuthorizeDownstreamToken_ManagedKeyMatch(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyDisabled(t *testing.T) {
-	setupTestDB(t)
-	insertTestKey(t, "sk-disabled-key", false, nil, 0, nil, 0, nil)
+	db := sqlitetest.Open(t)
+	insertTestKey(t, db, "sk-disabled-key", false, nil, 0, nil, 0, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-disabled-key", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-disabled-key", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for disabled key")
 	}
@@ -366,12 +365,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyDisabled(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyExpired(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	// Set expires_at to a past date
 	expiredAt := "2020-01-01T00:00:00Z"
-	insertTestKey(t, "sk-managed-expired", true, nil, 0, nil, 0, &expiredAt)
+	insertTestKey(t, db, "sk-managed-expired", true, nil, 0, nil, 0, &expiredAt)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-managed-expired", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-managed-expired", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for expired key")
 	}
@@ -387,12 +386,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyExpired(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyNotExpired(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	// Set expires_at to a future date
 	futureExpiry := "2099-12-31T23:59:59Z"
-	insertTestKey(t, "sk-managed-future", true, nil, 0, nil, 0, &futureExpiry)
+	insertTestKey(t, db, "sk-managed-future", true, nil, 0, nil, 0, &futureExpiry)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-managed-future", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-managed-future", proxyCfg("global-secret"))
 	if !result.OK {
 		t.Fatalf("expected OK=true for non-expired key, got error: %s (code=%d)", result.Error, result.StatusCode)
 	}
@@ -402,12 +401,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyNotExpired(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyOverCost(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	maxCost := 10.0
 	usedCost := 10.0 // usedCost >= maxCost → over_cost
-	insertTestKey(t, "sk-overcost-key", true, &maxCost, usedCost, nil, 0, nil)
+	insertTestKey(t, db, "sk-overcost-key", true, &maxCost, usedCost, nil, 0, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-overcost-key", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-overcost-key", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for over-cost key")
 	}
@@ -423,12 +422,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyOverCost(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyMaxCostZero_ImmediateBlock(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	// max_cost=0 with used_cost=0 → usedCost (0) >= maxCost (0) → blocked immediately
 	maxCost := 0.0
-	insertTestKey(t, "sk-costzero-key", true, &maxCost, 0, nil, 0, nil)
+	insertTestKey(t, db, "sk-costzero-key", true, &maxCost, 0, nil, 0, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-costzero-key", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-costzero-key", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for max_cost=0 key")
 	}
@@ -438,12 +437,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyMaxCostZero_ImmediateBlock(t *testin
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyOverRequests(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	maxRequests := int64(100)
 	usedRequests := int64(100) // usedRequests >= maxRequests → over_requests
-	insertTestKey(t, "sk-managed-overreq", true, nil, 0, &maxRequests, usedRequests, nil)
+	insertTestKey(t, db, "sk-managed-overreq", true, nil, 0, &maxRequests, usedRequests, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-managed-overreq", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-managed-overreq", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for over-requests key")
 	}
@@ -459,12 +458,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyOverRequests(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyMaxRequestsZero_ImmediateBlock(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	// max_requests=0 with used_requests=0 → usedRequests (0) >= maxRequests (0) → blocked immediately
 	maxRequests := int64(0)
-	insertTestKey(t, "sk-managed-reqzero", true, nil, 0, &maxRequests, 0, nil)
+	insertTestKey(t, db, "sk-managed-reqzero", true, nil, 0, &maxRequests, 0, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-managed-reqzero", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-managed-reqzero", proxyCfg("global-secret"))
 	if result.OK {
 		t.Error("expected OK=false for max_requests=0 key")
 	}
@@ -474,15 +473,15 @@ func TestAuthorizeDownstreamToken_ManagedKeyMaxRequestsZero_ImmediateBlock(t *te
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyUnderLimits(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	// Under cost and request limits — should pass
 	maxCost := 100.0
 	usedCost := 50.0
 	maxRequests := int64(1000)
 	usedRequests := int64(500)
-	insertTestKey(t, "sk-managed-under", true, &maxCost, usedCost, &maxRequests, usedRequests, nil)
+	insertTestKey(t, db, "sk-managed-under", true, &maxCost, usedCost, &maxRequests, usedRequests, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "sk-managed-under", proxyCfg("global-secret"))
+	result := AuthorizeDownstreamToken(db, "sk-managed-under", proxyCfg("global-secret"))
 	if !result.OK {
 		t.Fatalf("expected OK=true for under-limits key, got error: %s", result.Error)
 	}
@@ -492,12 +491,12 @@ func TestAuthorizeDownstreamToken_ManagedKeyUnderLimits(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_GlobalTokenTakesPriorityOverManaged(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	// If a managed key has the SAME value as the global proxy token,
 	// the managed key should be found first (it's checked before global fallback).
-	insertTestKey(t, "shared-token", true, nil, 0, nil, 0, nil)
+	insertTestKey(t, db, "shared-token", true, nil, 0, nil, 0, nil)
 
-	result := AuthorizeDownstreamToken(testDB(t), "shared-token", proxyCfg("shared-token"))
+	result := AuthorizeDownstreamToken(db, "shared-token", proxyCfg("shared-token"))
 	if !result.OK {
 		t.Fatalf("expected OK=true, got: %s", result.Error)
 	}
@@ -511,11 +510,11 @@ func TestAuthorizeDownstreamToken_GlobalTokenTakesPriorityOverManaged(t *testing
 // ProxyAuth middleware integration tests
 // ---------------------------------------------------------------------------
 
-func proxyAuthMiddlewareHelper(t *testing.T, rt *config.RuntimeSettings, headers map[string]string, queryKey string) *httptest.ResponseRecorder {
+func proxyAuthMiddlewareHelper(t *testing.T, db *store.DB, rt *config.RuntimeSettings, headers map[string]string, queryKey string) *httptest.ResponseRecorder {
 	t.Helper()
 	config.SetRuntime(rt)
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	middleware := ProxyAuth(store.GetDB())
+	middleware := ProxyAuth(db)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Verify proxy auth context is stored
@@ -536,12 +535,12 @@ func proxyAuthMiddlewareHelper(t *testing.T, rt *config.RuntimeSettings, headers
 }
 
 func TestProxyAuthMiddleware_MigratedRootToken(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	cfg := proxyCfg("global-secret")
-	if err := store.MigrateLegacyProxyToken(testDB(t), cfg, 0); err != nil {
+	if err := store.MigrateLegacyProxyToken(db, cfg, 0); err != nil {
 		t.Fatal(err)
 	}
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
 		"Authorization": "Bearer global-secret",
 	}, "")
 	if w.Code != http.StatusOK {
@@ -550,9 +549,9 @@ func TestProxyAuthMiddleware_MigratedRootToken(t *testing.T) {
 }
 
 func TestProxyAuthMiddleware_UnknownToken(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
 		"Authorization": "Bearer unknown-token",
 	}, "")
 	if w.Code != http.StatusUnauthorized {
@@ -579,17 +578,17 @@ func TestProxyAuthMiddleware_EmptyToken_401(t *testing.T) {
 	// No Authorization, no other token source → empty token → 401
 	// Does NOT need DB — returns early before AuthorizeDownstreamToken.
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, nil, "")
+	w := proxyAuthMiddlewareHelper(t, nil, cfg, nil, "")
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401 for empty token, got %d", w.Code)
 	}
 }
 
 func TestProxyAuthMiddleware_XApiKey(t *testing.T) {
-	setupTestDB(t)
-	insertTestKey(t, "global-secret", true, nil, 0, nil, 0, nil)
+	db := sqlitetest.Open(t)
+	insertTestKey(t, db, "global-secret", true, nil, 0, nil, 0, nil)
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
 		"x-api-key": "global-secret",
 	}, "")
 	if w.Code != http.StatusOK {
@@ -602,7 +601,7 @@ func TestProxyAuthMiddleware_AuthorizationExclusive_EmptyToken(t *testing.T) {
 	// token is empty → 401, does NOT fall back to x-api-key.
 	// Does NOT need DB — returns early before AuthorizeDownstreamToken.
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, nil, cfg, map[string]string{
 		"Authorization": "Bearer ",
 		"x-api-key":     "global-secret",
 	}, "")
@@ -612,11 +611,11 @@ func TestProxyAuthMiddleware_AuthorizationExclusive_EmptyToken(t *testing.T) {
 }
 
 func TestProxyAuthMiddleware_ManagedKey(t *testing.T) {
-	setupTestDB(t)
-	insertTestKey(t, "sk-managed-mw", true, nil, 0, nil, 0, nil)
+	db := sqlitetest.Open(t)
+	insertTestKey(t, db, "sk-managed-mw", true, nil, 0, nil, 0, nil)
 
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
 		"Authorization": "Bearer sk-managed-mw",
 	}, "")
 	if w.Code != http.StatusOK {
@@ -625,12 +624,12 @@ func TestProxyAuthMiddleware_ManagedKey(t *testing.T) {
 }
 
 func TestProxyAuthMiddleware_ManagedKeyDisabled_403(t *testing.T) {
-	setupTestDB(t)
-	insertTestKey(t, "sk-managed-mw-disabled", false, nil, 0, nil, 0, nil)
+	db := sqlitetest.Open(t)
+	insertTestKey(t, db, "sk-mw-disabled", false, nil, 0, nil, 0, nil)
 
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
-		"Authorization": "Bearer sk-managed-mw-disabled",
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
+		"Authorization": "Bearer sk-mw-disabled",
 	}, "")
 	if w.Code != http.StatusForbidden {
 		t.Errorf("expected 403 for disabled managed key, got %d", w.Code)
@@ -640,7 +639,7 @@ func TestProxyAuthMiddleware_ManagedKeyDisabled_403(t *testing.T) {
 func TestProxyAuthMiddleware_ResponseContentType(t *testing.T) {
 	// Does NOT need DB — empty token returns early.
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, nil, "")
+	w := proxyAuthMiddlewareHelper(t, nil, cfg, nil, "")
 	ct := w.Header().Get("Content-Type")
 	if !strings.Contains(ct, "application/json") {
 		t.Errorf("expected application/json Content-Type, got %q", ct)
@@ -648,8 +647,7 @@ func TestProxyAuthMiddleware_ResponseContentType(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyProxyURL(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	now := "2026-07-04T00:00:00Z"
 	proxyURL := "http://key-proxy:9090"
 	_, err := db.Exec(
@@ -674,8 +672,7 @@ func TestAuthorizeDownstreamToken_ManagedKeyProxyURL(t *testing.T) {
 }
 
 func TestAuthorizeDownstreamToken_ManagedKeyProxyURLWhitespaceInherits(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	now := "2026-07-04T00:00:00Z"
 	_, err := db.Exec(
 		`INSERT INTO downstream_api_keys
@@ -702,8 +699,7 @@ func TestAuthorizeDownstreamToken_ManagedKeyProxyURLWhitespaceInherits(t *testin
 }
 
 func TestProxyAuthMiddleware_PropagatesKeyProxyURL(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	now := "2026-07-04T00:00:00Z"
 	proxyURL := "socks5://key-proxy:1080"
 	_, err := db.Exec(
@@ -743,9 +739,8 @@ func TestProxyAuthMiddleware_PropagatesKeyProxyURL(t *testing.T) {
 // #512 — admission deny must not burn used_requests / max_requests quota
 // ---------------------------------------------------------------------------
 
-func insertTestKeyWithRPM(t *testing.T, key string, maxRequests *int64, usedRequests int64, maxRPM *int64, maxTPM *int64) int64 {
+func insertTestKeyWithRPM(t *testing.T, db *store.DB, key string, maxRequests *int64, usedRequests int64, maxRPM *int64, maxTPM *int64) int64 {
 	t.Helper()
-	db := testDB(t)
 	now := "2026-07-04T00:00:00Z"
 	res, err := db.Exec(
 		`INSERT INTO downstream_api_keys
@@ -763,10 +758,10 @@ func insertTestKeyWithRPM(t *testing.T, key string, maxRequests *int64, usedRequ
 	return id
 }
 
-func readUsedRequests(t *testing.T, id int64) int64 {
+func readUsedRequests(t *testing.T, db *store.DB, id int64) int64 {
 	t.Helper()
 	var used int64
-	err := testDB(t).QueryRow(`SELECT COALESCE(used_requests, 0) FROM downstream_api_keys WHERE id = ?`, id).Scan(&used)
+	err := db.QueryRow(`SELECT COALESCE(used_requests, 0) FROM downstream_api_keys WHERE id = ?`, id).Scan(&used)
 	if err != nil {
 		t.Fatalf("read used_requests: %v", err)
 	}
@@ -774,17 +769,17 @@ func readUsedRequests(t *testing.T, id int64) int64 {
 }
 
 func TestProxyAuthMiddleware_AdmissionDenyDoesNotBurnUsedRequests(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	ResetKeyAdmissionForTest()
 	t.Cleanup(ResetKeyAdmissionForTest)
 
 	maxRPM := int64(1)
 	maxRequests := int64(100)
-	id := insertTestKeyWithRPM(t, "sk-adm-deny", &maxRequests, 0, &maxRPM, nil)
+	id := insertTestKeyWithRPM(t, db, "sk-adm-deny", &maxRequests, 0, &maxRPM, nil)
 
 	config.SetRuntime(proxyCfg("global-secret"))
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	middleware := ProxyAuth(testDB(t))
+	middleware := ProxyAuth(db)
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -798,7 +793,7 @@ func TestProxyAuthMiddleware_AdmissionDenyDoesNotBurnUsedRequests(t *testing.T) 
 	if w1.Code != http.StatusOK {
 		t.Fatalf("first request expected 200, got %d: %s", w1.Code, w1.Body.String())
 	}
-	if got := readUsedRequests(t, id); got != 1 {
+	if got := readUsedRequests(t, db, id); got != 1 {
 		t.Fatalf("after allow used_requests=%d, want 1", got)
 	}
 
@@ -814,28 +809,28 @@ func TestProxyAuthMiddleware_AdmissionDenyDoesNotBurnUsedRequests(t *testing.T) 
 	if ra := w2.Header().Get("Retry-After"); ra == "" {
 		t.Fatal("expected Retry-After header on 429")
 	}
-	if got := readUsedRequests(t, id); got != 1 {
+	if got := readUsedRequests(t, db, id); got != 1 {
 		t.Fatalf("after admit deny used_requests=%d, want 1 (unchanged)", got)
 	}
 }
 
 func TestProxyAuthMiddleware_AdmissionAllowIncrementsUsedRequestsOnce(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	ResetKeyAdmissionForTest()
 	t.Cleanup(ResetKeyAdmissionForTest)
 
 	maxRPM := int64(10)
 	maxRequests := int64(100)
-	id := insertTestKeyWithRPM(t, "sk-adm-allow", &maxRequests, 5, &maxRPM, nil)
+	id := insertTestKeyWithRPM(t, db, "sk-adm-allow", &maxRequests, 5, &maxRPM, nil)
 
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
 		"Authorization": "Bearer sk-adm-allow",
 	}, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if got := readUsedRequests(t, id); got != 6 {
+	if got := readUsedRequests(t, db, id); got != 6 {
 		t.Fatalf("after allow used_requests=%d, want 6 (exactly +1)", got)
 	}
 }
@@ -843,13 +838,13 @@ func TestProxyAuthMiddleware_AdmissionAllowIncrementsUsedRequestsOnce(t *testing
 func TestProxyAuthMiddleware_AdmissionDenyFromZeroDoesNotIncrement(t *testing.T) {
 	// Pure deny case: fill RPM window without going through ProxyAuth consume path
 	// by pre-saturating GlobalKeyAdmission, then hit middleware once.
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	ResetKeyAdmissionForTest()
 	t.Cleanup(ResetKeyAdmissionForTest)
 
 	maxRPM := int64(1)
 	maxRequests := int64(50)
-	id := insertTestKeyWithRPM(t, "sk-adm-prefill", &maxRequests, 0, &maxRPM, nil)
+	id := insertTestKeyWithRPM(t, db, "sk-adm-prefill", &maxRequests, 0, &maxRPM, nil)
 
 	// Saturate admission window for this key id without consuming DB quota.
 	if d := GlobalKeyAdmission.Allow(context.Background(), id, &maxRPM, nil, 0); !d.Allowed {
@@ -857,13 +852,13 @@ func TestProxyAuthMiddleware_AdmissionDenyFromZeroDoesNotIncrement(t *testing.T)
 	}
 
 	cfg := proxyCfg("global-secret")
-	w := proxyAuthMiddlewareHelper(t, cfg, map[string]string{
+	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
 		"Authorization": "Bearer sk-adm-prefill",
 	}, "")
 	if w.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 after prefilled rpm, got %d: %s", w.Code, w.Body.String())
 	}
-	if got := readUsedRequests(t, id); got != 0 {
+	if got := readUsedRequests(t, db, id); got != 0 {
 		t.Fatalf("admit deny from zero used_requests=%d, want 0", got)
 	}
 }
