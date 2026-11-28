@@ -44,7 +44,9 @@ var noSQLXImportSubtrees = []string{
 	"service/checkin",
 	"service/daily",
 	"service/events",
+	"service/oauth",
 	"service/settingsmigration",
+	"service/upstream",
 }
 
 func isForbiddenSQLXImportPkg(pkg string) bool {
@@ -656,10 +658,18 @@ var _ *sqlx.Tx
 import "github.com/jmoiron/sqlx"
 var _ *sqlx.Tx
 `,
-		"service/upstream/raw_db.go": `package upstream
+		"service/backup/raw_db.go": `package backup
 import sq "github.com/jmoiron/sqlx"
 func Bad(db *sq.DB) {}
-func Good(tx *sq.Tx) {}
+func Good(rows *sq.Rows) {}
+`,
+		"service/oauth/bad_sqlx.go": `package oauth
+import "github.com/jmoiron/sqlx"
+var _ *sqlx.Tx
+`,
+		"service/upstream/bad_sqlx.go": `package upstream
+import "github.com/jmoiron/sqlx"
+var _ *sqlx.Tx
 `,
 		"service/alias_and_funcval.go": `package service
 import dbstore "github.com/deliciousbuding/metapi-go/store"
@@ -739,19 +749,19 @@ func f() { _ = store.GetDB() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scan.scannedByGroup["handler"] != 3 || scan.scannedByGroup["service"] != 6 || scan.scannedByGroup["store"] != 3 || scan.scannedByGroup["scheduler"] != 1 {
+	if scan.scannedByGroup["handler"] != 3 || scan.scannedByGroup["service"] != 8 || scan.scannedByGroup["store"] != 3 || scan.scannedByGroup["scheduler"] != 1 {
 		t.Fatalf("unexpected scannedByGroup: %v", scan.scannedByGroup)
 	}
-	for _, bad := range []string{"handler/admin/bad_sqlx.go", "handler/proxy/raw_sqlx.go", "scheduler/bad_sqlx.go", "service/checkin/bad_sqlx.go"} {
+	for _, bad := range []string{"handler/admin/bad_sqlx.go", "handler/proxy/raw_sqlx.go", "scheduler/bad_sqlx.go", "service/checkin/bad_sqlx.go", "service/oauth/bad_sqlx.go", "service/upstream/bad_sqlx.go"} {
 		if !scan.forbiddenSQLX[bad] {
 			t.Fatalf("expected forbiddenSQLX to flag %s, got: %v", bad, scan.forbiddenSQLX)
 		}
 	}
-	if scan.forbiddenSQLX["handler/admin/clean.go"] || scan.forbiddenSQLX["service/upstream/raw_db.go"] {
+	if scan.forbiddenSQLX["handler/admin/clean.go"] || scan.forbiddenSQLX["service/backup/raw_db.go"] {
 		t.Fatalf("unexpected false positive in forbiddenSQLX: %v", scan.forbiddenSQLX)
 	}
-	if got := scan.rawSQLXDBRefs["service/upstream/raw_db.go"]; got != 1 {
-		t.Fatalf("rawSQLXDBRefs[service/upstream/raw_db.go] = %d, want 1", got)
+	if got := scan.rawSQLXDBRefs["service/backup/raw_db.go"]; got != 1 {
+		t.Fatalf("rawSQLXDBRefs[service/backup/raw_db.go] = %d, want 1", got)
 	}
 	if got := scan.rawSQLXDBRefs["handler/admin/bad_sqlx.go"]; got != 1 {
 		t.Fatalf("rawSQLXDBRefs[handler/admin/bad_sqlx.go] = %d, want 1", got)
