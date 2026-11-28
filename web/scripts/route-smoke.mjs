@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 
 import { loginSession } from './session-auth.mjs'
+import { runUiErgonomicsSuite } from './ui-ergonomics-checks.mjs'
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:4000'
 const AUTH_TOKEN = process.env.AUTH_TOKEN ?? 'dev-admin-token-123'
@@ -481,8 +482,14 @@ async function exerciseAccounts(context, failures) {
 // Executable entrypoint. Guarded so importers (a11y-scan.mjs) can pull
 // DESKTOP_ROUTES without launching the smoke sweep as a side effect.
 async function main() {
-  const browser = await chromium.launch({ headless: true })
+  const launchOptions = { headless: true }
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    launchOptions.executablePath =
+      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+  }
+  const browser = await chromium.launch(launchOptions)
   const failures = []
+  let ergonomicsStats = { totalButtons: 0, totalIconPairs: 0 }
   try {
     const desktop = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -499,6 +506,12 @@ async function main() {
     for (const route of ['/checkin', '/proxy-logs', '/token-routes']) {
       await exerciseUrlOwnedPage(desktop, route, failures)
     }
+    ergonomicsStats = await runUiErgonomicsSuite(browser, desktop, {
+      baseUrl: BASE_URL,
+      seedAuth,
+      collectPageFailures,
+      failures,
+    })
     await desktop.close()
 
     for (const locale of ['zh-CN', 'en']) {
@@ -524,7 +537,7 @@ async function main() {
   }
 
   console.log(
-    `[ui-smoke] clean — ${DESKTOP_ROUTES.length} desktop routes + ${MOBILE_ROUTES.length} mobile routes per locale (zh-CN, en) + log icon alignment + accounts interaction + checkin/proxy-logs/token-routes url-state interactions.`
+    `[ui-smoke] clean — ${DESKTOP_ROUTES.length} desktop routes + ${MOBILE_ROUTES.length} mobile routes per locale (zh-CN, en) + log icon alignment + accounts interaction + checkin/proxy-logs/token-routes url-state interactions + ui ergonomics (${ergonomicsStats.totalButtons} buttons, ${ergonomicsStats.totalIconPairs} icon-text pairs, user-select, quiet-refresh).`
   )
 }
 
