@@ -21,41 +21,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toBcp47 } from '@/i18n/languages'
 import {
   attentionLabel,
-  keyedAttentionItems,
   attentionQuery,
   attentionTone,
-  type AttentionItem,
+  mergeAttentionItems,
 } from '@/lib/attention'
 import { formatAbsoluteDateTime, formatRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { resolveAttentionTarget } from './attention-target'
-
-/**
- * Merge consecutive duplicate items (same category / label / severity /
- * target — e.g. a persistent "All proxies failed" storm pushing one row per
- * scan window) into a single row carrying a ×N count. The row keeps the
- * newest createdAt; distinct events stay separate.
- */
-function mergeAttentionItems(items: AttentionItem[]) {
-  const merged: Array<{ key: string; item: AttentionItem; count: number }> = []
-  for (const { key, item } of keyedAttentionItems(items)) {
-    const previous = merged.at(-1)
-    if (
-      previous &&
-      previous.item.category === item.category &&
-      previous.item.label === item.label &&
-      previous.item.severity === item.severity &&
-      previous.item.target === item.target
-    ) {
-      previous.count += 1
-      if (item.createdAt > previous.item.createdAt) previous.item = item
-    } else {
-      merged.push({ key, item, count: 1 })
-    }
-  }
-  return merged
-}
 
 export function AttentionPanel() {
   const { t, i18n } = useTranslation()

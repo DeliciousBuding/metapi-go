@@ -96,7 +96,7 @@ export function OverviewSection() {
               variant={period === value ? 'secondary' : 'ghost'}
               aria-pressed={period === value}
               onClick={() => selectPeriod(value)}
-              className='h-7 min-w-0 shrink px-1 text-xs leading-3 whitespace-normal sm:px-3 sm:text-sm sm:leading-5'
+              className='h-auto min-h-8 min-w-0 shrink px-1.5 py-1 text-xs leading-tight whitespace-normal sm:px-3 sm:text-sm sm:leading-5'
             >
               {t(`dashboard.operations.period.${value}`)}
             </Button>

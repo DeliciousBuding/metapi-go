@@ -41,10 +41,14 @@ export function useDetailSheetKeyboardNav(options: {
         return
       }
       if (isEditableKeyboardTarget(event.target)) return
-      if (event.key === 'ArrowUp' && hasPrev && onPrev) {
+      if ((event.key === 'ArrowUp' || event.key === 'k') && hasPrev && onPrev) {
         event.preventDefault()
         onPrev()
-      } else if (event.key === 'ArrowDown' && hasNext && onNext) {
+      } else if (
+        (event.key === 'ArrowDown' || event.key === 'j') &&
+        hasNext &&
+        onNext
+      ) {
         event.preventDefault()
         onNext()
       }

@@ -509,6 +509,7 @@
         "gateway_failed": "Gateway failed"
       },
       "reproduceInTester": "Reproduce in Model Tester",
+      "copyAttemptError": "Copy attempt error",
       "prevRecord": "Previous record",
       "nextRecord": "Next record",
       "waterfall": {
@@ -1613,7 +1614,8 @@
             "hint": "Issue a downstream API key — clients call /v1 with it."
           }
         },
-        "connectUpstream": "Connect upstream"
+        "connectUpstream": "Connect upstream",
+        "sendFirstTest": "Send first test request"
       },
       "traffic": {
         "loadError": "Failed to load income/spend data.",
@@ -4316,6 +4318,7 @@
           "colPenalty": "Penalty",
           "colActions": "Actions",
           "inspectLogs": "Logs",
+          "inspectChannels": "Channels",
           "inspectRoute": "Routes",
           "levelTooltip": "Circuit breaker trip level {{level}}, penalty score {{score}}"
         },
@@ -4332,6 +4335,7 @@
           "colFailCount": "Fails",
           "colUntil": "Until",
           "colActions": "Actions",
+          "recoverChannel": "Channel",
           "remaining": "{{remaining}} left"
         },
         "inventory": {
@@ -5294,12 +5298,17 @@
         "pages": "Pages",
         "settings": "Settings",
         "actions": "Actions",
+        "diagnostics": "Diagnostics",
         "sites": "Sites",
         "accounts": "Accounts",
         "tokens": "Tokens",
         "checkinLogs": "Check-in logs",
         "proxyLogs": "Proxy logs",
         "models": "Models"
+      },
+      "diagnostics": {
+        "coolingChannels": "Cooling channels",
+        "openBreakers": "Runtime health & open breakers"
       },
       "actions": {
         "addSite": "Add site",

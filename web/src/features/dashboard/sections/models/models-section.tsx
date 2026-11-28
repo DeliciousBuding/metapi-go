@@ -9,15 +9,16 @@
 // as separate sections).
 
 import { useQuery } from '@tanstack/react-query'
-import { Inbox, TriangleAlert } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { toBcp47 } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { formatInt, formatLatency } from '@/lib/format'
 
 import { ChartDataTable } from '../../components/chart-data-table'
 import { ChartShell } from '../../components/chart-shell'
+import { ChartEmpty, ChartError } from '../../components/chart-states'
 import {
   LatencyHistogramChart,
   LatencyTrendChart,
@@ -25,24 +26,6 @@ import {
 } from '../../components/charts'
 import { formatChartCurrency } from '../../components/charts-currency'
 import type { ModelCostRow } from '../../types'
-
-function ChartError({ message }: { message: string }) {
-  return (
-    <div className='flex h-full w-full flex-col items-center justify-center gap-1.5'>
-      <TriangleAlert className='text-destructive/80 size-5' />
-      <p className='text-destructive text-xs'>{message}</p>
-    </div>
-  )
-}
-
-function ChartEmpty({ message }: { message: string }) {
-  return (
-    <div className='flex h-full w-full flex-col items-center justify-center gap-1.5'>
-      <Inbox className='text-muted-foreground/60 size-5' />
-      <p className='text-muted-foreground text-xs'>{message}</p>
-    </div>
-  )
-}
 
 /** Gate the sr-only summary exactly like the chart body: no summary while
  * the owning query is loading or failed; the builder itself returns
@@ -56,7 +39,8 @@ function summaryWhenLoaded(
 }
 
 export function ModelsSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language)
 
   const costQuery = useQuery({
     queryKey: ['dashboard-model-cost-distribution', 30, 8],
@@ -109,14 +93,14 @@ export function ModelsSection() {
           name: row.label || row.model,
           values: [
             formatChartCurrency(row.cost),
-            formatInt(row.calls),
-            Number(row.tokens).toLocaleString(),
+            formatInt(row.calls, locale),
+            formatInt(Number(row.tokens), locale),
             `${((row.cost / costTotal) * 100).toFixed(1)}%`,
           ],
         }))}
       />
     )
-  }, [costData, costTotal, t])
+  }, [costData, costTotal, locale, t])
 
   const histogramData = useMemo<Array<{ label: string; count: number }>>(
     () =>
@@ -214,15 +198,25 @@ export function ModelsSection() {
   )
 
   const renderChartBody = (
-    isLoading: boolean,
-    isError: boolean,
+    query: {
+      isLoading: boolean
+      isError: boolean
+      isFetching: boolean
+      refetch: () => void
+    },
     isEmpty: boolean,
     emptyKey: string,
     chart: ReactNode
   ): ReactNode => {
-    if (isLoading) return null
-    if (isError) {
-      return <ChartError message={t('dashboard.models.loadError')} />
+    if (query.isLoading) return null
+    if (query.isError) {
+      return (
+        <ChartError
+          message={t('dashboard.models.loadError')}
+          onRetry={() => void query.refetch()}
+          isRetrying={query.isFetching}
+        />
+      )
     }
     if (isEmpty) {
       return <ChartEmpty message={t(emptyKey)} />
@@ -240,8 +234,7 @@ export function ModelsSection() {
         summary={summaryWhenLoaded(costQuery, costSummary)}
       >
         {renderChartBody(
-          costQuery.isLoading,
-          costQuery.isError,
+          costQuery,
           costData.length === 0,
           'dashboard.models.costDistribution.empty',
           costTotal === 0 ? (
@@ -264,8 +257,7 @@ export function ModelsSection() {
         summary={summaryWhenLoaded(histogramQuery, histogramSummary)}
       >
         {renderChartBody(
-          histogramQuery.isLoading,
-          histogramQuery.isError,
+          histogramQuery,
           histogramData.length === 0,
           'dashboard.models.latencyHistogram.empty',
           <LatencyHistogramChart data={histogramData} />
@@ -281,8 +273,7 @@ export function ModelsSection() {
         summary={summaryWhenLoaded(trendQuery, trendSummary)}
       >
         {renderChartBody(
-          trendQuery.isLoading,
-          trendQuery.isError,
+          trendQuery,
           trendData.length === 0,
           'dashboard.models.latencyTrend.empty',
           <LatencyTrendChart

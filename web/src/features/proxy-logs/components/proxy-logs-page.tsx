@@ -18,8 +18,8 @@ import { formatCurrency, formatInt } from '@/lib/format'
 
 import { useProxyLogs, useProxyLogsMeta } from '../api'
 import {
+  handleProxyLogRowClick,
   handleProxyLogRowKeyDown,
-  isInteractiveRowTarget,
 } from '../lib/row-interaction'
 import { useProxyLogsAutoRefresh } from '../lib/use-proxy-logs-auto-refresh'
 import type { ProxyLog } from '../types'
@@ -112,10 +112,9 @@ export function ProxyLogsPage() {
       row={row}
       className='cursor-pointer'
       tabIndex={0}
-      onClick={(event) => {
-        if (isInteractiveRowTarget(event.target)) return
-        columnActions.onView(row.original)
-      }}
+      onClick={(event) =>
+        handleProxyLogRowClick(event, () => columnActions.onView(row.original))
+      }
       onKeyDown={(event) =>
         handleProxyLogRowKeyDown(event, () =>
           columnActions.onView(row.original)
@@ -267,6 +266,7 @@ export function ProxyLogsPage() {
         renderRow={renderRow}
         isLoading={logsQuery.isLoading}
         isFetching={logsQuery.isFetching}
+        isPlaceholderData={logsQuery.isPlaceholderData}
         error={logsQuery.error as Error | null}
         errorMessageKey='proxyLogs.page.loadError'
         onErrorRetry={() => logsQuery.refetch()}

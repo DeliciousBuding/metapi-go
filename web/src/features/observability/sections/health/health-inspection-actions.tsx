@@ -38,6 +38,13 @@ export function BreakerActions({
   return (
     <div className='flex flex-wrap justify-end gap-1'>
       <FailedAttemptsLink filters={{ siteId }} model={model} />
+      <Link
+        to='/channels'
+        search={{ status: 'breaker_open' }}
+        className={buttonVariants({ size: 'xs', variant: 'ghost' })}
+      >
+        {t('observability.health.breakers.inspectChannels')}
+      </Link>
       {model && (
         <Link
           to='/token-routes'

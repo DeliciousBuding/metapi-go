@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { api } from './api'
 import { eventTitleSlug } from './event-titles'
@@ -38,6 +38,73 @@ export const attentionTone = {
   warning: { variant: 'warning', dot: 'bg-warning' },
   info: { variant: 'info', dot: 'bg-info' },
 } as const
+
+/**
+ * Merge consecutive duplicate items (same category / label / severity /
+ * target — e.g. a persistent "All proxies failed" storm pushing one row per
+ * scan window) into a single row carrying a ×N count. The row keeps the
+ * newest createdAt; distinct events stay separate.
+ */
+export function mergeAttentionItems(items: AttentionItem[]) {
+  const merged: Array<{ key: string; item: AttentionItem; count: number }> = []
+  for (const { key, item } of keyedAttentionItems(items)) {
+    const previous = merged.at(-1)
+    if (
+      previous &&
+      previous.item.category === item.category &&
+      previous.item.label === item.label &&
+      previous.item.severity === item.severity &&
+      previous.item.target === item.target
+    ) {
+      previous.count += 1
+      if (item.createdAt > previous.item.createdAt) previous.item = item
+    } else {
+      merged.push({ key, item, count: 1 })
+    }
+  }
+  return merged
+}
+
+/**
+ * Optimistically acknowledge an event or site announcement attention item in
+ * the shared `['dashboard-attention', 20]` cache and trigger the backing read
+ * mutation. Computed account/site conditions stay until their underlying state
+ * resolves.
+ */
+export function acknowledgeAttentionItem(
+  queryClient: QueryClient,
+  item: AttentionItem
+): boolean {
+  let idKey: 'announcementId' | 'eventId' | null = null
+  if (item.category === 'site_announcement') idKey = 'announcementId'
+  else if (item.category === 'event') idKey = 'eventId'
+  const rawID = idKey ? item.params?.[idKey] : undefined
+  const itemID = typeof rawID === 'number' ? rawID : Number(rawID)
+  const hasValidID = Number.isInteger(itemID) && itemID > 0
+  let acknowledge: (() => Promise<unknown>) | null = null
+  if (idKey === 'announcementId' && hasValidID) {
+    acknowledge = () => api.markSiteAnnouncementRead(itemID)
+  } else if (idKey === 'eventId' && hasValidID) {
+    acknowledge = () => api.markEventRead(itemID)
+  }
+  if (!acknowledge) return false
+
+  queryClient.setQueryData(attentionQuery().queryKey, (current) =>
+    current
+      ? {
+          ...current,
+          items: current.items.filter((candidate) => candidate !== item),
+          total: Math.max(0, current.total - 1),
+        }
+      : current
+  )
+  void acknowledge().finally(() => {
+    void queryClient.invalidateQueries({
+      queryKey: attentionQueryKey,
+    })
+  })
+  return true
+}
 
 /** Account/site targets identify the affected entity. Legacy events and
  * announcements without a row ID are distinguishable only by their payload. */

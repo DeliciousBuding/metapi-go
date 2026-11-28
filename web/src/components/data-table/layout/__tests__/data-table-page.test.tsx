@@ -63,7 +63,10 @@ function tableRegion(container: HTMLElement) {
   return region
 }
 
-function renderDataTablePage(options: { isFetching?: boolean }) {
+function renderDataTablePage(options: {
+  isFetching?: boolean
+  isPlaceholderData?: boolean
+}) {
   function Harness() {
     const table = useReactTable({
       data: probeRows,
@@ -75,6 +78,7 @@ function renderDataTablePage(options: { isFetching?: boolean }) {
       <DataTablePage
         table={table}
         isFetching={options.isFetching}
+        isPlaceholderData={options.isPlaceholderData}
         toolbarProps={null}
       />
     )
@@ -83,18 +87,34 @@ function renderDataTablePage(options: { isFetching?: boolean }) {
 }
 
 describe('DataTablePage background refetch indicator', () => {
-  it('never blocks pointer events while refetching', () => {
-    const { container } = renderDataTablePage({ isFetching: true })
+  it('keeps full opacity during quiet background polling without pulsing', () => {
+    const { container } = renderDataTablePage({
+      isFetching: true,
+      isPlaceholderData: false,
+    })
 
-    // Rows stay visible through the refetch.
     expect(screen.getByText('alpha')).toBeInTheDocument()
     expect(screen.getByText('beta')).toBeInTheDocument()
-
-    // No element in the table region may swallow clicks while refetching.
     expect(
       tableRegion(container).querySelector('.pointer-events-none')
     ).toBeNull()
-    // The subtle dim indicator remains so a refetch is still perceptible.
+    expect(container.querySelector('.opacity-80')).toBeNull()
+  })
+
+  it('dims gently during user-driven placeholder transitions without blocking pointer events', () => {
+    const { container } = renderDataTablePage({
+      isFetching: true,
+      isPlaceholderData: true,
+    })
+
+    // Rows stay visible through the page/filter transition.
+    expect(screen.getByText('alpha')).toBeInTheDocument()
+    expect(screen.getByText('beta')).toBeInTheDocument()
+
+    // No element in the table region may swallow clicks while transitioning.
+    expect(
+      tableRegion(container).querySelector('.pointer-events-none')
+    ).toBeNull()
     expect(container.querySelector('.opacity-80')).not.toBeNull()
   })
 

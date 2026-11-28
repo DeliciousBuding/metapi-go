@@ -16,6 +16,7 @@ export function useGatewayRequests(
   return useQuery({
     queryKey: gatewayRequestsKeys.list(params),
     queryFn: () => api.getGatewayRequests(params),
+    placeholderData: (previous) => previous,
     refetchInterval: interval,
   })
 }

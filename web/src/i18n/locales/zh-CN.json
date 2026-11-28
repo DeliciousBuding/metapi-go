@@ -509,6 +509,7 @@
         "gateway_failed": "网关失败"
       },
       "reproduceInTester": "在 Model Tester 中复现",
+      "copyAttemptError": "复制尝试错误",
       "prevRecord": "上一条",
       "nextRecord": "下一条",
       "waterfall": {
@@ -1613,7 +1614,8 @@
             "hint": "签发下游 API 密钥，客户端用它调用 /v1。"
           }
         },
-        "connectUpstream": "接入上游"
+        "connectUpstream": "接入上游",
+        "sendFirstTest": "发送首次测试请求"
       },
       "traffic": {
         "loadError": "加载收支数据失败。",
@@ -4316,6 +4318,7 @@
           "colPenalty": "罚分",
           "colActions": "操作",
           "inspectLogs": "日志",
+          "inspectChannels": "通道",
           "inspectRoute": "路由",
           "levelTooltip": "熔断级别 {{level}}，当前罚分 {{score}}"
         },
@@ -4332,6 +4335,7 @@
           "colFailCount": "失败数",
           "colUntil": "截至",
           "colActions": "操作",
+          "recoverChannel": "恢复通道",
           "remaining": "剩余 {{remaining}}"
         },
         "inventory": {
@@ -5294,12 +5298,17 @@
         "pages": "页面",
         "settings": "设置",
         "actions": "操作",
+        "diagnostics": "诊断",
         "sites": "站点",
         "accounts": "账号",
         "tokens": "令牌",
         "checkinLogs": "签到日志",
         "proxyLogs": "代理日志",
         "models": "模型"
+      },
+      "diagnostics": {
+        "coolingChannels": "冷却中的通道",
+        "openBreakers": "运行时健康与熔断状态"
       },
       "actions": {
         "addSite": "添加站点",

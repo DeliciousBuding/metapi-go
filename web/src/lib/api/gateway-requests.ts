@@ -109,6 +109,7 @@ const gatewayRequestAttemptSchema = z.object({
   firstOutputLatencyMs: z.number().nonnegative().nullable().optional(),
   siteName: z.string().nullable().optional(),
   username: z.string().nullable().optional(),
+  channelId: z.number().int().positive().nullable().optional(),
   errorMessage: z.string().nullable().optional(),
   conversion: proxyLogConversionSchema.nullable().optional(),
   streamTiming: proxyLogStreamTimingSchema.nullable().optional(),

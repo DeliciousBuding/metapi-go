@@ -56,12 +56,25 @@ type SearchShortcutEntry = {
   search?: Record<string, unknown>
 }
 
-type SmartLogTarget = {
-  kind: 'http-status' | 'request-id'
-  value: string
-  to: '/proxy-logs'
-  search: Record<string, unknown>
-}
+type SmartLogTarget =
+  | {
+      kind: 'http-status' | 'request-id'
+      value: string
+      to: '/proxy-logs'
+      search: Record<string, unknown>
+    }
+  | {
+      kind: 'cooldown'
+      value: string
+      to: '/channels'
+      search: { status: 'cooldown' }
+    }
+  | {
+      kind: 'breaker'
+      value: string
+      to: '/observability'
+      search: { section: 'health' }
+    }
 
 /**
  * Registry order is the quick-entry render order: the creation action
@@ -160,6 +173,8 @@ export const SEARCH_SHORTCUT_ENTRIES: readonly SearchShortcutEntry[] = [
 
 const HTTP_STATUS_RE = /^[1-5]\d{2}$/
 const REQUEST_ID_RE = /^req_[A-Za-z0-9_-]{3,}$/i
+const COOLDOWN_DIAGNOSTIC_RE = /^(?:cooldown|cooling|冷却)$/i
+const BREAKER_DIAGNOSTIC_RE = /^(?:breaker|breakers|circuit[- ]?breaker|熔断)$/i
 
 /**
  * Recognizes direct diagnostic queries typed into the command palette:
@@ -167,6 +182,8 @@ const REQUEST_ID_RE = /^req_[A-Za-z0-9_-]{3,}$/i
  *     `/proxy-logs?view=attempts&q=<code>` (plus `status=failed` for 4xx/5xx)
  *   - `req_...` internal request IDs → jumps to
  *     `/proxy-logs?view=requests&requestId=<id>`
+ *   - `cooldown` / `冷却` → jumps to `/channels?status=cooldown`
+ *   - `breaker` / `熔断` → jumps to `/observability?section=health`
  */
 export function resolveSmartLogQuery(query: string): SmartLogTarget | null {
   const trimmed = query.trim()
@@ -195,6 +212,24 @@ export function resolveSmartLogQuery(query: string): SmartLogTarget | null {
       value: trimmed,
       to: '/proxy-logs',
       search,
+    }
+  }
+
+  if (COOLDOWN_DIAGNOSTIC_RE.test(trimmed)) {
+    return {
+      kind: 'cooldown',
+      value: trimmed,
+      to: '/channels',
+      search: { status: 'cooldown' },
+    }
+  }
+
+  if (BREAKER_DIAGNOSTIC_RE.test(trimmed)) {
+    return {
+      kind: 'breaker',
+      value: trimmed,
+      to: '/observability',
+      search: { section: 'health' },
     }
   }
 

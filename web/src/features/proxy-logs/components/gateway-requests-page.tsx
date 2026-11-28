@@ -196,6 +196,7 @@ export function GatewayRequestsPage({
         table={table}
         isLoading={query.isLoading}
         isFetching={query.isFetching}
+        isPlaceholderData={query.isPlaceholderData}
         error={query.error}
         errorMessageKey='requestLogs.loadError'
         onErrorRetry={() => void query.refetch()}

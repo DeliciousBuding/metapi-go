@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { LayoutGrid, ScrollText, Settings, Zap } from 'lucide-react'
+import { Activity, LayoutGrid, ScrollText, Settings, Zap } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,6 +26,32 @@ import {
 function smartLogGroups(query: string, t: TFunction): SearchGroup[] {
   const match = resolveSmartLogQuery(query)
   if (!match) return []
+  if (match.kind === 'cooldown' || match.kind === 'breaker') {
+    const heading = t('search.groups.diagnostics')
+    const label =
+      match.kind === 'cooldown'
+        ? t('search.diagnostics.coolingChannels')
+        : t('search.diagnostics.openBreakers')
+    const description =
+      match.kind === 'cooldown'
+        ? t('sidebar.items.channels')
+        : t('sidebar.items.observability')
+    return [
+      {
+        key: 'smart-diagnostic',
+        heading,
+        icon: Activity,
+        items: [
+          {
+            key: `smart-diagnostic-${match.kind}`,
+            label,
+            description,
+            target: { to: match.to, search: match.search },
+          },
+        ],
+      },
+    ]
+  }
   const heading = t('search.groups.proxyLogs')
   const label =
     match.kind === 'request-id'

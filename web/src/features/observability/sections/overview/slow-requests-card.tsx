@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -72,11 +73,13 @@ function renderSlowRequestsBody(
   }
   if (items.length === 0) {
     return (
-      <div className='flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center'>
-        <p className='text-muted-foreground text-sm'>
-          {t('observability.overview.slowRequests.empty')}
-        </p>
-      </div>
+      <Empty className='min-h-24 border'>
+        <EmptyHeader>
+          <EmptyDescription>
+            {t('observability.overview.slowRequests.empty')}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     )
   }
   return (
