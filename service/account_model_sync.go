@@ -5,9 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/platform"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // routeRebuildLocalBudget bounds the closing rebuild of a pass. It is local
@@ -38,9 +37,9 @@ type ModelSyncSummary struct {
 // away left routes composed from an older view of availability, which is worse
 // than finishing the cheap local step. When nothing changed it short-circuits
 // without a single write, so "always" costs a read pass, not churn.
-func SyncAllAccountModels(ctx context.Context, db *sqlx.DB) ModelSyncSummary {
+func SyncAllAccountModels(ctx context.Context, db *store.DB) ModelSyncSummary {
 	var summary ModelSyncSummary
-	if db == nil {
+	if db == nil || db.DB == nil {
 		slog.Error("model-sync: database not available")
 		return summary
 	}
@@ -85,11 +84,10 @@ func SyncAllAccountModels(ctx context.Context, db *sqlx.DB) ModelSyncSummary {
 // skipped), a resolvable credential (api_token or access_token), and a known
 // site adapter. Accounts failing any check are not candidates at all — they
 // never count against the pass's failed total.
-func listModelSyncCandidates(db *sqlx.DB) []int64 {
+func listModelSyncCandidates(db *store.DB) []int64 {
 	var ids []int64
-	err := db.Select(&ids, db.Rebind(
-		"SELECT id FROM accounts WHERE status = ? OR status = ? OR status IS NULL ORDER BY id",
-	), "active", "")
+	err := db.Select(&ids,
+		"SELECT id FROM accounts WHERE status = ? OR status = ? OR status IS NULL ORDER BY id", "active", "")
 	if err != nil {
 		slog.Error("model-sync: failed to query candidate accounts", "error", err)
 		return nil
@@ -97,7 +95,7 @@ func listModelSyncCandidates(db *sqlx.DB) []int64 {
 
 	candidates := make([]int64, 0, len(ids))
 	for _, id := range ids {
-		row, err := GetAccountWithSiteByID(db, id)
+		row, err := GetAccountWithSiteByID(db.DB, id)
 		if err != nil || row == nil {
 			continue
 		}

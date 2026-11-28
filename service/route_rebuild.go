@@ -8,7 +8,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // RouteRebuildStats summarizes a synchronous rebuild pass.
@@ -39,8 +39,8 @@ var routeRebuildMu sync.Mutex
 // RebuildRoutesBestEffort rebuilds pattern-route channels from current model
 // availability and invalidates the token-router cache. Failures are logged and
 // swallowed so account/site mutation paths stay best-effort.
-func RebuildRoutesBestEffort(db *sqlx.DB) {
-	if db == nil {
+func RebuildRoutesBestEffort(db *store.DB) {
+	if db == nil || db.DB == nil {
 		slog.Debug("route rebuild skipped: database not available")
 		return
 	}
@@ -61,7 +61,7 @@ func RebuildRoutesBestEffort(db *sqlx.DB) {
 // RebuildTokenRoutesFromAvailability is the non-probe rebuild entrypoint.
 // Model route creation follows the opt-in runtime setting (default off); the
 // in-process cache is always invalidated after the pass.
-func RebuildTokenRoutesFromAvailability(ctx context.Context, db *sqlx.DB) (RouteRebuildStats, error) {
+func RebuildTokenRoutesFromAvailability(ctx context.Context, db *store.DB) (RouteRebuildStats, error) {
 	opts := RebuildOptions{}
 	if rt := config.RuntimeSafe(); rt != nil {
 		opts.CreateModelRoutes = rt.AutoCreateModelRoutes
@@ -84,9 +84,9 @@ func RebuildTokenRoutesFromAvailability(ctx context.Context, db *sqlx.DB) (Route
 // actually changes. The zero-value RebuildOptions{} preserves legacy behavior.
 //
 // Concurrent rebuilds serialize on a process-wide mutex.
-func RebuildTokenRoutesFromAvailabilityWithOptions(ctx context.Context, db *sqlx.DB, opts RebuildOptions) (RouteRebuildStats, error) {
+func RebuildTokenRoutesFromAvailabilityWithOptions(ctx context.Context, db *store.DB, opts RebuildOptions) (RouteRebuildStats, error) {
 	var stats RouteRebuildStats
-	if db == nil {
+	if db == nil || db.DB == nil {
 		return stats, fmt.Errorf("route rebuild: db is nil")
 	}
 	if err := ctx.Err(); err != nil {

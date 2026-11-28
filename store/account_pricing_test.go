@@ -34,10 +34,10 @@ func TestAccountPricingSnapshotBothDialects(t *testing.T) {
 				}
 			}
 			ctx := context.Background()
-			if err := SaveAccountPricing(ctx, db.DB, AccountPricingSnapshot{AccountID: 100, Payload: `{"models":[]}`, FetchedAt: "2026-10-18T01:00:00Z", AttemptedAt: "2026-10-18T01:00:00Z"}); err != nil {
+			if err := SaveAccountPricing(ctx, db, AccountPricingSnapshot{AccountID: 100, Payload: `{"models":[]}`, FetchedAt: "2026-10-18T01:00:00Z", AttemptedAt: "2026-10-18T01:00:00Z"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := RecordAccountPricingFailure(ctx, db.DB, 100, "2026-10-18T02:00:00Z", "upstream_error"); err != nil {
+			if err := RecordAccountPricingFailure(ctx, db, 100, "2026-10-18T02:00:00Z", "upstream_error"); err != nil {
 				t.Fatal(err)
 			}
 			var got AccountPricingSnapshot

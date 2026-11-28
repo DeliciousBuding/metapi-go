@@ -188,7 +188,7 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 			prevPattern, _ := existing["modelPattern"].(string)
 			mode, _ := existing["routeMode"].(string)
 			if nextPattern != prevPattern && !routing.IsExplicitGroupRoute(mode) {
-				if _, err := service.RebuildTokenRoutesFromAvailability(r.Context(), h.db.DB); err != nil {
+				if _, err := service.RebuildTokenRoutesFromAvailability(r.Context(), h.db); err != nil {
 					slog.Warn("route update: rebuild after modelPattern change failed", "routeId", id, "error", err)
 				}
 			}

@@ -91,5 +91,5 @@ func (s *ModelSyncScheduler) runJob() {
 func (s *ModelSyncScheduler) runJobLocked(ctx context.Context, dbw *store.DB) {
 	// Sequential per-account refresh with one rebuild + one routing-cache
 	// invalidation for the whole pass; summary logging happens inside.
-	service.SyncAllAccountModels(ctx, dbw.DB)
+	service.SyncAllAccountModels(ctx, dbw)
 }

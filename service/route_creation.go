@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // createUncoveredModelRoutes runs under routeRebuildMu. It materializes missing
 // literal model routes from the two availability sources, never from another
 // route's cached channels. No schema ownership flag is needed: route definitions
 // are retained on delisting, while rebuild already owns their automatic channels.
-func createUncoveredModelRoutes(ctx context.Context, db *sqlx.DB) (created, skipped int, err error) {
+func createUncoveredModelRoutes(ctx context.Context, db *store.DB) (created, skipped int, err error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return 0, 0, fmt.Errorf("begin model route creation: %w", err)

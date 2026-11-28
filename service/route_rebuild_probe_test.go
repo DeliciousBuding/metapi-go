@@ -48,7 +48,7 @@ func TestRebuild_ProbeFailureExcludesChannel(t *testing.T) {
 	routeID := seedPatternRoute(t, db, "gpt-*")
 	seedProbeResult(t, db, accountID, siteID, "gpt-4o", "failure")
 
-	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{
+	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{
 		ProbeFilter: ProbeFilterConfig{Enabled: true},
 	})
 	if err != nil {
@@ -79,7 +79,7 @@ func TestRebuild_ProbeFilterDisabledKeepsProbeFailedChannel(t *testing.T) {
 	seedPatternRoute(t, db, "gpt-*")
 	seedProbeResult(t, db, accountID, siteID, "gpt-4o", "failure")
 
-	stats, err := RebuildTokenRoutesFromAvailability(context.Background(), db.DB)
+	stats, err := RebuildTokenRoutesFromAvailability(context.Background(), db)
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestRebuild_ProbeLatestSuccessWinsOverEarlierFailure(t *testing.T) {
 	seedProbeResult(t, db, accountID, siteID, "gpt-4o", "failure")
 	seedProbeResult(t, db, accountID, siteID, "gpt-4o", "success")
 
-	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{
+	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{
 		ProbeFilter: ProbeFilterConfig{Enabled: true},
 	})
 	if err != nil {
@@ -123,7 +123,7 @@ func TestRebuild_ExcludeModelListFiltersChannel(t *testing.T) {
 		t.Fatalf("avail: %v", err)
 	}
 	routeID := seedPatternRoute(t, db, "*")
-	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{
+	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{
 		ProbeFilter: ProbeFilterConfig{Enabled: true, ExcludeModels: []string{"claude-3"}},
 	})
 	if err != nil {
@@ -153,7 +153,7 @@ func TestRebuild_NoChangeShortCircuitSkipsCacheInvalidation(t *testing.T) {
 	seedPatternRoute(t, db, "gpt-*")
 
 	opts := RebuildOptions{ProbeFilter: ProbeFilterConfig{Enabled: true}}
-	first, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, opts)
+	first, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, opts)
 	if err != nil {
 		t.Fatalf("first rebuild: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestRebuild_NoChangeShortCircuitSkipsCacheInvalidation(t *testing.T) {
 		t.Fatalf("first rebuild changed=%v inserted=%d, want changed", first.Changed, first.ChannelsInserted)
 	}
 
-	second, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, opts)
+	second, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, opts)
 	if err != nil {
 		t.Fatalf("second rebuild: %v", err)
 	}

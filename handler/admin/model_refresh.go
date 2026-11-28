@@ -25,7 +25,7 @@ var invalidateRoutingCache = routing.InvalidateCache
 // implementation (single-account admin refresh, expired-recovery and
 // marketplace stats callers all consume it unchanged).
 func refreshAccountModels(ctx context.Context, db *store.DB, accountID int64, allowInactive bool) map[string]any {
-	result := service.RefreshAccountModels(ctx, db.DB, accountID, allowInactive, false)
+	result := service.RefreshAccountModels(ctx, db, accountID, allowInactive, false)
 	return accountModelRefreshPayload(accountID, result)
 }
 

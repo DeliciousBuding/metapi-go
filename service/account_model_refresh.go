@@ -6,10 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/routing"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // modelRefreshFetchTimeout bounds a single upstream GetModels call.
@@ -25,7 +24,7 @@ var modelRefreshInvalidateCache = routing.InvalidateCache
 // SetModelRefreshSideEffectsForTest swaps the rebuild/invalidate seams used by
 // the refresh path and returns a restore function. Test-only.
 func SetModelRefreshSideEffectsForTest(
-	rebuild func(ctx context.Context, db *sqlx.DB) (RouteRebuildStats, error),
+	rebuild func(ctx context.Context, db *store.DB) (RouteRebuildStats, error),
 	invalidate func(),
 ) func() {
 	prevRebuild := modelRefreshRebuildRoutes
@@ -69,8 +68,8 @@ type AccountModelRefreshResult struct {
 // skipRebuild=true defers the route rebuild + routing-cache invalidation to
 // the caller (periodic batch mode rebuilds exactly once after the whole pass);
 // the single-account admin path passes false and rebuilds inline.
-func RefreshAccountModels(ctx context.Context, db *sqlx.DB, accountID int64, allowInactive, skipRebuild bool) AccountModelRefreshResult {
-	if db == nil {
+func RefreshAccountModels(ctx context.Context, db *store.DB, accountID int64, allowInactive, skipRebuild bool) AccountModelRefreshResult {
+	if db == nil || db.DB == nil {
 		return AccountModelRefreshResult{
 			ErrorCode:    "db_unavailable",
 			ErrorMessage: "database not configured",
@@ -78,7 +77,7 @@ func RefreshAccountModels(ctx context.Context, db *sqlx.DB, accountID int64, all
 		}
 	}
 
-	row, err := GetAccountWithSiteByID(db, accountID)
+	row, err := GetAccountWithSiteByID(db.DB, accountID)
 	if err != nil || row == nil {
 		return AccountModelRefreshResult{
 			ErrorCode:    "not_found",
@@ -192,12 +191,12 @@ func RefreshAccountModels(ctx context.Context, db *sqlx.DB, accountID int64, all
 
 	// K1a: best-effort sync generation of model name redirects
 	// (canonical -> actual). Never blocks the refresh outcome.
-	redirectsCreated, redirectErr := GenerateModelRedirects(context.Background(), db, accountID, clean)
+	redirectsCreated, redirectErr := GenerateModelRedirects(context.Background(), db.DB, accountID, clean)
 	if redirectErr != nil {
 		slog.Warn("model-refresh: redirect generation failed", "account_id", accountID, "error", redirectErr)
 	} else {
 		// Keep the in-process hot-path registry in sync after generation.
-		ReloadRedirectRegistry(context.Background(), db)
+		ReloadRedirectRegistry(context.Background(), db.DB)
 		result.RedirectsCreated = redirectsCreated
 	}
 
