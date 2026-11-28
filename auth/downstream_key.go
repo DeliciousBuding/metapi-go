@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // managedKeyView is an internal struct mirroring the downstream_api_keys row
@@ -53,25 +52,22 @@ type managedKeyView struct {
 // getManagedKeyByToken queries the downstream_api_keys table for a row matching
 // the given token (key column). Returns nil if no row matches.
 func getManagedKeyByToken(db *store.DB, token string) (*managedKeyView, error) {
-	if db == nil {
-		return nil, fmt.Errorf("database not initialized")
-	}
-	return loadManagedKeyFrom(db.DB, "key", token)
+	return loadManagedKeyFrom(db, "key", token)
 }
 
 // loadManagedKeyFrom queries downstream_api_keys by one indexed column ("key"
 // or "id") on the given handle and parses the JSON columns. Returns
 // (nil, nil) when no row matches. The explicit handle keeps admin read paths
 // on their scoped/test database instead of the process-global singleton.
-func loadManagedKeyFrom(db *sqlx.DB, column string, value any) (*managedKeyView, error) {
+func loadManagedKeyFrom(db *store.DB, column string, value any) (*managedKeyView, error) {
 	if column != "key" && column != "id" {
 		return nil, fmt.Errorf("unsupported managed key lookup column %q", column)
 	}
-	if db == nil {
+	if db == nil || db.DB == nil {
 		return nil, fmt.Errorf("database not initialized")
 	}
 
-	row := db.QueryRowx(db.Rebind(
+	row := db.QueryRow(
 		`SELECT id, name, enabled, expires_at, max_cost, used_cost,
 		        max_requests, used_requests, proxy_url, max_rpm, max_tpm,
 		        supported_models, allowed_route_ids,
@@ -79,7 +75,7 @@ func loadManagedKeyFrom(db *sqlx.DB, column string, value any) (*managedKeyView,
 		        excluded_credential_refs, allowed_site_ids, allowed_credential_refs,
 		        ip_allowlist, ip_blocklist, access_policy, key_owner_type, owner_user_id
 		 FROM downstream_api_keys
-		 WHERE `+column+` = ?`), value,
+		 WHERE `+column+` = ?`, value,
 	)
 
 	var v managedKeyView

@@ -116,7 +116,7 @@ func runBackupQuotaReservationRestore(t *testing.T, source, target *store.DB) {
 		t.Fatalf("restored usage row = tokens %d cost %v, want 7 / 0.25", tokens, cost)
 	}
 
-	explanation := auth.ExplainManagedKeyQuota(target.DB, keyID, quota)
+	explanation := auth.ExplainManagedKeyQuota(target, keyID, quota)
 	if explanation.RequestsUsed != 1 || explanation.Blocker != "" {
 		t.Fatalf("restored quota window reports requestsUsed=%d blocker=%q: the source in-flight reservation is being counted as used quota on the target",
 			explanation.RequestsUsed, explanation.Blocker)

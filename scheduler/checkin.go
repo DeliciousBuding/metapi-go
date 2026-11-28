@@ -103,7 +103,7 @@ func (s *CheckinScheduler) runIntervalPassLocked(ctx context.Context, dbw *store
 		return
 	}
 
-	results := s.checkinAll(ctx, s.cfg, dbw.DB, dueIDs, "interval")
+	results := s.checkinAll(ctx, s.cfg, dbw, dueIDs, "interval")
 
 	nowMs := now.UnixMilli()
 	s.mu.Lock()

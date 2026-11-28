@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Key-context admission explanation (route-decision C batch).
@@ -83,14 +83,14 @@ type ManagedKeyContext struct {
 	userAccess          DownstreamTokenAuthResult
 
 	view *managedKeyView
-	db   *sqlx.DB
+	db   *store.DB
 }
 
 // LoadManagedKeyContextByID returns the read-only context for one managed key,
 // or (nil, nil) when the ID does not exist. The explicit handle keeps the
 // read on the caller's database (tests scope their own; production passes the
 // shared one).
-func LoadManagedKeyContextByID(db *sqlx.DB, id int64) (*ManagedKeyContext, error) {
+func LoadManagedKeyContextByID(db *store.DB, id int64) (*ManagedKeyContext, error) {
 	view, err := loadManagedKeyFrom(db, "id", id)
 	if err != nil || view == nil {
 		return nil, err

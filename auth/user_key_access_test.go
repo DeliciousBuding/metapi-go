@@ -42,7 +42,7 @@ func TestUserKeyAdmissionFailClosedAndScopedDiagnosis(t *testing.T) {
 	if err := other.Get(&otherID, `INSERT INTO downstream_api_keys(name,key,key_owner_type,owner_user_id) VALUES ('orphan','sk-orphan-fixture','user',999999) RETURNING id`); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := LoadManagedKeyContextByID(other.DB, otherID)
+	loaded, err := LoadManagedKeyContextByID(other, otherID)
 	if err != nil || loaded == nil || loaded.ExplainAdmission("").Verdict != "deny" || loaded.Policy.UserRouteIDs == nil || len(*loaded.Policy.UserRouteIDs) != 0 {
 		t.Fatalf("orphan diagnostic: %+v %v", loaded, err)
 	}

@@ -3,13 +3,12 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"log/slog"
 	"math"
 	"time"
-
-	"github.com/jmoiron/sqlx"
 
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -24,11 +23,10 @@ var errQuotaDBUnavailable = errors.New("database not initialized")
 // is idempotent and never removes another reservation.
 const quotaReservationTTL = 30 * time.Minute
 
-// quotaQueryer is the read surface shared by *sqlx.DB (read-only explainer)
-// and *sqlx.Tx (the atomic check-and-reserve transaction).
+// quotaQueryer serves both the read-only explainer and the reservation transaction.
 type quotaQueryer interface {
 	Rebind(query string) string
-	QueryRowx(query string, args ...any) *sqlx.Row
+	QueryRow(query string, args ...any) *sql.Row
 }
 
 func quotaDeny(code int, reason, message string) DownstreamTokenAuthResult {
@@ -42,7 +40,7 @@ func checkManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota) 
 	if db == nil {
 		return quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
-	return quotaResultFromExplanation(ExplainManagedKeyQuota(db.DB, id, quota))
+	return quotaResultFromExplanation(ExplainManagedKeyQuota(db, id, quota))
 }
 
 func quotaResultFromExplanation(explained ManagedKeyQuotaExplanation) DownstreamTokenAuthResult {
@@ -83,7 +81,7 @@ type ManagedKeyQuotaExplanation struct {
 // ExplainManagedKeyQuota evaluates the quota window without recording usage.
 // In-flight reservations count toward the used totals exactly as they do in the
 // live gate, so the numbers describe the budget the next admission sees.
-func ExplainManagedKeyQuota(db *sqlx.DB, id int64, quota *store.DownstreamQuota) ManagedKeyQuotaExplanation {
+func ExplainManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota) ManagedKeyQuotaExplanation {
 	explanation := ManagedKeyQuotaExplanation{
 		RequestsMax: quota.Requests,
 		TokensMax:   quota.TotalTokens,
@@ -138,7 +136,7 @@ func sumManagedKeyQuotaUsage(db quotaQueryer, id int64, start, end int64) (reque
 	if db == nil {
 		return 0, 0, 0, 0, 0, errQuotaDBUnavailable
 	}
-	err = db.QueryRowx(db.Rebind(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
+	err = db.QueryRow(db.Rebind(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
 		COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN cost IS NULL THEN 1 ELSE 0 END),0)
 		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?`), id, start, end).
 		Scan(&requests, &tokens, &cost, &unknownTokens, &unknownCost)
@@ -158,7 +156,7 @@ func sumManagedKeyQuotaReservations(db quotaQueryer, id int64, start, end int64)
 	if db == nil {
 		return 0, 0, errQuotaDBUnavailable
 	}
-	err = db.QueryRowx(db.Rebind(`SELECT
+	err = db.QueryRow(db.Rebind(`SELECT
 		COALESCE(SUM(CASE WHEN requests>0 THEN requests ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN tokens>0 THEN tokens ELSE 0 END),0)
 		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<?`), id, start, end).
@@ -288,7 +286,7 @@ func ReleaseManagedKeyQuotaReservation(db *store.DB, reservationID string) {
 	if db == nil {
 		return
 	}
-	if _, err := db.Exec(db.Rebind(`DELETE FROM downstream_quota_reservations WHERE reservation_id=?`), reservationID); err != nil {
+	if _, err := db.Exec(`DELETE FROM downstream_quota_reservations WHERE reservation_id=?`, reservationID); err != nil {
 		slog.Warn("failed to release downstream quota reservation", "reservationId", reservationID, "error", err)
 	}
 }
@@ -324,13 +322,13 @@ func RecordManagedKeyQuotaUsage(db *store.DB, keyID int64, reservationID string,
 	if reservationID != "" {
 		err = settleManagedKeyQuotaUsage(db, keyID, reservationID, eventKey, occurredAt, tokens, cost)
 	} else {
-		_, err = db.Exec(db.Rebind(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`), keyID, eventKey, occurredAt, tokens, cost)
+		_, err = db.Exec(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`, keyID, eventKey, occurredAt, tokens, cost)
 	}
 	if err != nil {
 		slog.Error("failed to persist downstream quota usage", "keyId", keyID)
 		// Losing a quota event must not increase the available budget. This is
 		// deliberately a key-level failure and requires operator reconciliation.
-		_, _ = db.Exec(db.Rebind(`UPDATE downstream_api_keys SET enabled=? WHERE id=?`), false, keyID)
+		_, _ = db.Exec(`UPDATE downstream_api_keys SET enabled=? WHERE id=?`, false, keyID)
 	}
 }
 
