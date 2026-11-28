@@ -108,11 +108,11 @@ func TestProxyAuthMiddleware_ForgedUpgradeOnPOSTResponsesIsCounted(t *testing.T)
 	t.Cleanup(ResetKeyAdmissionForTest)
 
 	maxRequests := int64(100)
-	id := insertTestKeyWithRPM(t, db, "sk-forged-responses", &maxRequests, 0, nil, nil)
+	id := insertTestKeyWithRPM(t, db, "sk-forged-resp", &maxRequests, 0, nil, nil)
 	handler := newAdmissionTestMiddleware(t, db)
 
 	rec := serveProxyAuth(t, handler, http.MethodPost, "/v1/responses",
-		forgedUpgradeHeaders("sk-forged-responses"), `{"model":"m","input":[]}`)
+		forgedUpgradeHeaders("sk-forged-resp"), `{"model":"m","input":[]}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("forged upgrade POST /v1/responses status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}

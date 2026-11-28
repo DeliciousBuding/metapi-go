@@ -625,11 +625,11 @@ func TestProxyAuthMiddleware_ManagedKey(t *testing.T) {
 
 func TestProxyAuthMiddleware_ManagedKeyDisabled_403(t *testing.T) {
 	db := sqlitetest.Open(t)
-	insertTestKey(t, db, "sk-managed-mw-disabled", false, nil, 0, nil, 0, nil)
+	insertTestKey(t, db, "sk-mw-disabled", false, nil, 0, nil, 0, nil)
 
 	cfg := proxyCfg("global-secret")
 	w := proxyAuthMiddlewareHelper(t, db, cfg, map[string]string{
-		"Authorization": "Bearer sk-managed-mw-disabled",
+		"Authorization": "Bearer sk-mw-disabled",
 	}, "")
 	if w.Code != http.StatusForbidden {
 		t.Errorf("expected 403 for disabled managed key, got %d", w.Code)
