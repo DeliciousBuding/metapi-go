@@ -60,7 +60,7 @@ func ConfigureProxyUpstream(db *store.DB, cfg *config.Config) error {
 		DB:             db,
 		Router:         router,
 		Executor:       proxy.NewRuntimeExecutor(requestTimeout),
-		ChannelPlugins: channelplugins.New(db.DB),
+		ChannelPlugins: channelplugins.New(db),
 		ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
 			return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
 		},

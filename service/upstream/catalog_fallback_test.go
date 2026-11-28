@@ -47,7 +47,7 @@ func TestConnectCatalogFallbackUsesConfiguredEndpoints(t *testing.T) {
 					input.Channel.Endpoints.Messages.URL = server.URL + "/anthropic/v1/messages"
 					input.Channel.Endpoints.Gemini = &store.DirectEndpoint{URL: server.URL + "/unused/v1beta/models", Auth: store.DirectAuthGoogle, ModelPath: true}
 					input.RecommendedModels = []string{"must-not-use-preset"}
-					out, err := upstream.Connect(t.Context(), db.DB, input)
+					out, err := upstream.Connect(t.Context(), db, input)
 					if err != nil || out.Discovery.Status != "discovered" || out.ModelCount != 1 || out.RouteCount != 1 {
 						t.Fatalf("fallback connect=%+v err=%v", out, err)
 					}
@@ -93,7 +93,7 @@ func TestConnectCatalogFallbackDistinguishesAuthenticationAndFormat(t *testing.T
 				input.Channel.Endpoints.Responses = nil
 				input.Channel.Endpoints.Messages.Auth = store.DirectAuthBearer
 			}
-			out, err := upstream.Connect(t.Context(), db.DB, input)
+			out, err := upstream.Connect(t.Context(), db, input)
 			if err != nil || out.Discovery.Status != "discovered" || out.ModelCount != 1 || requests.Load() != 2 {
 				t.Fatalf("distinct catalog contract was deduplicated: result=%+v requests=%d err=%v", out, requests.Load(), err)
 			}
@@ -162,7 +162,7 @@ func TestCatalogFallbackStopsAtAuthoritativeResult(t *testing.T) {
 					}
 					var channelID int64
 					if operation == "refresh" {
-						out, err := upstream.Connect(t.Context(), db.DB, input)
+						out, err := upstream.Connect(t.Context(), db, input)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -173,13 +173,13 @@ func TestCatalogFallbackStopsAtAuthoritativeResult(t *testing.T) {
 					var err error
 					if operation == "connect" {
 						var out upstream.ConnectResult
-						out, err = upstream.Connect(t.Context(), db.DB, input)
+						out, err = upstream.Connect(t.Context(), db, input)
 						if test.name == "empty" && (err != nil || out.Discovery.Status != "preset" || out.ModelCount != 1) {
 							t.Fatalf("empty connect must retain preset fallback: result=%+v err=%v", out, err)
 						}
 					} else {
 						var preview upstream.CatalogRefreshPreview
-						preview, err = upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+						preview, err = upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 						if test.name == "empty" && (err != nil || preview.Discovery.Status != "empty" || len(preview.Stale) != 1 || preview.Stale[0].Name != "baseline-model") {
 							t.Fatalf("empty refresh must stay authoritative: preview=%+v err=%v", preview, err)
 						}
@@ -235,7 +235,7 @@ func TestCatalogRefreshFallbackPreservesGrants(t *testing.T) {
 			input.Channel.Endpoints.Chat.URL = server.URL + "/openai/v1/chat/completions"
 			input.Channel.Endpoints.Responses.URL = server.URL + "/openai/v1/responses"
 			input.Channel.Endpoints.Messages.URL = server.URL + "/anthropic/v1/messages"
-			out, err := upstream.Connect(t.Context(), db.DB, input)
+			out, err := upstream.Connect(t.Context(), db, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,11 +243,11 @@ func TestCatalogRefreshFallbackPreservesGrants(t *testing.T) {
 				t.Fatal(err)
 			}
 			changed.Store(true)
-			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, out.ID, nil)
+			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, out.ID, nil)
 			if err != nil || strings.Join(preview.Added, ",") != "added-model" || strings.Join(preview.Kept, ",") != "original-model" {
 				t.Fatalf("fallback preview=%+v err=%v", preview, err)
 			}
-			applied, err := upstream.ApplyCatalogRefresh(t.Context(), db.DB, out.ID, preview.BasisToken, nil)
+			applied, err := upstream.ApplyCatalogRefresh(t.Context(), db, out.ID, preview.BasisToken, nil)
 			if err != nil || applied.AddedCount != 1 || applied.StaleCount != 0 {
 				t.Fatalf("fallback apply=%+v err=%v", applied, err)
 			}
@@ -294,7 +294,7 @@ func TestCatalogRefreshMixedAnonymousAuthentication(t *testing.T) {
 				Messages: &store.DirectEndpoint{URL: server.URL + "/anonymous/v1/messages", Auth: store.DirectAuthNone, Profile: "ollama-messages"},
 				Ollama:   &store.DirectEndpoint{URL: server.URL + "/authenticated/api/chat", Auth: store.DirectAuthBearer, Profile: "ollama"},
 			}
-			out, err := upstream.Connect(t.Context(), db.DB, input)
+			out, err := upstream.Connect(t.Context(), db, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -304,7 +304,7 @@ func TestCatalogRefreshMixedAnonymousAuthentication(t *testing.T) {
 				}
 			}
 			missing.Store(mode != "anonymous-first")
-			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, out.ID, nil)
+			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, out.ID, nil)
 			if mode == "missing-credential" {
 				if err == nil || !strings.Contains(err.Error(), "no enabled credential") {
 					t.Fatalf("missing fallback credential must fail before HTTP: %v", err)
@@ -352,11 +352,11 @@ func TestCatalogFallbackDoesNotSendCredentialsToAnonymousEndpoint(t *testing.T) 
 		Messages: &store.DirectEndpoint{URL: server.URL + "/authenticated/v1/messages", Auth: store.DirectAuthBearer, Profile: "ollama-messages"},
 		Ollama:   &store.DirectEndpoint{URL: server.URL + "/anonymous/api/chat", Auth: store.DirectAuthNone, Profile: "ollama"},
 	}
-	out, err := upstream.Connect(t.Context(), db.DB, input)
+	out, err := upstream.Connect(t.Context(), db, input)
 	if err != nil || out.ModelCount != 1 {
 		t.Fatalf("anonymous fallback connect=%+v err=%v", out, err)
 	}
-	preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, out.ID, nil)
+	preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, out.ID, nil)
 	if err != nil || strings.Join(preview.Kept, ",") != "local-model" || authenticated.Load() != 2 || anonymous.Load() != 2 {
 		t.Fatalf("anonymous fallback refresh=%+v authenticated=%d anonymous=%d err=%v", preview, authenticated.Load(), anonymous.Load(), err)
 	}

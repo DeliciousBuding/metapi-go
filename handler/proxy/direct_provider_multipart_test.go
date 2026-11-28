@@ -97,11 +97,11 @@ func TestProviderVideoUploadsUseHostInlineEncoding(t *testing.T) {
 					if mode == "no-declaration" {
 						source = strings.Replace(source, `requestKinds:["json","multipart"],`, "", 1)
 					}
-					if _, err := channelplugins.Save(t.Context(), db.DB, "upload", source, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "upload", source, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "upload", Protocols: []string{protocol.key}}})
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					raw, contentType := providerUploadBody(t, image, "application/octet-stream")
 					req, _ := http.NewRequest("POST", server.URL+"/v1/videos", bytes.NewReader(raw))
 					req.Header.Set("Authorization", "Bearer client-one")
@@ -164,11 +164,11 @@ func TestProviderVideoMultipartKeepsFilesOutOfJS(t *testing.T) {
 			}))
 			defer upstream.Close()
 			db, server, _ := directVideoFixture(t, dialect, upstream.URL)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "upload", multipartMediaSource, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "upload", multipartMediaSource, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "upload", Protocols: []string{"video"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
 			_ = writer.WriteField("model", "client-alias")

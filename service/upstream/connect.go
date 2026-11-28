@@ -46,7 +46,7 @@ type ConnectResult struct {
 
 // Connect discovers before taking the catalog lock, then commits the entire
 // graph through its single writer. Failed discovery and writes leave no rows.
-func Connect(ctx context.Context, db *sqlx.DB, in ConnectInput) (ConnectResult, error) {
+func Connect(ctx context.Context, db *store.DB, in ConnectInput) (ConnectResult, error) {
 	if err := channelplugins.FillDefaults(ctx, db, in.Channel.BaseURL, &in.Channel.Endpoints, &in.Channel.RequestConfig); err != nil {
 		return ConnectResult{}, err
 	}

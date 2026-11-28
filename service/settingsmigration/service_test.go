@@ -2,19 +2,29 @@ package settingsmigration
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/pgtest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func setupMigrationDB(t *testing.T) *store.DB {
 	t.Helper()
-	db, err := store.Open(store.DialectSQLite, ":memory:", false)
+	return openMigrationDB(t, store.DialectSQLite, ":memory:")
+}
+
+func openMigrationDB(t *testing.T, dialect, dsn string) *store.DB {
+	t.Helper()
+	db, err := store.Open(dialect, dsn, false)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
+	if dialect == store.DialectPostgres {
+		pgtest.Reset(t, db.DB)
+	}
 	if err := store.AutoMigrate(db); err != nil {
 		t.Fatalf("migrate db: %v", err)
 	}
@@ -48,7 +58,7 @@ func seedLegacySchedules(t *testing.T, db *store.DB) {
 
 func TestBuildPlanEmptyDB(t *testing.T) {
 	db := setupMigrationDB(t)
-	plan, err := BuildPlan(db.DB)
+	plan, err := BuildPlan(db)
 	if err != nil {
 		t.Fatalf("BuildPlan: %v", err)
 	}
@@ -64,7 +74,7 @@ func TestBuildPlanAndApply(t *testing.T) {
 	db := setupMigrationDB(t)
 	seedLegacySchedules(t, db)
 
-	plan, err := BuildPlan(db.DB)
+	plan, err := BuildPlan(db)
 	if err != nil {
 		t.Fatalf("BuildPlan: %v", err)
 	}
@@ -85,7 +95,7 @@ func TestBuildPlanAndApply(t *testing.T) {
 		"log_cleanup_cron":     getSetting(t, db, "log_cleanup_cron"),
 	}
 
-	result, err := Apply(db.DB)
+	result, err := Apply(db)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -125,7 +135,7 @@ func TestBuildPlanAndApply(t *testing.T) {
 	}
 
 	// Second apply is a no-op.
-	result2, err := Apply(db.DB)
+	result2, err := Apply(db)
 	if err != nil {
 		t.Fatalf("second Apply: %v", err)
 	}
@@ -142,7 +152,7 @@ func TestApplyCustomCronCounted(t *testing.T) {
 	setSetting(t, db, "checkin_cron", `"0 0 * * 1-5"`)
 	setSetting(t, db, "balance_refresh_cron", `"0 0 * * 1-5"`)
 
-	plan, err := BuildPlan(db.DB)
+	plan, err := BuildPlan(db)
 	if err != nil {
 		t.Fatalf("BuildPlan: %v", err)
 	}
@@ -157,14 +167,25 @@ func TestApplyCustomCronCounted(t *testing.T) {
 }
 
 func TestApplyRollbackOnInjectedFailure(t *testing.T) {
-	db := setupMigrationDB(t)
+	t.Run("sqlite", func(t *testing.T) { checkApplyRollback(t, setupMigrationDB(t)) })
+	t.Run("postgres", func(t *testing.T) {
+		dsn := os.Getenv("PG_TEST_DSN")
+		if dsn == "" {
+			t.Skip("PG_TEST_DSN not set")
+		}
+		checkApplyRollback(t, openMigrationDB(t, store.DialectPostgres, dsn))
+	})
+}
+
+func checkApplyRollback(t *testing.T, db *store.DB) {
+	t.Helper()
 	seedLegacySchedules(t, db)
 
 	old := failAfterWrites
 	failAfterWrites = 1
 	t.Cleanup(func() { failAfterWrites = old })
 
-	if _, err := Apply(db.DB); err == nil {
+	if _, err := Apply(db); err == nil {
 		t.Fatal("Apply with injected failure returned nil error")
 	}
 
@@ -177,7 +198,7 @@ func TestApplyRollbackOnInjectedFailure(t *testing.T) {
 
 	// Re-run succeeds and completes all writes (after clearing the hook).
 	failAfterWrites = -1
-	result, err := Apply(db.DB)
+	result, err := Apply(db)
 	if err != nil {
 		t.Fatalf("Apply after rollback: %v", err)
 	}
@@ -191,7 +212,7 @@ func TestApplyDoesNotOverwriteExistingV2Key(t *testing.T) {
 	seedLegacySchedules(t, db)
 	setSetting(t, db, checkinScheduleV2Key, `{"version":1,"kind":"custom","cron":"0 0 * * 1-5"}`)
 
-	result, err := Apply(db.DB)
+	result, err := Apply(db)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -210,7 +231,7 @@ func TestBuildPlanWindowCheckin(t *testing.T) {
 	setSetting(t, db, "checkin_window_start", `"02:00"`)
 	setSetting(t, db, "checkin_window_end", `"03:30"`)
 
-	plan, err := BuildPlan(db.DB)
+	plan, err := BuildPlan(db)
 	if err != nil {
 		t.Fatalf("BuildPlan: %v", err)
 	}
@@ -228,7 +249,7 @@ func TestPreviewNormalizesInvalidLegacyCheckinSchedule(t *testing.T) {
 	setSetting(t, db, "checkin_cron", `"0 8 * * *"`)
 	setSetting(t, db, "checkin_interval_hours", `0`)
 
-	plan, err := BuildPlan(db.DB)
+	plan, err := BuildPlan(db)
 	if err != nil {
 		t.Fatalf("Preview: %v", err)
 	}
@@ -250,7 +271,7 @@ func TestPreviewNormalizesInvalidLegacyCheckinWindow(t *testing.T) {
 	setSetting(t, db, "checkin_window_start", `"25:00"`)
 	setSetting(t, db, "checkin_window_end", `"01:00"`)
 
-	plan, err := BuildPlan(db.DB)
+	plan, err := BuildPlan(db)
 	if err != nil {
 		t.Fatalf("Preview: %v", err)
 	}

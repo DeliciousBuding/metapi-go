@@ -69,7 +69,7 @@ func TestProviderHostAuthenticationCatalogPagesAndExplicitNone(t *testing.T) {
 				}))
 				t.Cleanup(server.Close)
 				source := strings.Replace(providerCatalogSource, `hooks:[`, `authentication:{type:"jwt_hs256",header:"Authorization",prefix:"Bearer ",jwt:{keySeparator:".",issuerClaim:"api_key",ttlSeconds:1800,timeUnit:"milliseconds",issuedAtClaim:"timestamp",signType:"SIGN"}},hooks:[`, 1)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "catalog", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "catalog", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				input := connectInput(server.URL)
@@ -79,7 +79,7 @@ func TestProviderHostAuthenticationCatalogPagesAndExplicitNone(t *testing.T) {
 					auth = store.DirectAuthNone
 				}
 				input.Channel.RequestConfig = store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "catalog", Protocols: []string{"chat"}, Catalog: &store.DirectCatalogEndpoint{URL: server.URL + "/inventory", Auth: auth, CursorParameter: "cursor"}}}
-				out, err := upstream.Connect(t.Context(), db.DB, input)
+				out, err := upstream.Connect(t.Context(), db, input)
 				if err != nil || out.ModelCount != 2 || calls.Load() != 2 {
 					t.Fatalf("authenticated catalog failed: models=%d calls=%d err=%v", out.ModelCount, calls.Load(), err)
 				}
@@ -107,14 +107,14 @@ func TestProviderHostAuthenticationCatalogRedirectDoesNotLeakOrPartiallyConnect(
 			}))
 			t.Cleanup(server.Close)
 			source := strings.Replace(providerCatalogSource, `hooks:[`, `authentication:{type:"api_key",header:"X-Vendor-Key",prefix:"Key "},hooks:[`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "catalog", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "catalog", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			input := connectInput(server.URL)
 			input.Secret = "fixture-current-key"
 			input.Channel.RequestConfig = store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "catalog", Protocols: []string{"chat"}, Catalog: &store.DirectCatalogEndpoint{URL: server.URL + "/inventory", Auth: store.DirectAuthBearer}}}
 			before := connectCounts(t, db)
-			_, err := upstream.Connect(t.Context(), db.DB, input)
+			_, err := upstream.Connect(t.Context(), db, input)
 			if err == nil || strings.Contains(err.Error(), "fixture-current-key") || received.Load() != 0 || redirected.Load() != 1 {
 				t.Fatal("catalog followed a foreign origin or exposed authentication")
 			}

@@ -60,7 +60,7 @@ func TestConnectPaginatedCatalogs(t *testing.T) {
 			} else {
 				input.Channel.Endpoints = store.DirectEndpoints{Messages: &store.DirectEndpoint{URL: server.URL + "/v1/messages", Auth: store.DirectAuthAPIKey}}
 			}
-			out, err := upstream.Connect(t.Context(), db.DB, input)
+			out, err := upstream.Connect(t.Context(), db, input)
 			if err != nil || out.ModelCount != 2 || requests.Load() != 2 {
 				t.Fatalf("paginated result=%+v requests=%d err=%v", out, requests.Load(), err)
 			}
@@ -123,7 +123,7 @@ func TestConnectLargeAggregationCatalog(t *testing.T) {
 		t.Run(dialect, func(t *testing.T) {
 			db := connectDatabase(t, dialect)
 			start := time.Now()
-			out, err := upstream.Connect(t.Context(), db.DB, connectInput(server.URL))
+			out, err := upstream.Connect(t.Context(), db, connectInput(server.URL))
 			if err != nil || out.ModelCount != 1000 || out.RouteCount != 1000 {
 				t.Fatalf("large catalog result=%+v err=%v", out, err)
 			}

@@ -46,11 +46,11 @@ func TestProviderDecoderNativeJSONProtocolMatrix(t *testing.T) {
 					db, logs := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", endpoints, bit, "")
 					source := strings.ReplaceAll(providerDecoderSource, `"chat"`, fmt.Sprintf("%q", protocol))
 					source = strings.ReplaceAll(source, `observations:{chat:`, "observations:{"+protocol+":")
-					if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", source, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "decoder", source, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "decoder", Protocols: []string{protocol}}})
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					w := httptest.NewRecorder()
 					directMediaRouter().ServeHTTP(w, makeProxyReq("POST", path, request))
 					if w.Code != 200 || !strings.Contains(w.Body.String(), "9007199254740993") {

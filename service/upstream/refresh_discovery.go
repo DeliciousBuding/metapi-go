@@ -6,8 +6,6 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -36,9 +34,9 @@ type catalogChannelRow struct {
 	DiscoveryIdentity string                    `db:"-"`
 }
 
-func loadCatalogChannel(ctx context.Context, db *sqlx.DB, channelID int64) (*catalogChannelRow, error) {
+func loadCatalogChannel(ctx context.Context, db *store.DB, channelID int64) (*catalogChannelRow, error) {
 	var row catalogChannelRow
-	err := db.GetContext(ctx, &row, db.Rebind(`SELECT id,name,provider,enabled,endpoint_config,proxy,channel_proxy,custom_header,request_config FROM upstream_channels WHERE id=?`), channelID)
+	err := db.GetContext(ctx, &row, `SELECT id,name,provider,enabled,endpoint_config,proxy,channel_proxy,custom_header,request_config FROM upstream_channels WHERE id=?`, channelID)
 	if err != nil {
 		return nil, &Error{Status: 404, Message: "Upstream channel not found"}
 	}
@@ -50,20 +48,20 @@ func loadCatalogChannel(ctx context.Context, db *sqlx.DB, channelID int64) (*cat
 // service accounts always go through the credential owner, even when secret
 // contains an old cached token: expiry, replacement and revocation are not
 // decisions the catalog can safely infer. Tokens never leave the process.
-func loadDiscoveryCredential(ctx context.Context, db *sqlx.DB, channelID int64, proxyURL *string, resolve DiscoveryCredentialResolver) (string, error) {
+func loadDiscoveryCredential(ctx context.Context, db *store.DB, channelID int64, proxyURL *string, resolve DiscoveryCredentialResolver) (string, error) {
 	credential, err := loadDiscoveryCredentialForKinds(ctx, db, channelID, proxyURL, resolve, nil)
 	return credential.Secret, err
 }
 
 type catalogCredential struct{ Kind, Secret string }
 
-func loadDiscoveryCredentialForKinds(ctx context.Context, db *sqlx.DB, channelID int64, proxyURL *string, resolve DiscoveryCredentialResolver, kinds []string) (catalogCredential, error) {
+func loadDiscoveryCredentialForKinds(ctx context.Context, db *store.DB, channelID int64, proxyURL *string, resolve DiscoveryCredentialResolver, kinds []string) (catalogCredential, error) {
 	rows := []struct {
 		ID     int64  `db:"id"`
 		Kind   string `db:"kind"`
 		Secret string `db:"secret"`
 	}{}
-	if err := db.SelectContext(ctx, &rows, db.Rebind(`SELECT id,kind,secret FROM upstream_credentials WHERE channel_id=? AND enabled ORDER BY id`), channelID); err != nil {
+	if err := db.SelectContext(ctx, &rows, `SELECT id,kind,secret FROM upstream_credentials WHERE channel_id=? AND enabled ORDER BY id`, channelID); err != nil {
 		return catalogCredential{}, err
 	}
 	exchangeFailed := false
@@ -103,7 +101,7 @@ func loadDiscoveryCredentialForKinds(ctx context.Context, db *sqlx.DB, channelID
 			Kind   string `db:"kind"`
 			Secret string `db:"secret"`
 		}
-		if db.GetContext(ctx, &current, db.Rebind(`SELECT kind,secret FROM upstream_credentials WHERE id=? AND channel_id=? AND enabled`), row.ID, channelID) != nil || len(kinds) > 0 && !slices.Contains(kinds, current.Kind) || anonymous && (current.Kind != store.DirectCredentialNone || current.Secret != "") {
+		if db.GetContext(ctx, &current, `SELECT kind,secret FROM upstream_credentials WHERE id=? AND channel_id=? AND enabled`, row.ID, channelID) != nil || len(kinds) > 0 && !slices.Contains(kinds, current.Kind) || anonymous && (current.Kind != store.DirectCredentialNone || current.Secret != "") {
 			exchangeFailed = true
 			continue
 		}
@@ -116,7 +114,7 @@ func loadDiscoveryCredentialForKinds(ctx context.Context, db *sqlx.DB, channelID
 }
 
 // discoverChannelCatalog discovers a stored channel without preset fallbacks.
-func discoverChannelCatalog(ctx context.Context, db *sqlx.DB, channel *catalogChannelRow, resolve DiscoveryCredentialResolver) ([]string, Discovery, error) {
+func discoverChannelCatalog(ctx context.Context, db *store.DB, channel *catalogChannelRow, resolve DiscoveryCredentialResolver) ([]string, Discovery, error) {
 	if binding := channel.RequestConfig.Provider; binding != nil && binding.Catalog != nil {
 		if err := channel.RequestConfig.ValidateEndpoints(channel.EndpointConfig); err != nil {
 			return nil, Discovery{}, invalid("Invalid provider catalog binding")

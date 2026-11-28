@@ -15,20 +15,20 @@ func TestProviderAuthenticationPersistenceSnapshotAndDisable(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectProviderBinding{Key: "auth", Protocols: []string{"chat"}}
-			manager := channelplugins.New(db.DB)
+			manager := channelplugins.New(db)
 			old, err := manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey)
 			if err != nil {
 				t.Fatal(err)
 			}
 			upgraded := strings.Replace(source, "X-First-Key", "X-Second-Key", 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", upgraded, true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", upgraded, true, 1); err != nil {
 				t.Fatal(err)
 			}
-			current, err := channelplugins.New(db.DB).ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey)
+			current, err := channelplugins.New(db).ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey)
 			if err != nil || current.Fingerprint() == old.Fingerprint() {
 				t.Fatal("persisted authentication upgrade was not captured")
 			}
@@ -41,7 +41,7 @@ func TestProviderAuthenticationPersistenceSnapshotAndDisable(t *testing.T) {
 					t.Fatal("authentication snapshot changed with installed program")
 				}
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", upgraded, false, 2); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", upgraded, false, 2); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey); !errors.Is(err, channelplugins.ErrUnavailable) {

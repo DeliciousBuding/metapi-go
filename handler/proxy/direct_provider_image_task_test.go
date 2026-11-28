@@ -63,7 +63,7 @@ func TestProviderAsyncImageHTTPFacadeKeepsCurrentAuthorization(t *testing.T) {
 					if count == 1 && mode == "upgraded-driver" {
 						upgraded := strings.Replace(imageOperationModule, `version:"1.0.0"`, `version:"2.0.0"`, 1)
 						upgraded = strings.Replace(upgraded, `const r=JSON.parse(i.body);`, `throw new Error("new program must not replace this attempt");const r=JSON.parse(i.body);`, 1)
-						if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", upgraded, true, 1); err != nil {
+						if _, err := channelplugins.Save(t.Context(), db, "image-operation", upgraded, true, 1); err != nil {
 							t.Error(err)
 						}
 					}
@@ -105,7 +105,7 @@ func TestProviderAsyncImageHTTPFacadeKeepsCurrentAuthorization(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "image-operation", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				requestConfig := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "image-operation", Protocols: []string{"imageGeneration"}, ImageQueries: map[string]store.DirectImageQueryEndpoint{"imageGeneration": {URL: server.URL + "/tasks/{taskId}", Auth: store.DirectAuthBearer}}}}
@@ -118,7 +118,7 @@ func TestProviderAsyncImageHTTPFacadeKeepsCurrentAuthorization(t *testing.T) {
 					t.Fatal(err)
 				}
 				cfg := getUpstreamConfig()
-				cfg.ChannelPlugins = channelplugins.New(db.DB)
+				cfg.ChannelPlugins = channelplugins.New(db)
 				if mode == "disabled-during-resolution" {
 					resolve := cfg.ResolveDirectCredential
 					var resolutions atomic.Int32
@@ -178,12 +178,12 @@ func imageOperationFixture(t *testing.T, origin, source string) directImageTaskO
 	if err := store.AutoMigrate(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", source, true, 0); err != nil {
+	if _, err := channelplugins.Save(t.Context(), db, "image-operation", source, true, 0); err != nil {
 		t.Fatal(err)
 	}
 	query := store.DirectImageQueryEndpoint{URL: origin + "/tasks/{taskId}", Auth: store.DirectAuthBearer}
 	binding := store.DirectProviderBinding{Key: "image-operation", Protocols: []string{"imageGeneration"}, ImageQueries: map[string]store.DirectImageQueryEndpoint{"imageGeneration": query}}
-	invocation, err := channelplugins.New(db.DB).ResolveDriver(t.Context(), binding, "imageGeneration", "api_key")
+	invocation, err := channelplugins.New(db).ResolveDriver(t.Context(), binding, "imageGeneration", "api_key")
 	if err != nil {
 		t.Fatal(err)
 	}

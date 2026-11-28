@@ -10,7 +10,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 const connectDiscoveryMaxModels = 10000
@@ -50,7 +49,7 @@ func presetConnectModels(names []string) ([]string, Discovery, error) {
 	return models, Discovery{Status: "preset", Message: "Using preset models; upstream model availability was not verified"}, nil
 }
 
-func discoverConnectModels(ctx context.Context, db *sqlx.DB, in ConnectInput) ([]string, Discovery, error) {
+func discoverConnectModels(ctx context.Context, db *store.DB, in ConnectInput) ([]string, Discovery, error) {
 	if in.CredentialKind == store.DirectCredentialGCPServiceAccount {
 		if _, err := modelCatalogCustomHeaders(in.Channel.CustomHeaders); err != nil {
 			return nil, Discovery{}, err

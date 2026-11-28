@@ -29,9 +29,15 @@ func buildChannelPluginsDDL(d string) string {
 	)`
 }
 
-func LoadChannelPlugin(ctx context.Context, db sqlx.ExtContext, key string) (ChannelPlugin, error) {
+// RowGetter reads one row through either the connection pool or an active transaction.
+type RowGetter interface {
+	Rebind(string) string
+	GetContext(context.Context, any, string, ...any) error
+}
+
+func LoadChannelPlugin(ctx context.Context, db RowGetter, key string) (ChannelPlugin, error) {
 	var out ChannelPlugin
-	err := sqlx.GetContext(ctx, db, &out, db.Rebind(`SELECT plugin_key,source,manifest,revision,enabled FROM channel_plugins WHERE plugin_key=?`), key)
+	err := db.GetContext(ctx, &out, db.Rebind(`SELECT plugin_key,source,manifest,revision,enabled FROM channel_plugins WHERE plugin_key=?`), key)
 	return out, err
 }
 

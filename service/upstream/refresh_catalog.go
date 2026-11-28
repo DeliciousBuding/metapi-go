@@ -9,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Catalog refresh with discovery diff (route-decision E batch).
@@ -69,7 +70,7 @@ type CatalogRefreshApplyResult struct {
 // PreviewCatalogRefresh computes the diff for one channel. Catalog rows are
 // never written; a gcp_service_account credential may perform its token
 // exchange (cached under the credential) so discovery can authenticate.
-func PreviewCatalogRefresh(ctx context.Context, db *sqlx.DB, channelID int64, resolve DiscoveryCredentialResolver) (CatalogRefreshPreview, error) {
+func PreviewCatalogRefresh(ctx context.Context, db *store.DB, channelID int64, resolve DiscoveryCredentialResolver) (CatalogRefreshPreview, error) {
 	channel, err := loadCatalogChannel(ctx, db, channelID)
 	if err != nil {
 		return CatalogRefreshPreview{}, err
@@ -119,7 +120,7 @@ func PreviewCatalogRefresh(ctx context.Context, db *sqlx.DB, channelID int64, re
 // recomputed from a fresh discovery plus the locked catalog rows; any change
 // since the preview — catalog edits, concurrent applies, upstream movement —
 // fails with 409 and requires a new preview.
-func ApplyCatalogRefresh(ctx context.Context, db *sqlx.DB, channelID int64, basisToken string, resolve DiscoveryCredentialResolver) (CatalogRefreshApplyResult, error) {
+func ApplyCatalogRefresh(ctx context.Context, db *store.DB, channelID int64, basisToken string, resolve DiscoveryCredentialResolver) (CatalogRefreshApplyResult, error) {
 	if strings.TrimSpace(basisToken) == "" {
 		return CatalogRefreshApplyResult{}, invalid("basisToken is required")
 	}
@@ -152,7 +153,7 @@ func ApplyCatalogRefresh(ctx context.Context, db *sqlx.DB, channelID int64, basi
 			if current.RequestConfig.Provider == nil {
 				return conflict("Channel discovery configuration changed; retry discovery")
 			}
-			_, code, err := channelplugins.New(tx).DescribeProvider(ctx, *current.RequestConfig.Provider)
+			code, err := channelplugins.ProviderFingerprint(ctx, tx, *current.RequestConfig.Provider)
 			if err != nil || providerCatalogChannelIdentity(&current)+":"+code != channel.DiscoveryIdentity {
 				return conflict("Channel discovery configuration changed; retry discovery")
 			}
