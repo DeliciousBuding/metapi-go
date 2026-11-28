@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { ExpandableText } from '@/components/common/expandable-text'
 import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -185,9 +186,21 @@ function renderCoolingTable(
                 </div>
               </TableCell>
               <TableCell className='text-right'>
-                <FailedAttemptsLink
-                  filters={{ channelId: channel.channelId }}
-                />
+                <div className='flex flex-wrap justify-end gap-1'>
+                  <Link
+                    to='/channels'
+                    search={{ channelId: channel.channelId }}
+                    className={buttonVariants({
+                      size: 'xs',
+                      variant: 'outline',
+                    })}
+                  >
+                    {t('observability.health.cooldown.recoverChannel')}
+                  </Link>
+                  <FailedAttemptsLink
+                    filters={{ channelId: channel.channelId }}
+                  />
+                </div>
               </TableCell>
             </TableRow>
           )

@@ -2,11 +2,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  handleProxyLogRowClick,
   handleProxyLogRowKeyDown,
   isInteractiveRowTarget,
 } from '../lib/row-interaction'
 
-afterEach(cleanup)
+afterEach(() => {
+  vi.restoreAllMocks()
+  cleanup()
+})
 
 describe('proxy log row keyboard interaction', () => {
   it('keeps nested disclosure Enter and Space from opening row details', () => {
@@ -14,9 +18,7 @@ describe('proxy log row keyboard interaction', () => {
     render(
       <div
         tabIndex={0}
-        onClick={(event) => {
-          if (!isInteractiveRowTarget(event.target)) onView()
-        }}
+        onClick={(event) => handleProxyLogRowClick(event, onView)}
         onKeyDown={(event) => handleProxyLogRowKeyDown(event, onView)}
       >
         <button
@@ -58,5 +60,30 @@ describe('proxy log row keyboard interaction', () => {
 
     expect(isInteractiveRowTarget(row)).toBe(false)
     expect(onView).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not open row details when the user has dragged a non-empty text selection', () => {
+    const onView = vi.fn()
+    vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'gpt-5-mini',
+    } as Selection)
+    render(
+      <div
+        data-testid='row'
+        tabIndex={0}
+        onClick={(event) => handleProxyLogRowClick(event, onView)}
+      >
+        <span>gpt-5-mini</span>
+      </div>
+    )
+
+    fireEvent.click(screen.getByText('gpt-5-mini'))
+    expect(onView).not.toHaveBeenCalled()
+
+    vi.mocked(window.getSelection).mockReturnValue({
+      toString: () => '',
+    } as Selection)
+    fireEvent.click(screen.getByText('gpt-5-mini'))
+    expect(onView).toHaveBeenCalledTimes(1)
   })
 })

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -20,7 +21,12 @@ import { ModelUsagePanel } from '../model-usage-panel'
 import { UpstreamHealthPanel } from '../upstream-health-panel'
 
 vi.mock('@/lib/api', () => ({
-  api: { getAttention: vi.fn(), getOverviewReport: vi.fn() },
+  api: {
+    getAttention: vi.fn(),
+    getOverviewReport: vi.fn(),
+    markEventRead: vi.fn(),
+    markSiteAnnouncementRead: vi.fn(),
+  },
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -78,7 +84,7 @@ describe('overview operational insights', () => {
     expect(await screen.findAllByRole('listitem')).toHaveLength(3)
     screen.getByRole('link', { name: 'Another incident' }).focus()
     await act(async () => {
-      queryClient.setQueryData(['dashboard-attention', 6], {
+      queryClient.setQueryData(['dashboard-attention', 20], {
         items: [other, warning],
         total: 2,
       })
@@ -306,5 +312,51 @@ describe('overview operational insights', () => {
 
     expect(screen.getByText('No samples')).toBeInTheDocument()
     expect(screen.getByText('TTFB 210 ms')).toBeInTheDocument()
+  })
+
+  it('shares the limit=20 attention cache, merges consecutive duplicates, and optimistically marks read', async () => {
+    vi.mocked(api.markEventRead).mockResolvedValue({ success: true })
+    const dupEvent = {
+      severity: 'critical' as const,
+      category: 'event',
+      label: 'All proxies failed',
+      target: '/settings/operations/program-logs',
+      createdAt: '2026-10-18T01:00:00Z',
+      params: { eventId: 91 },
+    }
+    vi.mocked(api.getAttention).mockResolvedValue({
+      total: 3,
+      items: [
+        dupEvent,
+        {
+          ...dupEvent,
+          createdAt: '2026-10-18T00:55:00Z',
+          params: { eventId: 90 },
+        },
+        {
+          severity: 'warning',
+          category: 'expired_account',
+          label: 'Account expired: ops',
+          target: '/accounts?accountId=7',
+          createdAt: '2026-10-18T00:50:00Z',
+          params: { username: 'ops' },
+        },
+      ],
+    })
+    const { queryClient } = mount(<AttentionPanel />)
+
+    expect(await screen.findByText('×2')).toBeInTheDocument()
+    expect(api.getAttention).toHaveBeenCalledWith(20)
+    expect(queryClient.getQueryData(['dashboard-attention', 20])).toBeDefined()
+
+    fireEvent.click(screen.getByRole('link', { name: /All proxies failed/ }))
+    expect(api.markEventRead).toHaveBeenCalledWith(91)
+    await waitFor(() => {
+      const cached = queryClient.getQueryData<{
+        items: unknown[]
+        total: number
+      }>(['dashboard-attention', 20])
+      expect(cached?.total).toBe(2)
+    })
   })
 })

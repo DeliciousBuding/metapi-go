@@ -174,6 +174,33 @@ describe('SEARCH_SHORTCUT_ENTRIES & resolveSmartLogQuery', () => {
     })
   })
 
+  it('parses cooldown and breaker keywords into diagnostic recovery deep links', () => {
+    expect(resolveSmartLogQuery('cooldown')).toEqual({
+      kind: 'cooldown',
+      value: 'cooldown',
+      to: '/channels',
+      search: { status: 'cooldown' },
+    })
+    expect(resolveSmartLogQuery('冷却')).toEqual({
+      kind: 'cooldown',
+      value: '冷却',
+      to: '/channels',
+      search: { status: 'cooldown' },
+    })
+    expect(resolveSmartLogQuery('breaker')).toEqual({
+      kind: 'breaker',
+      value: 'breaker',
+      to: '/observability',
+      search: { section: 'health' },
+    })
+    expect(resolveSmartLogQuery('熔断')).toEqual({
+      kind: 'breaker',
+      value: '熔断',
+      to: '/observability',
+      search: { section: 'health' },
+    })
+  })
+
   it('ignores non-diagnostic free text queries', () => {
     expect(resolveSmartLogQuery('')).toBeNull()
     expect(resolveSmartLogQuery('99')).toBeNull()

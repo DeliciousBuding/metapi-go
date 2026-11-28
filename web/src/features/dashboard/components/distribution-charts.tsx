@@ -9,7 +9,8 @@ import {
   ChartTooltip,
   type ChartConfig,
 } from '@/components/ui/chart'
-import { EM_DASH } from '@/lib/format'
+import { toBcp47 } from '@/i18n/languages'
+import { EM_DASH, formatInt } from '@/lib/format'
 
 import type { ModelCostRow, SiteDistributionSlice } from '../types'
 import { chartColor, seriesKey } from './chart-series'
@@ -205,7 +206,8 @@ export function ModelCostChart({
   data: ModelCostRow[]
   labels: { cost: string; calls: string; tokens: string; share: string }
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language)
   const pieData = useMemo(
     () =>
       data.map((row, index) => ({
@@ -245,7 +247,7 @@ export function ModelCostChart({
       { label: labels.calls, value: String(datum.calls ?? 0) },
       {
         label: labels.tokens,
-        value: Number(datum.tokens ?? 0).toLocaleString(),
+        value: formatInt(Number(datum.tokens ?? 0), locale),
       },
       { label: labels.share, value: percentOf(value, total) },
     ],

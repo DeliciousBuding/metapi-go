@@ -31,6 +31,7 @@ export function useUsageHeatmap(
   return useQuery({
     queryKey: observabilityKeys.usageHeatmap(params),
     queryFn: () => api.getUsageHeatmap(params) as Promise<UsageHeatmapResponse>,
+    placeholderData: (previous) => previous,
     staleTime: 30 * 1000,
     refetchInterval: intervalMs,
     ...options,
@@ -45,6 +46,7 @@ export function useSlowRequests(
   return useQuery({
     queryKey: observabilityKeys.slowRequests(params),
     queryFn: () => api.getSlowRequests(params) as Promise<SlowRequestsResponse>,
+    placeholderData: (previous) => previous,
     staleTime: 30 * 1000,
     refetchInterval: intervalMs,
     ...options,
@@ -72,6 +74,7 @@ export function useTrafficFlow(
   return useQuery({
     queryKey: observabilityKeys.trafficFlow(params),
     queryFn: () => api.getTrafficFlow(params),
+    placeholderData: (previous) => previous,
     staleTime: 30 * 1000,
     refetchInterval: intervalMs,
     ...options,

@@ -49,7 +49,7 @@ export function DetailHeader({
   )
   return (
     <SheetHeader>
-      <div className='flex items-center justify-between gap-2 pr-8'>
+      <div className='flex items-center justify-between gap-2'>
         <SheetTitle className='flex min-w-0 items-center gap-2'>
           <span className='truncate'>
             {log.modelRequested || log.modelActual || `#${log.id}`}

@@ -7,16 +7,15 @@
 // types.
 
 import { useQuery } from '@tanstack/react-query'
-import { Inbox, TriangleAlert } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 
 import { ChartDataTable } from '../../components/chart-data-table'
 import { ChartShell } from '../../components/chart-shell'
+import { ChartEmpty, ChartError } from '../../components/chart-states'
 import {
   IncomeOutcomeChart,
   SiteDistributionChart,
@@ -55,36 +54,6 @@ type SiteDistributionResponse = {
     totalSpend: number
     accountCount: number
   }>
-}
-
-function ChartError({
-  message,
-  onRetry,
-}: {
-  message: string
-  onRetry?: () => void
-}) {
-  const { t } = useTranslation()
-  return (
-    <div className='flex h-full w-full flex-col items-center justify-center gap-1.5'>
-      <TriangleAlert className='text-destructive/80 size-5' />
-      <p className='text-destructive text-xs'>{message}</p>
-      {onRetry ? (
-        <Button type='button' variant='outline' size='sm' onClick={onRetry}>
-          {t('common.retry')}
-        </Button>
-      ) : null}
-    </div>
-  )
-}
-
-function ChartEmpty({ message }: { message: string }) {
-  return (
-    <div className='flex h-full w-full flex-col items-center justify-center gap-1.5'>
-      <Inbox className='text-muted-foreground/60 size-5' />
-      <p className='text-muted-foreground text-xs'>{message}</p>
-    </div>
-  )
 }
 
 /** Gate the sr-only summary exactly like the chart body: no summary while
@@ -280,6 +249,7 @@ export function TrafficSection() {
     query: {
       isLoading: boolean
       isError: boolean
+      isFetching: boolean
       refetch: () => void
     },
     isEmpty: boolean,
@@ -292,6 +262,7 @@ export function TrafficSection() {
         <ChartError
           message={t('dashboard.traffic.loadError')}
           onRetry={() => void query.refetch()}
+          isRetrying={query.isFetching}
         />
       )
     }

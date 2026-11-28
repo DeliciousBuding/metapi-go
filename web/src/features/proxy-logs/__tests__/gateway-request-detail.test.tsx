@@ -223,14 +223,61 @@ describe('gateway request detail', () => {
     )
     fireEvent.keyDown(window, { key: 'ArrowUp' })
     fireEvent.keyDown(window, { key: 'ArrowDown' })
-    expect(onPrev).toHaveBeenCalledTimes(1)
-    expect(onNext).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(window, { key: 'k' })
+    fireEvent.keyDown(window, { key: 'j' })
+    expect(onPrev).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
+
+    // Modifier keys and editable inputs must not trigger j/k or arrow navigation.
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(onPrev).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
 
     const input = document.createElement('input')
     document.body.appendChild(input)
     fireEvent.keyDown(input, { key: 'ArrowDown' })
-    expect(onNext).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(input, { key: 'j' })
+    fireEvent.keyDown(input, { key: 'k' })
+    expect(onPrev).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
     input.remove()
+  })
+
+  it('links to the attempt channel and copies attempt error summary when expanded', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    vi.mocked(api.getGatewayRequest).mockResolvedValue(
+      gatewayRequestFixture({
+        attempts: [
+          {
+            ...gatewayRequestFixture().attempts[0],
+            id: 17,
+            channelId: 42,
+            status: 'failed',
+            httpStatus: 502,
+            errorMessage: 'upstream gateway timeout',
+          },
+        ],
+      })
+    )
+    renderDetail()
+    const summary = await screen.findByText('Attempt 1')
+    const disclosure = summary.closest('details')
+    if (!disclosure) throw new Error('Missing attempt disclosure')
+    disclosure.open = true
+    fireEvent(disclosure, new Event('toggle'))
+
+    const channelLink = await screen.findByRole('link', { name: 'Channel #42' })
+    expect(channelLink).toHaveAttribute('href', '/channels?channelId=42')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy attempt error' }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith('upstream gateway timeout')
+    )
   })
 
   it('deduplicates waterfall legend and TimingCell when expanding a streamTiming attempt', async () => {

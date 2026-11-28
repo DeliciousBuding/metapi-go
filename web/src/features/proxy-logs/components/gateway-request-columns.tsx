@@ -13,8 +13,8 @@ import type { GatewayRequest } from '@/lib/api'
 import { formatCurrency, formatDateTime, formatLatency } from '@/lib/format'
 
 import {
+  handleProxyLogRowClick,
   handleProxyLogRowKeyDown,
-  isInteractiveRowTarget,
 } from '../lib/row-interaction'
 import type { UpdateGatewaySearch } from './gateway-request-search'
 import { RequestOutcome } from './request-outcome'
@@ -191,10 +191,11 @@ export function GatewayRequestRow({
       className='cursor-pointer'
       tabIndex={0}
       getColumnClassName={(id) => helpers.getCellClassName(id)}
-      onClick={(event) => {
-        if (!isInteractiveRowTarget(event.target))
+      onClick={(event) =>
+        handleProxyLogRowClick(event, () =>
           updateUrlState({ filters: { requestId: row.original.id } })
-      }}
+        )
+      }
       onKeyDown={(event) =>
         handleProxyLogRowKeyDown(event, () =>
           updateUrlState({ filters: { requestId: row.original.id } })

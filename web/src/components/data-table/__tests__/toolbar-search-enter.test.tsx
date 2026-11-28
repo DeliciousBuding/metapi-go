@@ -109,3 +109,49 @@ describe('DataTableToolbar search composition', () => {
     expect(setGlobalFilter).toHaveBeenCalledWith('你好')
   })
 })
+
+describe('DataTableToolbar `/` keyboard focus shortcut', () => {
+  it('focuses the search input on `/` when no input or modal is active', () => {
+    render(
+      <DataTableToolbar
+        table={makeTable('', vi.fn()) as never}
+        searchPlaceholder='Search…'
+      />
+    )
+    const input = screen.getByPlaceholderText('Search…')
+    expect(input).not.toHaveFocus()
+
+    fireEvent.keyDown(window, { key: '/' })
+    expect(input).toHaveFocus()
+  })
+
+  it('ignores `/` when typing inside another input, using modifiers, or when a dialog is open', () => {
+    render(
+      <>
+        <input aria-label='other-input' />
+        <DataTableToolbar
+          table={makeTable('', vi.fn()) as never}
+          searchPlaceholder='Search…'
+        />
+      </>
+    )
+    const searchInput = screen.getByPlaceholderText('Search…')
+    const otherInput = screen.getByLabelText('other-input')
+
+    otherInput.focus()
+    fireEvent.keyDown(otherInput, { key: '/' })
+    expect(searchInput).not.toHaveFocus()
+
+    otherInput.blur()
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true })
+    expect(searchInput).not.toHaveFocus()
+
+    const modal = document.createElement('div')
+    modal.setAttribute('role', 'dialog')
+    modal.setAttribute('aria-modal', 'true')
+    document.body.appendChild(modal)
+    fireEvent.keyDown(window, { key: '/' })
+    expect(searchInput).not.toHaveFocus()
+    modal.remove()
+  })
+})

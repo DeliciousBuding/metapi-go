@@ -7,6 +7,7 @@ import {
   Cable,
   CheckCircle2,
   Circle,
+  FlaskConical,
   KeyRound,
   Route,
 } from 'lucide-react'
@@ -21,6 +22,7 @@ import {
 import { useRoutes } from '@/features/token-routes'
 import { api } from '@/lib/api'
 import { formatInt } from '@/lib/format'
+import type { RouteSummaryRow } from '@/lib/helpers/token-route-contract'
 
 import {
   deriveOnboardingSteps,
@@ -28,13 +30,37 @@ import {
   type OnboardingStepId,
 } from './onboarding-steps'
 
+function firstTestableModel(
+  routes: RouteSummaryRow[] | undefined
+): string | undefined {
+  if (!routes?.length) return undefined
+  const exactRoute = routes.find((route) => {
+    const pattern = route.modelPattern?.trim()
+    return (
+      route.enabled !== false &&
+      Boolean(pattern) &&
+      !pattern.includes('*') &&
+      !pattern.startsWith('re:')
+    )
+  })
+  const fallbackRoute = routes.find((route) =>
+    Boolean(route.modelPattern?.trim())
+  )
+  const candidate = (exactRoute ?? fallbackRoute)?.modelPattern?.trim()
+  return candidate && !candidate.includes('*') && !candidate.startsWith('re:')
+    ? candidate
+    : undefined
+}
+
 // Link to existing page contracts; account creation remains an optional branch.
 function StepCta({
   step,
   hasSites,
+  testModel,
 }: {
   step: OnboardingStepId
   hasSites: boolean
+  testModel?: string
 }) {
   const { t } = useTranslation()
   switch (step) {
@@ -65,10 +91,25 @@ function StepCta({
       )
     case 'keys':
       return (
-        <Button size='sm' render={<Link to='/downstream-keys' />}>
-          {t('dashboard.onboarding.createKey')}
-          <ArrowRight className='size-3.5' aria-hidden='true' />
-        </Button>
+        <div className='flex flex-wrap gap-2'>
+          <Button size='sm' render={<Link to='/downstream-keys' />}>
+            {t('dashboard.onboarding.createKey')}
+            <ArrowRight className='size-3.5' aria-hidden='true' />
+          </Button>
+          <Button
+            size='sm'
+            variant='outline'
+            render={
+              <Link
+                to='/model-tester'
+                search={testModel ? { model: testModel } : undefined}
+              />
+            }
+          >
+            <FlaskConical className='size-3.5' aria-hidden='true' />
+            {t('dashboard.onboarding.sendFirstTest')}
+          </Button>
+        </div>
       )
   }
 }
@@ -102,6 +143,8 @@ export function OnboardingChecklist({
     keys: keysQuery.data?.items.length,
   })
   const next = steps === null ? null : nextOnboardingStep(steps)
+
+  const testModel = firstTestableModel(routesQuery.data)
 
   // Hidden until every count has answered, and retired once the journey is
   // built — the panel is advisory, so an unknown or errored source keeps it
@@ -163,7 +206,11 @@ export function OnboardingChecklist({
                   </span>
                 )}
                 {next.id === step.id ? (
-                  <StepCta step={step.id} hasSites={(siteCount ?? 0) > 0} />
+                  <StepCta
+                    step={step.id}
+                    hasSites={(siteCount ?? 0) > 0}
+                    testModel={testModel}
+                  />
                 ) : null}
               </div>
             </li>

@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router'
+import { Copy } from 'lucide-react'
 import { useMemo, type Dispatch, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -5,10 +7,13 @@ import { ExpandableText } from '@/components/common/expandable-text'
 import { HttpStatusBadge } from '@/components/common/http-status-badge'
 import { ModelPill } from '@/components/common/model-pill'
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { GatewayRequestDetail } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
 import { formatCurrency, formatDateTime, formatLatency } from '@/lib/format'
 import { parseProxyLogPathMeta } from '@/lib/helpers/proxyLogPathMeta'
+import { toast } from '@/lib/toast'
 
 import type { useProxyLog } from '../api'
 import { AttemptWaterfall } from './attempt-waterfall'
@@ -55,7 +60,7 @@ export function GatewayRequestAttempts({
         </p>
       )}
       {(detail.partial || detail.attemptCount !== detail.attempts.length) && (
-        <p role='status' className='text-warning text-sm'>
+        <p role='status' className='text-warning-soft-fg text-sm'>
           {t('requestLogs.partialAttempts', {
             recorded: detail.attempts.length,
             expected: detail.attemptCount,
@@ -73,6 +78,12 @@ export function GatewayRequestAttempts({
           const effectiveConversion =
             attempt.conversion ??
             (isSelectedAttempt ? (attemptQuery.data?.conversion ?? null) : null)
+          const effectiveChannelId =
+            attempt.channelId ??
+            (isSelectedAttempt ? (attemptQuery.data?.channelId ?? null) : null)
+          const parsedErrorMessage = attempt.errorMessage
+            ? parseProxyLogPathMeta(attempt.errorMessage).errorMessage
+            : null
 
           return (
             <li key={attempt.id} className='rounded-lg border'>
@@ -124,12 +135,23 @@ export function GatewayRequestAttempts({
                   {attempt.modelActual && (
                     <ModelPill model={attempt.modelActual} />
                   )}
-                  <p className='text-muted-foreground text-xs break-all'>
-                    {[attempt.siteName, attempt.username]
-                      .filter(Boolean)
-                      .join(' · ') || t('requestLogs.unknownCandidate')}{' '}
-                    · {formatDateTime(attempt.createdAt, locale)}
-                  </p>
+                  <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs break-all'>
+                    <span>
+                      {[attempt.siteName, attempt.username]
+                        .filter(Boolean)
+                        .join(' · ') || t('requestLogs.unknownCandidate')}{' '}
+                      · {formatDateTime(attempt.createdAt, locale)}
+                    </span>
+                    {effectiveChannelId ? (
+                      <Link
+                        to='/channels'
+                        search={{ channelId: effectiveChannelId }}
+                        className='text-primary shrink-0 font-mono hover:underline'
+                      >
+                        {`${t('proxyLogs.detail.channel')} #${effectiveChannelId}`}
+                      </Link>
+                    ) : null}
+                  </div>
                   {effectiveStreamTiming ? (
                     <div className='flex flex-wrap items-center justify-between gap-3'>
                       <UsageCell log={attempt} />
@@ -158,12 +180,28 @@ export function GatewayRequestAttempts({
                       </p>
                     </>
                   )}
-                  {attempt.errorMessage && (
-                    <ExpandableText
-                      text={
-                        parseProxyLogPathMeta(attempt.errorMessage).errorMessage
-                      }
-                    />
+                  {parsedErrorMessage && (
+                    <div className='flex items-start gap-2'>
+                      <div className='min-w-0 flex-1'>
+                        <ExpandableText text={parsedErrorMessage} />
+                      </div>
+                      <Button
+                        type='button'
+                        size='icon-xs'
+                        variant='ghost'
+                        className='shrink-0'
+                        aria-label={t('requestLogs.copyAttemptError')}
+                        onClick={async () => {
+                          if (await copyText(parsedErrorMessage)) {
+                            toast.success(t('common.copied'))
+                          } else {
+                            toast.error(t('requestLogs.copyFailed'))
+                          }
+                        }}
+                      >
+                        <Copy className='size-3.5' aria-hidden='true' />
+                      </Button>
+                    </div>
                   )}
                   {effectiveStreamTiming && (
                     <StreamTimingCard

@@ -46,6 +46,28 @@ type SearchDraft = {
 
 const DEFAULT_SEARCH_DEBOUNCE_MS = 300
 
+function isEditableFocusTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  const role = target.getAttribute('role')
+  return (
+    role === 'textbox' ||
+    role === 'combobox' ||
+    role === 'listbox' ||
+    role === 'searchbox'
+  )
+}
+
+function hasOpenModalDialog(): boolean {
+  return (
+    document.querySelector(
+      '[role="dialog"][aria-modal="true"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="sheet-content"]'
+    ) !== null
+  )
+}
+
 export type DataTableToolbarProps<TData> = {
   table: Table<TData>
   /**
@@ -103,6 +125,7 @@ export type DataTableToolbarProps<TData> = {
 
 export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   const { t } = useTranslation()
+  const searchInputRef = React.useRef<HTMLInputElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState<SearchDraft | null>(null)
   // True between compositionstart and compositionend. An IME builds a string
@@ -178,6 +201,34 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     props.onReset?.()
   }
 
+  // Press `/` anywhere outside editable controls and open dialogs to focus the
+  // page's table search input, matching standard keyboard-first consoles.
+  React.useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if (
+        event.key !== '/' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented
+      ) {
+        return
+      }
+      if (isEditableFocusTarget(event.target)) return
+      if (hasOpenModalDialog()) return
+      const input = searchInputRef.current
+      if (!input || input.disabled) return
+      event.preventDefault()
+      input.focus()
+      input.select()
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [])
+
   const placeholder = props.searchPlaceholder ?? t('Filter...')
   const hasExpandable = props.expandable != null
 
@@ -191,6 +242,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
               aria-hidden='true'
             />
             <Input
+              ref={searchInputRef}
               aria-label={placeholder}
               placeholder={placeholder}
               value={searchValue}

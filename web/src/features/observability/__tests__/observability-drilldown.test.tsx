@@ -170,6 +170,14 @@ describe('HealthSection breakers and cooldown actions', () => {
       'href',
       '/token-routes?workspaceModel=gpt-4o'
     )
+    expect(screen.getByRole('link', { name: 'Channels' })).toHaveAttribute(
+      'href',
+      '/channels?status=breaker_open'
+    )
+    expect(screen.getByRole('link', { name: 'Channel' })).toHaveAttribute(
+      'href',
+      '/channels?channelId=9'
+    )
     expect(screen.getAllByText(/\d{2}:\d{2} left/)).toHaveLength(2)
   })
 })
