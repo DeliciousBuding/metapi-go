@@ -23,6 +23,22 @@ export function formatInt(
 }
 
 /**
+ * Format a decimal/number with locale grouping and optional Intl.NumberFormat
+ * options; returns "—" for null/undefined/NaN. Pass a BCP-47 `locale` (via
+ * `toBcp47()`).
+ */
+export function formatNumber(
+  value: number | null | undefined,
+  locale?: string,
+  options?: Intl.NumberFormatOptions
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return EM_DASH
+  }
+  return new Intl.NumberFormat(locale, options).format(value)
+}
+
+/**
  * Currency convention: every money field the backend returns — balance,
  * quota, used, todayIncome, unitCost, estimatedCost, and the per-million
  * pricing rates — is denominated in US dollars (USD). NewAPI/OneAPI-family

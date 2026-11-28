@@ -42,4 +42,10 @@ describe('ROOT_NAVIGATION', () => {
       '/about',
     ])
   })
+
+  it('assigns distinct icons to every root navigation item so the collapsed rail stays unambiguous', () => {
+    const items = ROOT_NAVIGATION.navGroups.flatMap((group) => group.items)
+    const icons = items.map((item) => item.icon)
+    expect(new Set(icons).size).toBe(items.length)
+  })
 })

@@ -8,6 +8,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import { toBcp47 } from '@/i18n/languages'
+import { formatInt } from '@/lib/format'
 
 import { BackupImportImpact } from './backup-import-impact'
 import type { BackupImportPreview } from './backup-import-preview-panel'
@@ -26,7 +28,8 @@ export function BackupImportExternalSections({
   acknowledged: boolean
   onAcknowledge: (checked: boolean) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const {
     external,
     axonhub,
@@ -65,7 +68,7 @@ export function BackupImportExternalSections({
                   )}
                 </dt>
                 <dd className='mt-1 text-xl leading-tight font-semibold tabular-nums'>
-                  {count.toLocaleString()}
+                  {formatInt(count, locale)}
                 </dd>
               </div>
             ))}

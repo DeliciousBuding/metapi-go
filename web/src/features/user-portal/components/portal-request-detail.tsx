@@ -6,6 +6,7 @@ import {
 } from '@/components/common/soft-tone-badge'
 import { Notice } from '@/components/ui/notice'
 import { toBcp47 } from '@/i18n/languages'
+import { formatDateTime, formatInt, formatNumber } from '@/lib/format'
 
 import type { PersonalRequest } from '../api'
 import { CopyValue } from './portal-keys'
@@ -30,7 +31,8 @@ function quotaStateTone(
 }
 
 export function RequestDetail({ item }: { item: PersonalRequest }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   return (
     <dl className='grid gap-5 py-4 text-sm'>
       <div>
@@ -105,7 +107,7 @@ export function RequestDetail({ item }: { item: PersonalRequest }) {
             {t('userPortal.startedAt')}
           </dt>
           <dd className='mt-1 tabular-nums'>
-            {new Date(item.startedAt).toLocaleString()}
+            {formatDateTime(item.startedAt, locale)}
           </dd>
         </div>
         <div>
@@ -113,7 +115,7 @@ export function RequestDetail({ item }: { item: PersonalRequest }) {
             {t('userPortal.duration')}
           </dt>
           <dd className='mt-1 tabular-nums'>
-            {item.latencyMs.toLocaleString()} ms
+            {formatInt(item.latencyMs, locale)} ms
           </dd>
         </div>
         <div>
@@ -141,13 +143,12 @@ function RequestQuota({ quota }: { quota: PersonalRequest['quota'] }) {
   if (quota === null) {
     return <p>{t('userPortal.quotaDetails.noRecord')}</p>
   }
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   // Display stored values, including zero, without recalculating settlement.
   const number = (value: number | null) =>
     value === null
       ? t('userPortal.quotaDetails.unknown')
-      : value.toLocaleString(toBcp47(i18n.language), {
-          maximumFractionDigits: 20,
-        })
+      : formatNumber(value, locale, { maximumFractionDigits: 20 })
   const fields: Array<{ label: string; value: React.ReactNode }> = [
     {
       label: 'state',

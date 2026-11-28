@@ -4,6 +4,7 @@ import { Bell } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { SoftToneDot } from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -86,10 +87,7 @@ function AttentionList(props: AttentionListProps) {
               onClick={() => props.onSelect(item)}
             >
               <Badge variant={tone.variant} className='mt-px shrink-0'>
-                <span
-                  aria-hidden='true'
-                  className={cn('size-1.5 rounded-full', tone.dot)}
-                />
+                <SoftToneDot tone={tone.variant} />
                 {t(`attention.severity.${item.severity}`)}
               </Badge>
               <span className='min-w-0 flex-1 truncate text-sm'>

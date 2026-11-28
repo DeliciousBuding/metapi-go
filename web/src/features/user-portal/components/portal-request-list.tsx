@@ -16,7 +16,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { toBcp47 } from '@/i18n/languages'
 import { TABLE_MOBILE_MEDIA_QUERY } from '@/lib/breakpoints'
+import { formatDateTime, formatInt } from '@/lib/format'
 
 import type { userPortalApi, PersonalRequest } from '../api'
 import type { readRequestSearch } from '../request-search'
@@ -39,7 +41,8 @@ export function RequestList({
   detailEntry: RefObject<HTMLAnchorElement | null>
   hasFilters: boolean
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const { page } = search
   const mobile = useMediaQuery(TABLE_MOBILE_MEDIA_QUERY)
   const requestLink = (item: PersonalRequest) => (
@@ -112,7 +115,7 @@ export function RequestList({
                   {t('userPortal.startedAt')}
                 </dt>
                 <dd className='mt-0.5 tabular-nums'>
-                  {new Date(item.startedAt).toLocaleString()}
+                  {formatDateTime(item.startedAt, locale)}
                 </dd>
               </div>
               <div>
@@ -120,7 +123,7 @@ export function RequestList({
                   {t('userPortal.duration')}
                 </dt>
                 <dd className='mt-0.5 tabular-nums'>
-                  {item.latencyMs.toLocaleString()} ms
+                  {formatInt(item.latencyMs, locale)} ms
                 </dd>
               </div>
               <div>
@@ -154,14 +157,14 @@ export function RequestList({
                 data-state={item.id === requestId ? 'selected' : undefined}
               >
                 <TableCell className='text-muted-foreground text-xs whitespace-nowrap tabular-nums'>
-                  {new Date(item.startedAt).toLocaleString()}
+                  {formatDateTime(item.startedAt, locale)}
                 </TableCell>
                 <TableCell>{requestLink(item)}</TableCell>
                 <TableCell>
                   <RequestStatusBadge status={item.terminalStatus} />
                 </TableCell>
                 <TableCell className='whitespace-nowrap tabular-nums'>
-                  {item.latencyMs.toLocaleString()} ms
+                  {formatInt(item.latencyMs, locale)} ms
                 </TableCell>
                 <TableCell className='tabular-nums'>
                   {item.attemptCount}

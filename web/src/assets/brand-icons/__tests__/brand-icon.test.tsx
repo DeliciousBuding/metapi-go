@@ -6,11 +6,26 @@ import { BrandGlyph, BrandIcon } from '../BrandIcon'
 
 afterEach(cleanup)
 
-it('keeps the vendored icon and requested size for known models', () => {
+it('keeps the vendored icon and requested size for known models without lazy loading', () => {
   render(<BrandIcon model='claude-example' size={40} />)
-  expect(screen.getByRole('img', { name: 'Anthropic' })).toHaveStyle({
+  const img = screen.getByRole('img', { name: 'Anthropic' })
+  expect(img).toHaveStyle({
     width: '40px',
     height: '40px',
+  })
+  expect(img).toHaveAttribute('width', '40')
+  expect(img).toHaveAttribute('height', '40')
+  expect(img).not.toHaveAttribute('loading', 'lazy')
+})
+
+it('applies optical inset scaling to full-bleed tile brand icons', () => {
+  render(<BrandGlyph icon='hunyuan-color' size={40} alt='Hunyuan' />)
+  const img = screen.getByRole('img', { name: 'Hunyuan' })
+  expect(img).toHaveStyle({
+    width: '40px',
+    height: '40px',
+    padding: '4px',
+    boxSizing: 'border-box',
   })
 })
 

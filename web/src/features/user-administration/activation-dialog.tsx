@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { toBcp47 } from '@/i18n/languages'
 import { gatewayUsersApi, type GatewayUser } from '@/lib/api/gateway-users'
 import { copyText } from '@/lib/clipboard'
+import { formatDateTime } from '@/lib/format'
 import { isReauthRequired } from '@/lib/http-client'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -115,8 +116,9 @@ export function ActivationDialog({
             />
             <p className='text-muted-foreground text-xs tabular-nums'>
               {t('userAdmin.expires', {
-                time: new Date(secret.expiresAt).toLocaleString(
-                  toBcp47(i18n.language)
+                time: formatDateTime(
+                  secret.expiresAt,
+                  toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
                 ),
               })}
             </p>

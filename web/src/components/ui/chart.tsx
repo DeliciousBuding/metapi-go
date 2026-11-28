@@ -1,9 +1,12 @@
 // metapi-go/ui — chart (base-nova style, recharts). Based on shadcn/ui (MIT); adapted to metapi-go conventions.
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 import * as RechartsPrimitive from 'recharts'
 import type { TooltipValueType } from 'recharts'
 
+import { toBcp47 } from '@/i18n/languages'
 import { getCspNonce } from '@/lib/csp-nonce'
+import { formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 // Format: { THEME_NAME: CSS_SELECTOR }
@@ -164,6 +167,8 @@ function ChartTooltipContent({
     'accessibilityLayer'
   >) {
   const { config } = useChart()
+  const { i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {
@@ -274,7 +279,7 @@ function ChartTooltipContent({
                       {item.value != null && (
                         <span className='text-foreground font-mono font-medium tabular-nums'>
                           {typeof item.value === 'number'
-                            ? item.value.toLocaleString()
+                            ? formatInt(item.value, locale)
                             : String(item.value)}
                         </span>
                       )}

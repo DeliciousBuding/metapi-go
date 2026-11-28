@@ -682,6 +682,7 @@
       "delete": "删除",
       "undo": "撤销",
       "loading": "加载中…",
+      "notifications": "通知",
       "noResults": "无匹配结果",
       "noResultsDescription": "没有符合当前筛选条件的记录。",
       "resetFilters": "重置筛选",

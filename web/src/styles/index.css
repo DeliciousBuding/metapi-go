@@ -36,6 +36,43 @@
   body {
     @apply bg-background text-foreground has-[div[data-variant='inset']]:bg-sidebar min-h-svh w-full text-sm;
     font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Desktop console HIG selection discipline (zero-specificity :where so any
+   * component utility still wins): chrome/controls resist accidental drag
+   * highlights while diagnostic & data cells stay effortlessly copyable. */
+  :where(
+    nav,
+    [data-slot='sidebar'],
+    [data-slot='tabs-list'],
+    [data-slot='table-head'],
+    [data-slot='badge'],
+    [data-slot='button'],
+    button,
+    summary,
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    [role='switch'],
+    [data-slot='data-table-pagination']
+  ) {
+    user-select: none;
+  }
+
+  :where(
+    pre,
+    code,
+    kbd,
+    samp,
+    dd,
+    td,
+    [data-slot='notice'],
+    [data-slot='dialog-description'],
+    [data-slot='sheet-description'],
+    [data-selectable='true']
+  ) {
+    user-select: text;
   }
 
   /* Cursor pointer for buttons */
@@ -250,23 +287,21 @@
   }
 }
 
-/* Micro-interactions — restrained hairline + elevation feedback (no lift) */
+/* Micro-interactions — restrained hairline + elevation feedback (no lift).
+ * Card hover shadow is opt-in (`data-card-interactive='true'`) so static
+ * container/form/chart cards stay calm and never imply clickability.
+ * Active feedback on buttons is owned solely by `ui/button.tsx`. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot='card']:not([data-card-hover='false']) {
+  [data-slot='card'][data-card-interactive='true'] {
     transition:
       border-color 150ms ease,
       box-shadow 150ms ease;
   }
 
   @media (min-width: 641px) {
-    [data-slot='card']:not([data-card-hover='false']):hover {
+    [data-slot='card'][data-card-interactive='true']:hover {
       box-shadow: var(--shadow-card-hover);
     }
-  }
-
-  button:not(:disabled):active,
-  [role='button']:not(:disabled):active {
-    transform: scale(0.98);
   }
 
   [data-slot='table'] tr {

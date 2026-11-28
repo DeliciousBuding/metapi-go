@@ -682,6 +682,7 @@
       "delete": "Delete",
       "undo": "Undo",
       "loading": "Loading…",
+      "notifications": "Notifications",
       "noResults": "No results",
       "noResultsDescription": "No records match your current filters.",
       "resetFilters": "Reset filters",
