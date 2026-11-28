@@ -3,7 +3,6 @@ package auth
 import (
 	"crypto/subtle"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -43,25 +42,6 @@ import (
 // DB-less boot): the cookie track then simply never authenticates and the
 // Bearer track keeps working unchanged.
 func AdminAuth(sessions *SessionManager) func(http.Handler) http.Handler {
-	// Pre-parse the allowlist once at factory creation time so we don't
-	// re-parse string entries on every request. Invalid entries are surfaced
-	// here (startup time) so operators notice a typo'd allowlist instead of
-	// believing the IP restriction is active when it silently dropped.
-	// (Allowlist entries are read from the runtime-settings snapshot at
-	// wiring time; changing adminIpAllowlist at runtime still requires a
-	// restart to take effect, matching pre-C1 behavior.)
-	parsedAllowlist, invalidEntries := parseAllowlistWithDiagnostics(config.Runtime().AdminIpAllowlist)
-	for _, entry := range invalidEntries {
-		slog.Warn("admin IP allowlist: skipping invalid entry",
-			"entry", entry,
-			"hint", "expected an exact IP or an IPv4 CIDR like 10.0.0.0/8")
-	}
-	if len(invalidEntries) > 0 {
-		slog.Warn("admin IP allowlist: skipped invalid entries — the allowlist may not restrict traffic as intended",
-			"skipped", len(invalidEntries),
-			"valid", len(parsedAllowlist))
-	}
-
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// ---- 1. IP allowlist (before every public bypass) ----
@@ -73,7 +53,7 @@ func AdminAuth(sessions *SessionManager) func(http.Handler) http.Handler {
 			// /health, /ready and /metrics are registered outside this
 			// middleware and are deliberately not gated by the allowlist.
 			clientIP := extractClientIP(r)
-			if !isIPAllowed(clientIP, parsedAllowlist) {
+			if !config.Runtime().AllowsAdminIP(clientIP) {
 				writeJSON(w, http.StatusForbidden, jsonErrorWithCode("IP not allowed", ErrorCodeAuthIPBlocked))
 				return
 			}

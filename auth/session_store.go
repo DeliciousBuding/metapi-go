@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -94,12 +95,16 @@ func (sm *SessionManager) Validate(ctx context.Context, rawToken string) *Sessio
 		return nil
 	}
 	slid := now.Add(sm.ttl)
-	if _, err := sm.db.ExecContext(ctx,
+	result, err := sm.db.ExecContext(ctx,
 		`UPDATE admin_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?`,
-		formatSessionTime(now), formatSessionTime(slid), hash); err != nil {
+		formatSessionTime(now), formatSessionTime(slid), hash)
+	if err != nil {
 		// A failed slide is not fatal: the row still validates until the
 		// previously stored expiry. Log-free on purpose (hot path).
 		slid = expires
+	} else if n, err := result.RowsAffected(); err != nil || n != 1 {
+		// Revocation between the lookup and the slide wins.
+		return nil
 	}
 	return &Session{
 		TokenHash:  hash,
@@ -113,20 +118,31 @@ func (sm *SessionManager) Validate(ctx context.Context, rawToken string) *Sessio
 
 // Revoke deletes the session behind a raw cookie credential (logout). Unknown
 // tokens are a no-op so logout stays idempotent.
-func (sm *SessionManager) Revoke(ctx context.Context, rawToken string) {
-	if sm == nil || strings.TrimSpace(rawToken) == "" {
-		return
+func (sm *SessionManager) Revoke(ctx context.Context, rawToken string) error {
+	if strings.TrimSpace(rawToken) == "" {
+		return nil
 	}
-	_, _ = sm.db.ExecContext(ctx, `DELETE FROM admin_sessions WHERE token_hash = ?`, hashSessionToken(rawToken))
+	if sm == nil {
+		return errors.New("auth: session store unavailable")
+	}
+	_, err := sm.db.ExecContext(ctx, `DELETE FROM admin_sessions WHERE token_hash = ?`, hashSessionToken(rawToken))
+	return err
 }
 
-// RevokeAll invalidates every session (master token rotation). Sessions minted
-// from the old token must not survive the rotation.
-func (sm *SessionManager) RevokeAll(ctx context.Context) {
+// RevokeAll invalidates every session in the manager's database.
+func (sm *SessionManager) RevokeAll(ctx context.Context) error {
 	if sm == nil {
-		return
+		return errors.New("auth: session store unavailable")
 	}
-	_, _ = sm.db.ExecContext(ctx, `DELETE FROM admin_sessions`)
+	return RevokeAllAdminSessions(ctx, sm.db)
+}
+
+// RevokeAllAdminSessions also accepts the transaction persisting the new master token.
+func RevokeAllAdminSessions(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}) error {
+	_, err := exec.ExecContext(ctx, `DELETE FROM admin_sessions`)
+	return err
 }
 
 // Count returns the number of live (unexpired) sessions; used by tests and

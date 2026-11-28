@@ -63,6 +63,16 @@ func (h *settingsHandler) updateRuntime(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	var acl []string
+	if v, ok := body["adminIpAllowlist"]; ok {
+		var err error
+		acl, err = config.ParseAdminIPAllowlist(v)
+		if err != nil {
+			writeErrorCode(w, http.StatusBadRequest, ErrorCodeInvalidSettingsValue, err.Error())
+			return
+		}
+	}
+
 	for _, apply := range []func(map[string]any) *settingsApplyError{
 		h.applyProxyAccessSettings,
 		h.applyCheckinSettings,
@@ -86,6 +96,13 @@ func (h *settingsHandler) updateRuntime(w http.ResponseWriter, r *http.Request) 
 				code = ErrorCodeInvalidSettingsValue
 			}
 			writeErrorCode(w, err.status, code, err.msg)
+			return
+		}
+	}
+
+	if acl != nil {
+		if err := h.saveAdminIPAllowlist(acl); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save admin IP allowlist")
 			return
 		}
 	}
@@ -148,4 +165,14 @@ func logSettingsEvent(db *store.DB, eventType, title, message, level, createdAt 
 	if _, err := db.Exec(query, eventType, title, message, level, createdAt); err != nil {
 		slog.Warn("settings: failed to log settings event", "type", eventType, "error", err)
 	}
+}
+
+func (h *settingsHandler) saveAdminIPAllowlist(list []string) error {
+	h.aclMu.Lock()
+	defer h.aclMu.Unlock()
+	if err := upsertSettingDB(h.db, "admin_ip_allowlist", list); err != nil {
+		return err
+	}
+	config.UpdateRuntime(func(rt *config.RuntimeSettings) { rt.AdminIpAllowlist = list; rt.AdminIPAllowlistMalformed = false })
+	return nil
 }

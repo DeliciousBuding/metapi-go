@@ -68,7 +68,7 @@ func (h *backupHandler) importBackup(w http.ResponseWriter, r *http.Request) {
 
 	result, err := importBackupTables(h.db, body, backupPayloadHasProvenance(raw))
 	if err != nil {
-		writeError(w, backupImportErrorStatus(err), err.Error())
+		writeBackupImportError(w, err, "tables")
 		return
 	}
 
@@ -179,7 +179,7 @@ func logImportedDownstreamKeys(db *store.DB, names []string) {
 	const query = `INSERT INTO events (type, title, message, level, related_type, created_at, "read")
 		VALUES (?, ?, ?, ?, 'backup', ?, ?)`
 	if _, err := db.Exec(query, "backup", "Backup import added downstream API keys", message, "warning", now, false); err != nil {
-		slog.Warn("backup import: failed to log downstream key event", "error", err)
+		slog.Warn("backup import: failed to log downstream key event")
 	}
 }
 
@@ -191,17 +191,27 @@ func (e backupImportClientError) Error() string {
 	return e.message
 }
 
-func backupImportErrorStatus(err error) int {
-	if errors.Is(err, backupsvc.ErrImportedEntityConflict) {
-		return http.StatusConflict
+func backupImportFailure(err error, format string) (int, string) {
+	var local backupImportClientError
+	var ts backupsvc.TSV21ClientError
+	var input backupsvc.PreviewInputError
+	switch {
+	case errors.Is(err, backupsvc.ErrImportedEntityConflict):
+		return http.StatusConflict, backupsvc.ErrImportedEntityConflict.Error()
+	case errors.As(err, &local):
+		return http.StatusBadRequest, local.Error()
+	case errors.As(err, &ts):
+		return http.StatusBadRequest, ts.Error()
+	case errors.As(err, &input):
+		return http.StatusBadRequest, magpieImportErrorMessage(input)
+	default:
+		// Driver details can quote entire failing rows, including credentials.
+		slog.Error("backup import failed", "format", format)
+		return http.StatusInternalServerError, "Backup import failed"
 	}
-	var clientErr backupImportClientError
-	if errors.As(err, &clientErr) {
-		return http.StatusBadRequest
-	}
-	var tsClientErr backupsvc.TSV21ClientError
-	if errors.As(err, &tsClientErr) {
-		return http.StatusBadRequest
-	}
-	return http.StatusInternalServerError
+}
+
+func writeBackupImportError(w http.ResponseWriter, err error, format string) {
+	status, message := backupImportFailure(err, format)
+	writeError(w, status, message)
 }

@@ -357,3 +357,8 @@ func sortedStringKeys[V any](values map[string]V) []string {
 	sort.Strings(out)
 	return out
 }
+
+// PreviewInputError identifies a format or validation failure before the database lookup.
+type PreviewInputError struct{ error }
+
+func (e PreviewInputError) Unwrap() error { return e.error }

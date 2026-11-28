@@ -261,3 +261,20 @@ func validatedCronSetting(key, value string) (string, bool) {
 	slog.Warn("settings: ignoring invalid " + key + " value")
 	return "", false
 }
+
+// Accept legacy CSV and double-encoded lists without discarding malformed members.
+func decodeAdminIPAllowlist(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("blank admin_ip_allowlist row; use [] to clear")
+	}
+	var v any
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		v = raw
+	} else if s, ok := v.(string); ok {
+		var nested any
+		if json.Unmarshal([]byte(s), &nested) == nil {
+			v = nested
+		}
+	}
+	return config.ParseAdminIPAllowlist(v)
+}

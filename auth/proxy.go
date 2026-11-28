@@ -1,11 +1,12 @@
 package auth
 
 import (
-	"github.com/deliciousbuding/metapi-go/store"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/deliciousbuding/metapi-go/store"
 
 	"github.com/deliciousbuding/metapi-go/config"
 )
@@ -81,8 +82,7 @@ func ProxyAuth(db *store.DB) func(http.Handler) http.Handler {
 			}
 
 			// ---- Managed key IP allowlist/blocklist ----
-			// Blocklist wins; allowlist non-empty requires a match. Empty clientIP
-			// (should not happen at the edge) is treated as unrestricted.
+			// Blocklist wins; allowlist non-empty requires a match. Malformed restrictions deny access.
 			if result.Source == "managed" && result.Key != nil {
 				if ok, denyReason := CheckDownstreamKeyIP(result.Key, extractClientIP(r)); !ok {
 					msg := "IP address not allowed for this API key"

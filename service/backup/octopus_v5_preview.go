@@ -13,10 +13,10 @@ import (
 func PreviewOctopusV5(db *store.DB, raw []byte, originKey string) (*OctopusV5Preview, error) {
 	d, err := ParseOctopusV5(raw)
 	if err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	if err := validateOriginKey(originKey); err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	sections := map[string]int{"channels": len(d.Channels), "channelKeys": len(d.Credentials), "channelModels": len(d.Models), "channelGrants": len(d.Grants), "groups": len(d.Groups), "groupItems": len(d.GroupItems), "statsTotal": len(d.StatsTotal), "statsDaily": len(d.StatsDaily), "statsHourly": len(d.StatsHourly), "statsAPIKey": len(d.StatsAPIKey)}
 	for _, channel := range d.Channels {

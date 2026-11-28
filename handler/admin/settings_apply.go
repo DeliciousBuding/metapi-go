@@ -38,31 +38,6 @@ func applyStringSettingDB(db *store.DB, body map[string]any, key string, dbKey s
 
 // applyFilterSettings applies the list/rule filters.
 func (h *settingsHandler) applyFilterSettings(body map[string]any) *settingsApplyError {
-	// Admin IP allowlist
-	if v, ok := body["adminIpAllowlist"]; ok {
-		var list []string
-		switch val := v.(type) {
-		case []any:
-			for _, item := range val {
-				if s, ok2 := item.(string); ok2 {
-					list = append(list, strings.TrimSpace(s))
-				}
-			}
-		case string:
-			list = strings.Split(val, ",")
-			for i := range list {
-				list[i] = strings.TrimSpace(list[i])
-			}
-		}
-		config.UpdateRuntime(func(r *config.RuntimeSettings) { r.AdminIpAllowlist = list })
-		// A failed persist must not look like success: the allowlist would be
-		// live until the next restart and then silently revert to the env
-		// value, re-opening the admin API to every IP.
-		if err := upsertSettingDB(h.db, "admin_ip_allowlist", list); err != nil {
-			return failSettings(http.StatusInternalServerError, "failed to save admin IP allowlist")
-		}
-	}
-
 	// Global blocked brands
 	if v, ok := body["globalBlockedBrands"]; ok {
 		brands, err := parseStringArraySetting(v, "globalBlockedBrands")

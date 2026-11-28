@@ -862,3 +862,24 @@ func TestProxyAuthMiddleware_AdmissionDenyFromZeroDoesNotIncrement(t *testing.T)
 		t.Fatalf("admit deny from zero used_requests=%d, want 0", got)
 	}
 }
+
+func TestProxyAuthPersistedIPAllowlist(t *testing.T) {
+	db := sqlitetest.Open(t)
+	key := "fixture-policy"
+	id := insertTestKey(t, db, key, true, nil, 0, nil, 0, nil)
+	for _, tc := range []struct {
+		acl  string
+		code int
+	}{{"", 200}, {"192.0.2.0/24", 200}, {"bad/24", 403}, {"192.0.2.0/24,bad", 403}, {",", 403}} {
+		if _, err := db.Exec(`UPDATE downstream_api_keys SET ip_allowlist=? WHERE id=?`, tc.acl, id); err != nil {
+			t.Fatal(err)
+		}
+		rec := proxyAuthMiddlewareHelper(t, db, proxyCfg(""), map[string]string{"x-api-key": key}, "")
+		if rec.Code != tc.code {
+			t.Fatalf("persisted ACL %q: %d want %d", tc.acl, rec.Code, tc.code)
+		}
+		if tc.code == 403 && !strings.Contains(rec.Body.String(), "ip_not_allowed") {
+			t.Fatalf("unexpected denial: %s", rec.Body.String())
+		}
+	}
+}

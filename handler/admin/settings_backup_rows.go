@@ -45,7 +45,7 @@ func importTableRowsWithConn(conn backupImportConn, table string, rows []map[str
 
 		for col, val := range row {
 			if !knownColumns[col] {
-				return 0, 0, fmt.Errorf("unknown column %q for table %s", col, table)
+				return 0, 0, backupImportClientError{message: fmt.Sprintf("unknown column for table %s; check the backup schema", table)}
 			}
 			if err := validateBackupImportCellValue(col, val); err != nil {
 				return 0, 0, err

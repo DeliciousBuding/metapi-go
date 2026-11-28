@@ -43,7 +43,7 @@ type managedKeyView struct {
 	AllowedSiteIDs         []int64
 	AllowedCredentialRefs  []ExcludedCredentialRef
 	// IPAllowlist / IPBlocklist raw TEXT. nil/empty = unrestricted.
-	// Parsed lazily at enforcement time via parseAllowlist (shared with admin IP
+	// Parsed lazily at enforcement time via config.CompileIPAllowlist (shared with admin IP
 	// guard). Blocklist wins over allowlist.
 	IPAllowlist *string
 	IPBlocklist *string

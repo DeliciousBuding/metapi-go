@@ -19,7 +19,7 @@ func (h *backupHandler) importTSV21Backup(w http.ResponseWriter, raw []byte) {
 	}
 	result, err := backupsvc.ImportTSV21(h.db, raw)
 	if err != nil {
-		writeError(w, backupImportErrorStatus(err), err.Error())
+		writeBackupImportError(w, err, "ts-v2.1")
 		return
 	}
 
@@ -98,7 +98,7 @@ func (h *backupHandler) importMagpieBackup(w http.ResponseWriter, r *http.Reques
 	originKey := magpieOriginKey(r)
 	preview, err := backupsvc.PreviewMagpieBackup(h.db, raw, passphrase, originKey)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, magpieImportErrorMessage(err))
+		writeBackupImportError(w, err, "magpie preview")
 		return
 	}
 	if len(preview.Blocking) > 0 {
@@ -120,7 +120,7 @@ func (h *backupHandler) importMagpieBackup(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		writeError(w, backupImportErrorStatus(err), magpieImportErrorMessage(err))
+		writeBackupImportError(w, err, "magpie")
 		return
 	}
 	routing.InvalidateCache()
@@ -135,7 +135,7 @@ func (h *backupHandler) importOctopusV5Backup(w http.ResponseWriter, r *http.Req
 	originKey := strings.TrimSpace(r.Header.Get("X-External-Origin-Key"))
 	preview, err := backupsvc.PreviewOctopusV5(h.db, raw, originKey)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeBackupImportError(w, err, "octopus preview")
 		return
 	}
 	if len(preview.Blocking) > 0 {
@@ -161,7 +161,7 @@ func (h *backupHandler) importOctopusV5Backup(w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		writeError(w, backupImportErrorStatus(err), err.Error())
+		writeBackupImportError(w, err, "octopus")
 		return
 	}
 	routing.InvalidateCache()
@@ -182,7 +182,7 @@ func (h *backupHandler) importAxonHubV14Backup(w http.ResponseWriter, r *http.Re
 	originKey := strings.TrimSpace(r.Header.Get("X-External-Origin-Key"))
 	preview, err := backupsvc.PreviewAxonHubV14(h.db, raw, originKey)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeBackupImportError(w, err, "axonhub preview")
 		return
 	}
 	if len(preview.Blocking) > 0 {
@@ -208,7 +208,7 @@ func (h *backupHandler) importAxonHubV14Backup(w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		writeError(w, backupImportErrorStatus(err), err.Error())
+		writeBackupImportError(w, err, "axonhub")
 		return
 	}
 	routing.InvalidateCache()

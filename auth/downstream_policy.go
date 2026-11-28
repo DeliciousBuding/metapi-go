@@ -1,7 +1,10 @@
 package auth
 
 import (
+	"log/slog"
 	"strings"
+
+	"github.com/deliciousbuding/metapi-go/config"
 )
 
 // toPolicyFromView derives a DownstreamRoutingPolicy from a managed key view.
@@ -25,7 +28,7 @@ func toPolicyFromView(v *managedKeyView) DownstreamRoutingPolicy {
 
 // splitIPList splits a TEXT blob of newline/comma-separated IP/CIDR entries
 // into a clean []string (empty/whitespace entries dropped). Mirrors the format
-// the admin UI stores; parseAllowlist then validates each into exact/CIDR.
+// the admin UI stores; the policy compiler validates the resulting entries.
 func splitIPList(raw *string) []string {
 	if raw == nil {
 		return nil
@@ -47,42 +50,32 @@ func splitIPList(raw *string) []string {
 		}
 	}
 	if len(out) == 0 {
-		return nil
+		return []string{s} // Nonblank separators alone are a malformed restriction.
 	}
 	return out
 }
 
 // CheckDownstreamKeyIP reports whether a managed key permits a client IP.
-// Returns (allowed, denyReason). Empty clientIP (e.g. internal test calls)
-// is treated as "no restriction": the caller is responsible for passing a
-// real RemoteAddr-derived IP at the proxy edge.
-
-// Semantics (matches admin IP allowlist + New API token IP rules):
-// - Blocklist wins: any match → deny ("ip_blocked").
-// - Allowlist non-empty: must match → else deny ("ip_not_allowed").
-// - Both empty: unrestricted → allow.
 func CheckDownstreamKeyIP(key *managedKeyView, clientIP string) (bool, string) {
 	if key == nil {
 		return true, ""
 	}
-	ip := strings.TrimSpace(clientIP)
-	if ip == "" {
-		if key.AccessPolicy != nil && len(splitIPList(key.IPAllowlist)) > 0 {
-			return false, "ip_not_allowed"
+	if entries := splitIPList(key.IPBlocklist); len(entries) > 0 {
+		policy, err := config.CompileIPAllowlist(entries)
+		if err != nil {
+			slog.Error("invalid downstream IP blocklist; denying access", "keyID", key.ID, "reason", err)
+			return false, "ip_blocked"
 		}
-		return true, "" // Preserve legacy callers; imported restrictions fail closed.
-	}
-	blockEntries := splitIPList(key.IPBlocklist)
-	if len(blockEntries) > 0 {
-		parsed := parseAllowlist(blockEntries)
-		if isIPAllowed(ip, parsed) {
+		if strings.TrimSpace(clientIP) == "" || policy.Allows(clientIP) {
 			return false, "ip_blocked"
 		}
 	}
-	allowEntries := splitIPList(key.IPAllowlist)
-	if len(allowEntries) > 0 {
-		parsed := parseAllowlist(allowEntries)
-		if !isIPAllowed(ip, parsed) {
+	if entries := splitIPList(key.IPAllowlist); len(entries) > 0 {
+		policy, err := config.CompileIPAllowlist(entries)
+		if err != nil {
+			slog.Error("invalid downstream IP allowlist; denying access", "keyID", key.ID, "reason", err)
+		}
+		if !policy.Allows(clientIP) {
 			return false, "ip_not_allowed"
 		}
 	}

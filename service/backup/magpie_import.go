@@ -38,15 +38,15 @@ type MagpieImportPreview struct {
 // compares it with the rows a previous import of the same origin owns.
 func PreviewMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string) (*MagpieImportPreview, error) {
 	if err := validateOriginKey(originKey); err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	src, err := ParseMagpieBackup(raw, passphrase)
 	if err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	plan, err := compileMagpiePlan(src)
 	if err != nil {
-		return nil, err
+		return nil, PreviewInputError{err}
 	}
 	preview := &MagpieImportPreview{
 		Source: MagpieBackupOrigin, OriginKey: originKey,

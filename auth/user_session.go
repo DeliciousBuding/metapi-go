@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/deliciousbuding/metapi-go/internal/trustedproxy"
 	"github.com/deliciousbuding/metapi-go/store"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/time/rate"
@@ -206,27 +205,5 @@ func ClearUserSessionCookie(w http.ResponseWriter, r *http.Request, secureMode s
 // even when its hostname matches. Forwarded protocol is trusted only through
 // the existing trusted-proxy boundary. Headerless non-browser clients work.
 func UserSameOriginGuard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
-			scheme := "http"
-			if trustedproxy.IsHTTPS(r) {
-				scheme = "https"
-			}
-			if !strings.EqualFold(origin, scheme+"://"+r.Host) {
-				writeCrossSiteRejected(w)
-				return
-			}
-		} else {
-			switch strings.ToLower(r.Header.Get("Sec-Fetch-Site")) {
-			case "cross-site", "same-site":
-				writeCrossSiteRejected(w)
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+	return SameOriginGuard(nil)(next)
 }

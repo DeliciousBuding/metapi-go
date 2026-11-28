@@ -15,260 +15,50 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestNormalizeIP_PlainIPv4(t *testing.T) {
-	if got := normalizeIP("192.168.1.1"); got != "192.168.1.1" {
+	if got := config.NormalizeIP("192.168.1.1"); got != "192.168.1.1" {
 		t.Errorf("expected 192.168.1.1, got %q", got)
 	}
 }
 
 func TestNormalizeIP_PlainIPv6(t *testing.T) {
-	if got := normalizeIP("2001:db8::1"); got != "2001:db8::1" {
+	if got := config.NormalizeIP("2001:db8::1"); got != "2001:db8::1" {
 		t.Errorf("expected 2001:db8::1, got %q", got)
 	}
 }
 
 func TestNormalizeIP_IPv4MappedIPv6(t *testing.T) {
-	if got := normalizeIP("::ffff:10.0.0.1"); got != "10.0.0.1" {
+	if got := config.NormalizeIP("::ffff:10.0.0.1"); got != "10.0.0.1" {
 		t.Errorf("expected 10.0.0.1, got %q", got)
 	}
 }
 
 func TestNormalizeIP_IPv4MappedIPv6WithSpace(t *testing.T) {
-	if got := normalizeIP("::ffff: 127.0.0.1"); got != "127.0.0.1" {
+	if got := config.NormalizeIP("::ffff: 127.0.0.1"); got != "127.0.0.1" {
 		t.Errorf("expected 127.0.0.1, got %q", got)
 	}
 }
 
 func TestNormalizeIP_IPv6Loopback(t *testing.T) {
-	if got := normalizeIP("::1"); got != "127.0.0.1" {
+	if got := config.NormalizeIP("::1"); got != "127.0.0.1" {
 		t.Errorf("expected 127.0.0.1, got %q", got)
 	}
 }
 
 func TestNormalizeIP_Empty(t *testing.T) {
-	if got := normalizeIP(""); got != "" {
+	if got := config.NormalizeIP(""); got != "" {
 		t.Errorf("expected empty, got %q", got)
 	}
 }
 
 func TestNormalizeIP_WhitespaceOnly(t *testing.T) {
-	if got := normalizeIP("   "); got != "" {
+	if got := config.NormalizeIP("   "); got != "" {
 		t.Errorf("expected empty, got %q", got)
 	}
 }
 
 func TestNormalizeIP_LeadingTrailingWhitespace(t *testing.T) {
-	if got := normalizeIP("  192.168.1.1  "); got != "192.168.1.1" {
+	if got := config.NormalizeIP("  192.168.1.1  "); got != "192.168.1.1" {
 		t.Errorf("expected 192.168.1.1, got %q", got)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// parseAllowlist tests
-// ---------------------------------------------------------------------------
-
-func TestParseAllowlist_Empty(t *testing.T) {
-	result := parseAllowlist(nil)
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries, got %d", len(result))
-	}
-}
-
-func TestParseAllowlist_ExactIP(t *testing.T) {
-	result := parseAllowlist([]string{"192.168.1.1"})
-	if len(result) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(result))
-	}
-	if result[0].kind != "exact" {
-		t.Errorf("expected kind=exact, got %q", result[0].kind)
-	}
-	if result[0].exactIP != "192.168.1.1" {
-		t.Errorf("expected exactIP=192.168.1.1, got %q", result[0].exactIP)
-	}
-}
-
-func TestParseAllowlist_ExactIPv6(t *testing.T) {
-	result := parseAllowlist([]string{"2001:db8::1"})
-	if len(result) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(result))
-	}
-	if result[0].kind != "exact" {
-		t.Errorf("expected kind=exact, got %q", result[0].kind)
-	}
-	if result[0].exactIP != "2001:db8::1" {
-		t.Errorf("expected exactIP=2001:db8::1, got %q", result[0].exactIP)
-	}
-}
-
-func TestParseAllowlist_IPv4MappedIPv6Exact(t *testing.T) {
-	// ::ffff:x.x.x.x should be normalized to pure IPv4
-	result := parseAllowlist([]string{"::ffff:10.0.0.1"})
-	if len(result) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(result))
-	}
-	if result[0].exactIP != "10.0.0.1" {
-		t.Errorf("expected exactIP=10.0.0.1 (normalized), got %q", result[0].exactIP)
-	}
-}
-
-func TestParseAllowlist_CIDR(t *testing.T) {
-	result := parseAllowlist([]string{"10.0.0.0/8"})
-	if len(result) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(result))
-	}
-	if result[0].kind != "cidr" {
-		t.Errorf("expected kind=cidr, got %q", result[0].kind)
-	}
-}
-
-func TestParseAllowlist_CIDRPrefix0(t *testing.T) {
-	// 0.0.0.0/0 should be valid — matches any IPv4
-	result := parseAllowlist([]string{"0.0.0.0/0"})
-	if len(result) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(result))
-	}
-	if result[0].kind != "cidr" {
-		t.Errorf("expected kind=cidr, got %q", result[0].kind)
-	}
-}
-
-func TestParseAllowlist_InvalidCIDR(t *testing.T) {
-	result := parseAllowlist([]string{"not-an-ip/24"})
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries for invalid CIDR, got %d", len(result))
-	}
-}
-
-func TestParseAllowlist_InvalidExactIP(t *testing.T) {
-	result := parseAllowlist([]string{"not-an-ip"})
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries for invalid IP, got %d", len(result))
-	}
-}
-
-func TestParseAllowlist_EmptyEntry(t *testing.T) {
-	result := parseAllowlist([]string{""})
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries for empty string, got %d", len(result))
-	}
-}
-
-func TestParseAllowlist_WhitespaceEntry(t *testing.T) {
-	result := parseAllowlist([]string{"  "})
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries for whitespace-only, got %d", len(result))
-	}
-}
-
-func TestParseAllowlist_MultipleSlashInCIDR(t *testing.T) {
-	// Multiple slashes should be skipped
-	result := parseAllowlist([]string{"10.0.0.0/8/invalid"})
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries for double-slash CIDR, got %d", len(result))
-	}
-}
-
-func TestParseAllowlist_MixedEntries(t *testing.T) {
-	result := parseAllowlist([]string{
-		"192.168.1.1",
-		"10.0.0.0/8",
-		"invalid",
-		"",
-		"172.16.0.0/12",
-	})
-	if len(result) != 3 {
-		t.Errorf("expected 3 valid entries, got %d: %+v", len(result), result)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// isIPAllowed tests
-// ---------------------------------------------------------------------------
-
-func TestIsIPAllowed_EmptyAllowlist(t *testing.T) {
-	// Empty allowlist means ALL IPs are allowed
-	if !isIPAllowed("1.2.3.4", nil) {
-		t.Error("expected IP allowed with nil allowlist")
-	}
-	if !isIPAllowed("1.2.3.4", []parsedAllowlistEntry{}) {
-		t.Error("expected IP allowed with empty allowlist")
-	}
-}
-
-func TestIsIPAllowed_ExactMatch(t *testing.T) {
-	allowlist := parseAllowlist([]string{"192.168.1.100"})
-	if !isIPAllowed("192.168.1.100", allowlist) {
-		t.Error("expected exact IP match to be allowed")
-	}
-}
-
-func TestIsIPAllowed_ExactMismatch(t *testing.T) {
-	allowlist := parseAllowlist([]string{"192.168.1.100"})
-	if isIPAllowed("192.168.1.200", allowlist) {
-		t.Error("expected mismatched IP to be denied")
-	}
-}
-
-func TestIsIPAllowed_CIDRMatch(t *testing.T) {
-	allowlist := parseAllowlist([]string{"10.0.0.0/8"})
-	if !isIPAllowed("10.1.2.3", allowlist) {
-		t.Error("expected CIDR match to be allowed")
-	}
-}
-
-func TestIsIPAllowed_CIDRMismatch(t *testing.T) {
-	allowlist := parseAllowlist([]string{"10.0.0.0/8"})
-	if isIPAllowed("192.168.1.1", allowlist) {
-		t.Error("expected CIDR mismatch to be denied")
-	}
-}
-
-func TestIsIPAllowed_CIDRPrefix0MatchesAll(t *testing.T) {
-	// 0.0.0.0/0 should match any IPv4
-	allowlist := parseAllowlist([]string{"0.0.0.0/0"})
-	if !isIPAllowed("1.2.3.4", allowlist) {
-		t.Error("expected 0.0.0.0/0 to match any IPv4")
-	}
-	if !isIPAllowed("255.255.255.255", allowlist) {
-		t.Error("expected 0.0.0.0/0 to match any IPv4")
-	}
-}
-
-func TestIsIPAllowed_IPv4MappedIPv6MatchedAsIPv4(t *testing.T) {
-	// ::ffff:10.0.0.1 should be normalized to 10.0.0.1 and match CIDR 10.0.0.0/8
-	allowlist := parseAllowlist([]string{"10.0.0.0/8"})
-	if !isIPAllowed("::ffff:10.0.0.1", allowlist) {
-		t.Error("expected IPv4-mapped IPv6 to be normalized and match CIDR")
-	}
-}
-
-func TestIsIPAllowed_IPv6LoopbackMatchedAs127(t *testing.T) {
-	// ::1 should be normalized to 127.0.0.1
-	allowlist := parseAllowlist([]string{"127.0.0.1"})
-	if !isIPAllowed("::1", allowlist) {
-		t.Error("expected ::1 to be normalized to 127.0.0.1 and match exact entry")
-	}
-}
-
-func TestIsIPAllowed_PureIPv6WithCIDROnly(t *testing.T) {
-	// Pure IPv6 client with CIDR-only allowlist: CIDR entries only match IPv4
-	allowlist := parseAllowlist([]string{"10.0.0.0/8"})
-	if isIPAllowed("2001:db8::1", allowlist) {
-		t.Error("expected pure IPv6 to be denied by IPv4 CIDR-only allowlist")
-	}
-}
-
-func TestIsIPAllowed_PureIPv6WithExactMatch(t *testing.T) {
-	// Pure IPv6 client with exact IPv6 entry in allowlist should match
-	allowlist := parseAllowlist([]string{"2001:db8::1"})
-	if !isIPAllowed("2001:db8::1", allowlist) {
-		t.Error("expected pure IPv6 to match exact IPv6 entry")
-	}
-}
-
-func TestIsIPAllowed_EmptyClientIP(t *testing.T) {
-	allowlist := parseAllowlist([]string{"10.0.0.0/8"})
-	if isIPAllowed("", allowlist) {
-		t.Error("expected empty client IP to be denied")
 	}
 }
 
@@ -753,73 +543,5 @@ func TestAdminAuth_IPCheckBeforeAuthCheck(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "IP not allowed") {
 		t.Errorf("expected 'IP not allowed', got %q", w.Body.String())
-	}
-}
-
-// ---------------------------------------------------------------------------
-// parseAllowlistWithDiagnostics tests
-// ---------------------------------------------------------------------------
-
-func TestParseAllowlistWithDiagnostics_ReportsInvalidEntries(t *testing.T) {
-	parsed, invalid := parseAllowlistWithDiagnostics([]string{
-		"192.168.1.1",
-		"10.0.0.0/8",
-		"not-an-ip",
-		"",
-		"172.16.0.0/12",
-		"10.0.0.0/8/invalid",
-	})
-
-	if len(parsed) != 3 {
-		t.Errorf("expected 3 valid entries, got %d: %+v", len(parsed), parsed)
-	}
-	wantInvalid := []string{"not-an-ip", "10.0.0.0/8/invalid"}
-	if len(invalid) != len(wantInvalid) {
-		t.Fatalf("expected %d invalid entries, got %d: %v", len(wantInvalid), len(invalid), invalid)
-	}
-	for i, want := range wantInvalid {
-		if invalid[i] != want {
-			t.Errorf("invalid[%d] = %q, want %q", i, invalid[i], want)
-		}
-	}
-}
-
-func TestParseAllowlistWithDiagnostics_WhitespaceNotReported(t *testing.T) {
-	// Whitespace-only entries are no-ops, not misconfigurations — they must
-	// not appear in the invalid list.
-	parsed, invalid := parseAllowlistWithDiagnostics([]string{"  ", "", "\t"})
-	if len(parsed) != 0 {
-		t.Errorf("expected 0 valid entries, got %d", len(parsed))
-	}
-	if len(invalid) != 0 {
-		t.Errorf("expected 0 invalid entries for whitespace-only input, got %v", invalid)
-	}
-}
-
-func TestParseAllowlistWithDiagnostics_AllValid(t *testing.T) {
-	parsed, invalid := parseAllowlistWithDiagnostics([]string{
-		"192.168.1.1",
-		"10.0.0.0/8",
-		"::ffff:10.0.0.1",
-	})
-	if len(parsed) != 3 {
-		t.Errorf("expected 3 valid entries, got %d", len(parsed))
-	}
-	if len(invalid) != 0 {
-		t.Errorf("expected 0 invalid entries, got %v", invalid)
-	}
-}
-
-func TestParseAllowlist_DelegatesAndDiscardsInvalid(t *testing.T) {
-	// parseAllowlist must remain backward-compatible: it returns only valid
-	// entries and silently drops invalid ones (same as before the diagnostics
-	// split, so downstream.go callers keep working unchanged).
-	result := parseAllowlist([]string{
-		"192.168.1.1",
-		"not-an-ip",
-		"10.0.0.0/8",
-	})
-	if len(result) != 2 {
-		t.Errorf("expected 2 valid entries (invalid dropped), got %d", len(result))
 	}
 }

@@ -87,9 +87,7 @@ func normalizeDownstreamProxyURL(input *string) (*string, string) {
 }
 
 // normalizeIPListPtr trims an IP allowlist/blocklist TEXT input. Returns nil
-// for nil/empty/whitespace (NULL = unrestricted). Invalid entries are not
-// validated here — auth.parseAllowlist silently skips them at enforcement time
-// (matches the admin IP-allowlist behavior in auth/admin.go).
+// for nil/empty/whitespace (NULL = unrestricted). Malformed persisted lists deny access.
 func normalizeIPListPtr(input *string) *string {
 	if input == nil {
 		return nil

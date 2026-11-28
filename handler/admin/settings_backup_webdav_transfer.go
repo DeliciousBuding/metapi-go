@@ -149,9 +149,9 @@ func (h *backupHandler) importFromWebdav(w http.ResponseWriter, r *http.Request)
 	// and reported rather than failing the whole restore.
 	result, err := importBackupTables(h.db, backup.Tables, backupPayloadHasProvenance(body))
 	if err != nil {
-		status := backupImportErrorStatus(err)
-		state := updateWebdavBackupState(h.db, errors.New(sanitizeWebdavError(err.Error(), cfg)))
-		writeWebdavFailureResponse(w, status, cfg, state, err.Error())
+		status, message := backupImportFailure(err, "webdav")
+		state := updateWebdavBackupState(h.db, errors.New(sanitizeWebdavError(message, cfg)))
+		writeWebdavFailureResponse(w, status, cfg, state, message)
 		return
 	}
 
