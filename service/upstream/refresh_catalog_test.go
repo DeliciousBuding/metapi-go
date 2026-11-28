@@ -87,7 +87,7 @@ func TestProviderCatalogUsesHooksAndAuthoritativePagination(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := upstream.Write(t.Context(), db.DB, func(tx *sqlx.Tx) error {
+				if err := upstream.Write(t.Context(), db, func(tx *sqlx.Tx) error {
 					_, err := upstream.InsertNative(t.Context(), tx, "credentials", id, "Default", "synthetic-catalog", true, store.DirectCredentialAPIKey, store.DirectOAuthState{})
 					return err
 				}); err != nil {
@@ -171,7 +171,7 @@ func TestCatalogRefreshPreviewApplyRoundTrip(t *testing.T) {
 			db, channelID := refreshChannelFixture(t, dialect, &live)
 
 			// Operator-added native row; must survive every refresh.
-			if _, err := upstream.CreateModels(t.Context(), db.DB, channelID, upstream.ModelsCreate{Name: strPtr("manual-keep")}); err != nil {
+			if _, err := upstream.CreateModels(t.Context(), db, channelID, upstream.ModelsCreate{Name: strPtr("manual-keep")}); err != nil {
 				t.Fatalf("manual model: %v", err)
 			}
 			// Upstream drops m1, adds m4.
@@ -276,7 +276,7 @@ func TestCatalogRefreshApplyRejectsStaleBasis(t *testing.T) {
 				t.Fatalf("preview: %v", err)
 			}
 			// Concurrent catalog edit after the preview invalidates the basis.
-			if _, err := upstream.CreateModels(t.Context(), db.DB, channelID, upstream.ModelsCreate{Name: strPtr("concurrent-edit")}); err != nil {
+			if _, err := upstream.CreateModels(t.Context(), db, channelID, upstream.ModelsCreate{Name: strPtr("concurrent-edit")}); err != nil {
 				t.Fatal(err)
 			}
 			_, err = upstream.ApplyCatalogRefresh(t.Context(), db, channelID, preview.BasisToken, nil)

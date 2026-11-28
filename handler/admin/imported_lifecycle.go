@@ -44,7 +44,7 @@ func lifecyclePreviewHandler(db *store.DB, kind upstream.Kind) http.HandlerFunc 
 		if !ok {
 			return
 		}
-		preview, err := upstream.PreviewDeletion(r.Context(), db.DB, kind, id)
+		preview, err := upstream.PreviewDeletion(r.Context(), db, kind, id)
 		if err != nil {
 			writeLifecycleError(w, r, err, nil)
 			return
@@ -79,7 +79,7 @@ func deleteLifecycleEntity(w http.ResponseWriter, r *http.Request, db *store.DB,
 		return
 	}
 	revision := r.URL.Query().Get("expectedRevision")
-	result, err := upstream.Delete(r.Context(), db.DB, kind, id, upstream.DeleteOptions{
+	result, err := upstream.Delete(r.Context(), db, kind, id, upstream.DeleteOptions{
 		Cascade: cascade == "true", ExpectedRevision: revision, AllowUnpairedRoute: nativeRouteCompatibility,
 	})
 	if err != nil {

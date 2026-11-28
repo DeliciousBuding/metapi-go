@@ -74,7 +74,7 @@ func ListDirectCredentials(ctx context.Context, db *store.DB, channelID int64) (
 // replacement edits only enablement. A refresh in flight compares old bytes
 // and cannot overwrite this update.
 func UpdateDirectCredential(ctx context.Context, db *store.DB, id int64, input DirectCredentialUpdate) error {
-	return upstream.Write(ctx, db.DB, func(tx *sqlx.Tx) error {
+	return upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
 		return updateDirectCredentialTx(ctx, tx, id, input)
 	})
 }

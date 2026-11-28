@@ -54,7 +54,7 @@ func TestConnectCatalogFallbackUsesConfiguredEndpoints(t *testing.T) {
 					if primary.Load() != 1 || fallback.Load() != 1 || unused.Load() != 0 {
 						t.Fatalf("catalog requests: primary=%d fallback=%d unused=%d", primary.Load(), fallback.Load(), unused.Load())
 					}
-					models, err := upstream.ListModels(t.Context(), db.DB, out.ID)
+					models, err := upstream.ListModels(t.Context(), db, out.ID)
 					if err != nil || len(models) != 1 || models[0].Name != "fallback-model" || len(models[0].Grants) != 1 || models[0].Grants[0].Protocols != input.Channel.Endpoints.ProtocolMask() {
 						t.Fatalf("fallback changed the configured grants: models=%+v err=%v", models, err)
 					}
@@ -251,7 +251,7 @@ func TestCatalogRefreshFallbackPreservesGrants(t *testing.T) {
 			if err != nil || applied.AddedCount != 1 || applied.StaleCount != 0 {
 				t.Fatalf("fallback apply=%+v err=%v", applied, err)
 			}
-			models, err := upstream.ListModels(t.Context(), db.DB, out.ID)
+			models, err := upstream.ListModels(t.Context(), db, out.ID)
 			if err != nil || len(models) != 2 || models[0].Name != "added-model" || len(models[0].Grants) != 0 || models[1].Name != "original-model" || len(models[1].Grants) != 1 || models[1].Grants[0].Protocols != store.DirectProtocolChat {
 				t.Fatalf("refresh expanded model authorization: models=%+v err=%v", models, err)
 			}

@@ -79,17 +79,17 @@ type Model struct {
 
 const grantSelect = `SELECT g.id,g.model_id,g.credential_id,k.name AS credential_name,g.enabled,g.protocols,g.origin_key,(SELECT COUNT(*) FROM upstream_group_items i WHERE i.grant_id=g.id) AS member_count FROM upstream_grants g JOIN upstream_credentials k ON k.id=g.credential_id`
 
-func ListModels(ctx context.Context, db *sqlx.DB, channelID int64) ([]Model, error) {
+func ListModels(ctx context.Context, db *store.DB, channelID int64) ([]Model, error) {
 	var exists int
-	if err := db.GetContext(ctx, &exists, db.Rebind(`SELECT 1 FROM upstream_channels WHERE id=?`), channelID); err != nil {
+	if err := db.GetContext(ctx, &exists, `SELECT 1 FROM upstream_channels WHERE id=?`, channelID); err != nil {
 		return nil, normalizeError(err)
 	}
 	models := []Model{}
-	if err := db.SelectContext(ctx, &models, db.Rebind(`SELECT id,name,enabled,origin_key FROM upstream_models WHERE channel_id=? ORDER BY name,id`), channelID); err != nil {
+	if err := db.SelectContext(ctx, &models, `SELECT id,name,enabled,origin_key FROM upstream_models WHERE channel_id=? ORDER BY name,id`, channelID); err != nil {
 		return nil, err
 	}
 	grants := []Grant{}
-	if err := db.SelectContext(ctx, &grants, db.Rebind(grantSelect+` WHERE g.model_id IN (SELECT id FROM upstream_models WHERE channel_id=?) ORDER BY g.id`), channelID); err != nil {
+	if err := db.SelectContext(ctx, &grants, grantSelect+` WHERE g.model_id IN (SELECT id FROM upstream_models WHERE channel_id=?) ORDER BY g.id`, channelID); err != nil {
 		return nil, err
 	}
 	byModel := map[int64][]Grant{}
@@ -113,7 +113,7 @@ type ModelsCreate struct {
 	Enabled *bool    `json:"enabled"`
 }
 
-func CreateModels(ctx context.Context, db *sqlx.DB, channelID int64, in ModelsCreate) ([]Model, error) {
+func CreateModels(ctx context.Context, db *store.DB, channelID int64, in ModelsCreate) ([]Model, error) {
 	if in.Name != nil && in.Names != nil {
 		return nil, invalid("Use name or names, not both")
 	}
@@ -156,7 +156,7 @@ type ModelUpdate struct {
 	Enabled *bool   `json:"enabled"`
 }
 
-func UpdateModel(ctx context.Context, db *sqlx.DB, id int64, in ModelUpdate) ([]int64, error) {
+func UpdateModel(ctx context.Context, db *store.DB, id int64, in ModelUpdate) ([]int64, error) {
 	if in.Name == nil && in.Enabled == nil {
 		return nil, invalid("Empty model update")
 	}
@@ -255,7 +255,7 @@ func validateGrantChannel(ctx context.Context, tx *sqlx.Tx, modelID, credentialI
 	return nil
 }
 
-func CreateGrant(ctx context.Context, db *sqlx.DB, in GrantCreate) (Grant, error) {
+func CreateGrant(ctx context.Context, db *store.DB, in GrantCreate) (Grant, error) {
 	mask, err := protocolMask(in.Protocols)
 	if err != nil {
 		return Grant{}, err
@@ -275,7 +275,7 @@ func CreateGrant(ctx context.Context, db *sqlx.DB, in GrantCreate) (Grant, error
 	return out, err
 }
 
-func UpdateGrant(ctx context.Context, db *sqlx.DB, id int64, in GrantUpdate) (Grant, error) {
+func UpdateGrant(ctx context.Context, db *store.DB, id int64, in GrantUpdate) (Grant, error) {
 	if in.Protocols == nil && in.Enabled == nil {
 		return Grant{}, invalid("Empty grant update")
 	}

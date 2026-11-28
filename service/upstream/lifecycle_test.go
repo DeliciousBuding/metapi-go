@@ -49,7 +49,7 @@ func TestLifecycleLockSerializesConfirmationWithChildCreation(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db, writer, id := lifecycleDatabase(t, dialect)
-			before, err := upstream.PreviewDeletion(t.Context(), db.DB, upstream.KindChannel, id)
+			before, err := upstream.PreviewDeletion(t.Context(), db, upstream.KindChannel, id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,7 +79,7 @@ func TestLifecycleLockSerializesConfirmationWithChildCreation(t *testing.T) {
 			if _, err = writer.Exec(writer.Rebind(`INSERT INTO upstream_models(origin_key,source_id,channel_id,name,enabled) VALUES ('native:local',-1,?,'concurrent-child',?)`), id, true); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = upstream.Delete(t.Context(), db.DB, upstream.KindChannel, id, upstream.DeleteOptions{Cascade: true, ExpectedRevision: before.Revision}); !errors.Is(err, upstream.ErrRevisionMismatch) {
+			if _, err = upstream.Delete(t.Context(), db, upstream.KindChannel, id, upstream.DeleteOptions{Cascade: true, ExpectedRevision: before.Revision}); !errors.Is(err, upstream.ErrRevisionMismatch) {
 				t.Fatalf("stale confirmation after concurrent child creation: %v", err)
 			}
 		})
@@ -107,14 +107,14 @@ func TestLifecycleDeleteFailureRollsBackClosure(t *testing.T) {
 			if _, err := db.Exec(db.Rebind(`INSERT INTO lifecycle_delete_guard(channel_id) VALUES (?)`), id); err != nil {
 				t.Fatal(err)
 			}
-			before, err := upstream.PreviewDeletion(t.Context(), db.DB, upstream.KindChannel, id)
+			before, err := upstream.PreviewDeletion(t.Context(), db, upstream.KindChannel, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = upstream.Delete(t.Context(), db.DB, upstream.KindChannel, id, upstream.DeleteOptions{Cascade: true, ExpectedRevision: before.Revision}); err == nil {
+			if _, err = upstream.Delete(t.Context(), db, upstream.KindChannel, id, upstream.DeleteOptions{Cascade: true, ExpectedRevision: before.Revision}); err == nil {
 				t.Fatal("expected injected FK rejection")
 			}
-			after, err := upstream.PreviewDeletion(t.Context(), db.DB, upstream.KindChannel, id)
+			after, err := upstream.PreviewDeletion(t.Context(), db, upstream.KindChannel, id)
 			if err != nil {
 				t.Fatal(err)
 			}
