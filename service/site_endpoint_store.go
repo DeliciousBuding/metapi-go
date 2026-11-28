@@ -49,7 +49,7 @@ func UpsertSiteAPIEndpoints(tx *sqlx.Tx, siteID int64, endpoints []store.SiteAPI
 }
 
 // LoadSiteAPIEndpoints loads all api endpoints for a list of site IDs.
-func LoadSiteAPIEndpoints(db *sqlx.DB, siteIDs []int64) (map[int64][]store.SiteAPIEndpoint, error) {
+func LoadSiteAPIEndpoints(db *store.DB, siteIDs []int64) (map[int64][]store.SiteAPIEndpoint, error) {
 	result := make(map[int64][]store.SiteAPIEndpoint)
 	if len(siteIDs) == 0 {
 		return result, nil
@@ -66,7 +66,6 @@ func LoadSiteAPIEndpoints(db *sqlx.DB, siteIDs []int64) (map[int64][]store.SiteA
 	if err != nil {
 		return nil, err
 	}
-	query = db.Rebind(query)
 
 	var rows []store.SiteAPIEndpoint
 	if err := db.Select(&rows, query, args...); err != nil {

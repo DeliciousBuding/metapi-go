@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ImportDuplicateStrategy controls how already-present sites are handled.
@@ -62,7 +61,7 @@ type ImportSitesResult struct {
 // skip it is a no-op, with merge any provided accounts are attached to the
 // existing site. Re-running the same payload therefore converges to
 // imported=0, skipped=N.
-func ImportSites(db *sqlx.DB, items []ImportSiteInput, strategy ImportDuplicateStrategy) (*ImportSitesResult, error) {
+func ImportSites(db *store.DB, items []ImportSiteInput, strategy ImportDuplicateStrategy) (*ImportSitesResult, error) {
 	if strategy == "" {
 		strategy = ImportDuplicateSkip
 	}
@@ -84,7 +83,7 @@ func ImportSites(db *sqlx.DB, items []ImportSiteInput, strategy ImportDuplicateS
 	return result, nil
 }
 
-func importOneSite(db *sqlx.DB, item ImportSiteInput, strategy ImportDuplicateStrategy) ImportSiteItemResult {
+func importOneSite(db *store.DB, item ImportSiteInput, strategy ImportDuplicateStrategy) ImportSiteItemResult {
 	effectiveStrategy := strategy
 	if item.DuplicateStrategy != "" {
 		effectiveStrategy = item.DuplicateStrategy
@@ -176,9 +175,9 @@ func importOneSite(db *sqlx.DB, item ImportSiteInput, strategy ImportDuplicateSt
 	return base
 }
 
-func findSiteByPlatformURL(db *sqlx.DB, platform, canonicalURL string) (*store.Site, error) {
+func findSiteByPlatformURL(db *store.DB, platform, canonicalURL string) (*store.Site, error) {
 	var site store.Site
-	err := db.Get(&site, db.Rebind("SELECT "+SiteSelectColumns+" FROM sites WHERE platform = ? AND url = ?"), platform, canonicalURL)
+	err := db.Get(&site, "SELECT "+SiteSelectColumns+" FROM sites WHERE platform = ? AND url = ?", platform, canonicalURL)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -188,7 +187,7 @@ func findSiteByPlatformURL(db *sqlx.DB, platform, canonicalURL string) (*store.S
 	return &site, nil
 }
 
-func createImportedSite(db *sqlx.DB, item ImportSiteInput, platform, canonicalURL string) (int64, error) {
+func createImportedSite(db *store.DB, item ImportSiteInput, platform, canonicalURL string) (int64, error) {
 	globalWeight := 1.0
 	if item.GlobalWeight != nil && *item.GlobalWeight > 0 {
 		globalWeight = *item.GlobalWeight
@@ -219,7 +218,7 @@ func createImportedSite(db *sqlx.DB, item ImportSiteInput, platform, canonicalUR
 	return CreateSite(db, siteData)
 }
 
-func mergeAccountsIntoExistingSite(db *sqlx.DB, siteID int64, accounts []ImportAccountInput) (int, error) {
+func mergeAccountsIntoExistingSite(db *store.DB, siteID int64, accounts []ImportAccountInput) (int, error) {
 	merged := 0
 	for i := range accounts {
 		acct := &accounts[i]
@@ -245,18 +244,18 @@ func mergeAccountsIntoExistingSite(db *sqlx.DB, siteID int64, accounts []ImportA
 	return merged, nil
 }
 
-func findDuplicateAccount(db *sqlx.DB, siteID int64, accessToken, apiToken string) (bool, error) {
+func findDuplicateAccount(db *store.DB, siteID int64, accessToken, apiToken string) (bool, error) {
 	var count int
 	query := `SELECT COUNT(*) FROM accounts WHERE site_id = ? AND ((? <> '' AND access_token = ?) OR (? <> '' AND api_token = ?))`
 	args := []any{siteID, accessToken, accessToken, apiToken, apiToken}
-	if err := db.Get(&count, db.Rebind(query), args...); err != nil {
+	if err := db.Get(&count, query, args...); err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
-func insertImportedAccount(db *sqlx.DB, siteID int64, acct *ImportAccountInput, accessToken, apiToken string) (int64, error) {
-	sortOrder, err := GetNextAccountSortOrder(db)
+func insertImportedAccount(db *store.DB, siteID int64, acct *ImportAccountInput, accessToken, apiToken string) (int64, error) {
+	sortOrder, err := GetNextAccountSortOrder(db.DB)
 	if err != nil {
 		return 0, err
 	}
@@ -297,5 +296,5 @@ func insertImportedAccount(db *sqlx.DB, siteID int64, acct *ImportAccountInput, 
 		"oauthProjectID":     nil,
 		"extraConfig":        extraConfig,
 	}
-	return InsertAccount(db, account)
+	return InsertAccount(db.DB, account)
 }

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // SiteSelectColumns lists known sites columns for SELECT (never SELECT *).
@@ -18,9 +17,9 @@ const SiteSelectColumns = `id, name, url, external_checkin_url, platform, proxy_
 	post_refresh_probe_latency_threshold_ms, tags, cf_clearance, browser_ua, resin_enabled, use_utls, created_at, updated_at`
 
 // LoadSiteWithEndpoints loads a single site with its apiEndpoints attached.
-func LoadSiteWithEndpoints(db *sqlx.DB, siteID int64) (map[string]any, error) {
+func LoadSiteWithEndpoints(db *store.DB, siteID int64) (map[string]any, error) {
 	var site store.Site
-	err := db.Get(&site, db.Rebind("SELECT "+SiteSelectColumns+" FROM sites WHERE id = ?"), siteID)
+	err := db.Get(&site, "SELECT "+SiteSelectColumns+" FROM sites WHERE id = ?", siteID)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -103,7 +102,7 @@ type accountAgg struct {
 }
 
 // ListSites returns all sites with apiEndpoints, totalBalance, and subscriptionSummary.
-func ListSites(db *sqlx.DB) ([]map[string]any, error) {
+func ListSites(db *store.DB) ([]map[string]any, error) {
 	var sites []store.Site
 	if err := db.Select(&sites, "SELECT "+SiteSelectColumns+" FROM sites ORDER BY sort_order, id"); err != nil {
 		return nil, err

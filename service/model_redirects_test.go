@@ -44,7 +44,7 @@ func TestReloadRedirectRegistry_LoadsFromDB(t *testing.T) {
 		t.Fatalf("insert redirect: %v", err)
 	}
 
-	ReloadRedirectRegistry(context.Background(), db.DB)
+	ReloadRedirectRegistry(context.Background(), db)
 
 	if got := routing.ModelRedirectActual(accountID, "claude-3-5-sonnet"); got != "claude-3-5-sonnet-20241022" {
 		t.Fatalf("ModelRedirectActual = %q, want claude-3-5-sonnet-20241022", got)
@@ -64,7 +64,7 @@ func TestReloadRedirectRegistry_LoadsFromDB(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM model_name_redirects WHERE account_id = ?`, accountID); err != nil {
 		t.Fatalf("delete redirect: %v", err)
 	}
-	ReloadRedirectRegistry(context.Background(), db.DB)
+	ReloadRedirectRegistry(context.Background(), db)
 	if got := routing.ModelRedirectActual(accountID, "claude-3-5-sonnet"); got != "" {
 		t.Fatalf("stale mapping %q after delete+reload, want empty", got)
 	}

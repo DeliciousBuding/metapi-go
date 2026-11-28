@@ -20,7 +20,7 @@ func TestListSites_NullBalanceReportsUnknown(t *testing.T) {
 	}
 
 	create := func(name string) int64 {
-		id, err := CreateSite(db.DB, map[string]any{
+		id, err := CreateSite(db, map[string]any{
 			"name":                               name,
 			"url":                                "https://" + name + ".example.com",
 			"platform":                           "openai",
@@ -64,7 +64,7 @@ func TestListSites_NullBalanceReportsUnknown(t *testing.T) {
 		t.Fatalf("insert unknown: %v", err)
 	}
 
-	sites, err := ListSites(db.DB)
+	sites, err := ListSites(db)
 	if err != nil {
 		t.Fatalf("ListSites: %v", err)
 	}

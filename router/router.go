@@ -147,7 +147,7 @@ func New(db *store.DB, cfg *config.Config, webFS embed.FS) chi.Router {
 		if db != nil {
 			// Load the in-process redirect registry so routing eligibility
 			// and forward rewriting see canonical→actual mappings from boot.
-			service.ReloadRedirectRegistry(context.Background(), db.DB)
+			service.ReloadRedirectRegistry(context.Background(), db)
 			admin.RegisterSitesRoutes(r, db)
 			admin.RegisterGatewayUserRoutes(r, db)
 			admin.RegisterUserBudgetRoutes(r, db)

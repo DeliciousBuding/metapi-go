@@ -130,7 +130,7 @@ func (h *modelRedirectHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "redirect not found"})
 		return
 	}
-	service.ReloadRedirectRegistry(r.Context(), h.db.DB) // keep the hot-path redirect registry fresh
+	service.ReloadRedirectRegistry(r.Context(), h.db) // keep the hot-path redirect registry fresh
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -149,7 +149,7 @@ func (h *modelRedirectHandler) remove(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "redirect not found"})
 		return
 	}
-	service.ReloadRedirectRegistry(r.Context(), h.db.DB) // keep the hot-path redirect registry fresh
+	service.ReloadRedirectRegistry(r.Context(), h.db) // keep the hot-path redirect registry fresh
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -179,13 +179,13 @@ func (h *modelRedirectHandler) generate(w http.ResponseWriter, r *http.Request) 
 				models = append(models, coerceString(row["modelName"]))
 			}
 		}
-		created, err := service.GenerateModelRedirects(r.Context(), h.db.DB, body.AccountID, models)
+		created, err := service.GenerateModelRedirects(r.Context(), h.db, body.AccountID, models)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "generate failed: " + err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "created": created})
-		service.ReloadRedirectRegistry(r.Context(), h.db.DB) // keep the hot-path redirect registry fresh
+		service.ReloadRedirectRegistry(r.Context(), h.db) // keep the hot-path redirect registry fresh
 		return
 	}
 
@@ -205,14 +205,14 @@ func (h *modelRedirectHandler) generate(w http.ResponseWriter, r *http.Request) 
 	}
 	total := 0
 	for accountID, models := range byAccount {
-		n, err := service.GenerateModelRedirects(r.Context(), h.db.DB, accountID, models)
+		n, err := service.GenerateModelRedirects(r.Context(), h.db, accountID, models)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "generate failed: " + err.Error()})
 			return
 		}
 		total += n
 	}
-	service.ReloadRedirectRegistry(r.Context(), h.db.DB) // keep the hot-path redirect registry fresh
+	service.ReloadRedirectRegistry(r.Context(), h.db) // keep the hot-path redirect registry fresh
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "created": total, "accounts": len(byAccount)})
 }
 
@@ -234,7 +234,7 @@ func (h *modelRedirectHandler) apply(w http.ResponseWriter, r *http.Request) {
 		dryRun = *body.DryRun
 	}
 
-	candidates, err := service.ListRedirectFixCandidates(r.Context(), h.db.DB)
+	candidates, err := service.ListRedirectFixCandidates(r.Context(), h.db)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "failed to list fix candidates"})
 		return
@@ -250,7 +250,7 @@ func (h *modelRedirectHandler) apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	removed, err := service.ApplyRedirectFixes(r.Context(), h.db.DB, candidates)
+	removed, err := service.ApplyRedirectFixes(r.Context(), h.db, candidates)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "apply failed: " + err.Error()})
 		return
@@ -259,7 +259,7 @@ func (h *modelRedirectHandler) apply(w http.ResponseWriter, r *http.Request) {
 	for _, c := range candidates {
 		_ = recordRedirectEvent(h.db, c)
 	}
-	service.ReloadRedirectRegistry(r.Context(), h.db.DB) // keep the hot-path redirect registry fresh
+	service.ReloadRedirectRegistry(r.Context(), h.db) // keep the hot-path redirect registry fresh
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"dryRun":  false,

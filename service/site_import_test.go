@@ -27,7 +27,7 @@ func TestImportSites_CreatesIdempotently(t *testing.T) {
 		{Name: "Anthropic", URL: "https://api.anthropic.com/v1"},
 	}
 
-	res, err := ImportSites(db.DB, items, ImportDuplicateSkip)
+	res, err := ImportSites(db, items, ImportDuplicateSkip)
 	if err != nil {
 		t.Fatalf("ImportSites: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestImportSites_CreatesIdempotently(t *testing.T) {
 	}
 
 	// Re-run the same payload: everything is a duplicate no-op.
-	res, err = ImportSites(db.DB, items, ImportDuplicateSkip)
+	res, err = ImportSites(db, items, ImportDuplicateSkip)
 	if err != nil {
 		t.Fatalf("ImportSites rerun: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestImportSites_DuplicateMergeAttachesAccounts(t *testing.T) {
 			{Username: strPtr("ops"), AccessToken: "sk-import-1"},
 		}},
 	}
-	res, err := ImportSites(db.DB, items, ImportDuplicateSkip)
+	res, err := ImportSites(db, items, ImportDuplicateSkip)
 	if err != nil {
 		t.Fatalf("ImportSites: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestImportSites_DuplicateMergeAttachesAccounts(t *testing.T) {
 			{Username: strPtr("ops2"), AccessToken: "sk-import-2"},
 		}},
 	}
-	res, err = ImportSites(db.DB, merge, ImportDuplicateMerge)
+	res, err = ImportSites(db, merge, ImportDuplicateMerge)
 	if err != nil {
 		t.Fatalf("ImportSites merge: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestImportSites_FailsOnUnknownPlatform(t *testing.T) {
 	items := []ImportSiteInput{
 		{Name: "Unknown", URL: "https://totally-unknown-host.invalid/v1"},
 	}
-	res, err := ImportSites(db.DB, items, ImportDuplicateSkip)
+	res, err := ImportSites(db, items, ImportDuplicateSkip)
 	if err != nil {
 		t.Fatalf("ImportSites: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestImportSites_RejectsForbiddenTargetURLs(t *testing.T) {
 		{Name: "Clean", URL: "https://api.openai.com/v1", Platform: "openai"},
 	}
 
-	res, err := ImportSites(db.DB, items, ImportDuplicateSkip)
+	res, err := ImportSites(db, items, ImportDuplicateSkip)
 	if err != nil {
 		t.Fatalf("ImportSites: %v", err)
 	}

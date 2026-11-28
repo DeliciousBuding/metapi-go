@@ -191,12 +191,12 @@ func RefreshAccountModels(ctx context.Context, db *store.DB, accountID int64, al
 
 	// K1a: best-effort sync generation of model name redirects
 	// (canonical -> actual). Never blocks the refresh outcome.
-	redirectsCreated, redirectErr := GenerateModelRedirects(context.Background(), db.DB, accountID, clean)
+	redirectsCreated, redirectErr := GenerateModelRedirects(context.Background(), db, accountID, clean)
 	if redirectErr != nil {
 		slog.Warn("model-refresh: redirect generation failed", "account_id", accountID, "error", redirectErr)
 	} else {
 		// Keep the in-process hot-path registry in sync after generation.
-		ReloadRedirectRegistry(context.Background(), db.DB)
+		ReloadRedirectRegistry(context.Background(), db)
 		result.RedirectsCreated = redirectsCreated
 	}
 

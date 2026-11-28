@@ -211,7 +211,7 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 		siteData["apiEndpoints"] = siteEndpointRecords(eps, now)
 	}
 
-	createdID, createErr := service.CreateSite(h.db.DB, siteData)
+	createdID, createErr := service.CreateSite(h.db, siteData)
 	if createErr != nil {
 		// Check for unique constraint violation
 		if isUniqueConstraintError(createErr) {
@@ -223,7 +223,7 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, loadErr := service.LoadSiteWithEndpoints(h.db.DB, createdID)
+	result, loadErr := service.LoadSiteWithEndpoints(h.db, createdID)
 	if loadErr != nil {
 		slog.Error("LoadSiteWithEndpoints after create failed", "err", loadErr, "site_id", createdID)
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "Create site failed")
