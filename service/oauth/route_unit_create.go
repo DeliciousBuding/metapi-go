@@ -2,13 +2,13 @@ package oauth
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // CreateRouteUnitInput holds input for creating a route unit.
@@ -46,19 +46,15 @@ func CreateOauthRouteUnit(db *store.DB, input CreateRouteUnitInput) (*CreateRout
 	}
 
 	// Load accounts with site join.
-	query, args, _ := sqlx.In(
-		`SELECT a.id, a.site_id, a.oauth_provider FROM accounts a
-		 INNER JOIN sites s ON a.site_id = s.id
-		 WHERE a.id IN (?)`, accountIDs)
-	query = db.Rebind(query)
-
 	type accountRouteUnitRow struct {
 		ID            int64   `db:"id"`
 		SiteID        int64   `db:"site_id"`
 		OAuthProvider *string `db:"oauth_provider"`
 	}
 	var rows []accountRouteUnitRow
-	if err := db.Select(&rows, query, args...); err != nil {
+	if err := db.SelectIn(&rows, `SELECT a.id, a.site_id, a.oauth_provider FROM accounts a
+		 INNER JOIN sites s ON a.site_id = s.id
+		 WHERE a.id IN (?)`, accountIDs); err != nil {
 		return nil, fmt.Errorf("oauth route unit accounts not found")
 	}
 	if len(rows) != len(accountIDs) {
@@ -89,19 +85,15 @@ func CreateOauthRouteUnit(db *store.DB, input CreateRouteUnitInput) (*CreateRout
 	}
 
 	// Check uniqueness — accounts already in route units.
-	checkQuery, checkArgs, _ := sqlx.In(
-		"SELECT account_id FROM oauth_route_unit_members WHERE account_id IN (?)", accountIDs)
-	checkQuery = db.Rebind(checkQuery)
-
 	var existingMembers []struct {
 		AccountID int64 `db:"account_id"`
 	}
-	if err := db.Select(&existingMembers, checkQuery, checkArgs...); err == nil && len(existingMembers) > 0 {
+	if err := db.SelectIn(&existingMembers, "SELECT account_id FROM oauth_route_unit_members WHERE account_id IN (?)", accountIDs); err == nil && len(existingMembers) > 0 {
 		return nil, fmt.Errorf("oauth route unit accounts already grouped")
 	}
 
 	// Create in transaction.
-	tx, err := db.Beginx()
+	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +109,7 @@ func CreateOauthRouteUnit(db *store.DB, input CreateRouteUnitInput) (*CreateRout
 	}
 
 	for i, accountID := range accountIDs {
-		_, err := tx.Exec(tx.Rebind(
+		_, err := tx.Exec(db.Rebind(
 			`INSERT INTO oauth_route_unit_members (unit_id, account_id, sort_order, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?)`),
 			unitID, accountID, i, now, now)
@@ -174,16 +166,16 @@ func uniquePositiveIDs(ids []int64) []int64 {
 	return result
 }
 
-func execRouteUnitInsertID(db *store.DB, tx *sqlx.Tx, query string, args ...any) (int64, error) {
+func execRouteUnitInsertID(db *store.DB, tx *sql.Tx, query string, args ...any) (int64, error) {
 	if db.Dialect == store.DialectPostgres {
 		var id int64
-		if err := tx.QueryRowx(tx.Rebind(query+" RETURNING id"), args...).Scan(&id); err != nil {
+		if err := tx.QueryRow(db.Rebind(query+" RETURNING id"), args...).Scan(&id); err != nil {
 			return 0, err
 		}
 		return id, nil
 	}
 
-	result, err := tx.Exec(tx.Rebind(query), args...)
+	result, err := tx.Exec(db.Rebind(query), args...)
 	if err != nil {
 		return 0, err
 	}

@@ -56,7 +56,7 @@ func TestProviderAnonymousDiscoveryRequiresCurrentResolvedIdentity(t *testing.T)
 							return "", err
 						}
 					}
-					identity, err := oauth.ResolveDirectCredential(ctx, db.DB, id, proxy, false)
+					identity, err := oauth.ResolveDirectCredential(ctx, db, id, proxy, false)
 					if err != nil {
 						return "", err
 					}

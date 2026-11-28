@@ -75,7 +75,7 @@ func TestImportedCodexOAuthRefreshBetweenWebsocketTurns(t *testing.T) {
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() { config.SetRuntime(priorRuntime); routing.SetGlobalCache(nil) })
 	proxyhandler.SetUpstreamConfig(&proxyhandler.UpstreamConfig{Router: routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil), LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, p *string, force bool) (*oauth.DirectCredentialResult, error) {
-		return oauth.ResolveDirectCredential(ctx, db.DB, id, p, force)
+		return oauth.ResolveDirectCredential(ctx, db, id, p, force)
 	}})
 	t.Cleanup(func() { proxyhandler.SetUpstreamConfig(nil) })
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

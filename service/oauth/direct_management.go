@@ -38,15 +38,15 @@ type DirectCredentialSummary struct {
 	Ownership  string `json:"ownership"`
 }
 
-func ListDirectCredentials(ctx context.Context, db *sqlx.DB, channelID int64) ([]DirectCredentialSummary, error) {
+func ListDirectCredentials(ctx context.Context, db *store.DB, channelID int64) ([]DirectCredentialSummary, error) {
 	var exists int
-	if err := db.GetContext(ctx, &exists, db.Rebind(`SELECT 1 FROM upstream_channels WHERE id=?`), channelID); err != nil {
+	if err := db.GetContext(ctx, &exists, `SELECT 1 FROM upstream_channels WHERE id=?`, channelID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrDirectCredentialNotFound
 		}
 		return nil, ErrDirectCredentialUnavailable
 	}
-	rows, err := db.QueryxContext(ctx, db.Rebind(`SELECT id,name,enabled,kind,oauth_state,origin_key FROM upstream_credentials WHERE channel_id=? ORDER BY id`), channelID)
+	rows, err := db.QueryxContext(ctx, `SELECT id,name,enabled,kind,oauth_state,origin_key FROM upstream_credentials WHERE channel_id=? ORDER BY id`, channelID)
 	if err != nil {
 		return nil, ErrDirectCredentialUnavailable
 	}
@@ -73,8 +73,8 @@ func ListDirectCredentials(ctx context.Context, db *sqlx.DB, channelID int64) ([
 // UpdateDirectCredential replaces credential material atomically. Omitting a
 // replacement edits only enablement. A refresh in flight compares old bytes
 // and cannot overwrite this update.
-func UpdateDirectCredential(ctx context.Context, db *sqlx.DB, id int64, input DirectCredentialUpdate) error {
-	return upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
+func UpdateDirectCredential(ctx context.Context, db *store.DB, id int64, input DirectCredentialUpdate) error {
+	return upstream.Write(ctx, db.DB, func(tx *sqlx.Tx) error {
 		return updateDirectCredentialTx(ctx, tx, id, input)
 	})
 }

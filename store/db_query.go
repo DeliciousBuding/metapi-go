@@ -78,6 +78,15 @@ func (db *DB) Select(dest any, query string, args ...any) error {
 	return db.DB.Select(dest, query, args...)
 }
 
+// SelectIn expands slice arguments in IN (?) clauses before dialect rebinding.
+func (db *DB) SelectIn(dest any, query string, args ...any) error {
+	query, args, err := sqlx.In(query, args...)
+	if err != nil {
+		return err
+	}
+	return db.Select(dest, query, args...)
+}
+
 // ExecContext executes a query that does not return rows, honoring the request
 // context. For PostgreSQL, the query string is rebound from ? to $N
 // placeholders before execution so callers never branch on dialect.

@@ -84,7 +84,7 @@ func TestImportedClaudeOAuthRefreshAndToolRelayHTTP(t *testing.T) {
 	defer config.SetRuntime(oldRuntime)
 	logs := make(chan proxy.ProxyLogEntry, 16)
 	proxyhandler.SetUpstreamConfig(&proxyhandler.UpstreamConfig{Router: routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil), ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-		return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+		return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 	}, LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error { logs <- entry; return nil }})
 	defer proxyhandler.SetUpstreamConfig(nil)
 	for _, client := range []string{"chat", "responses", "messages", "gemini"} {

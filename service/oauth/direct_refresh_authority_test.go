@@ -49,7 +49,7 @@ func TestDirectRefreshDoesNotOverwriteChangedChannelAuthority(t *testing.T) {
 					}
 					_, _ = fmt.Fprint(w, `{"access_token":"synthetic-stale-authority","refresh_token":"synthetic-rotated","expires_in":3600}`)
 				})
-				result, err := ResolveDirectCredential(context.Background(), db.DB, 1, nil, false)
+				result, err := ResolveDirectCredential(context.Background(), db, 1, nil, false)
 				if !errors.Is(err, ErrDirectCredentialChanged) || result != nil {
 					t.Errorf("refresh published credentials under changed channel authority: %v", err)
 				}
@@ -75,7 +75,7 @@ func TestDirectRefreshDoesNotPublishStateChangedAtCommit(t *testing.T) {
 	directClaudeEndpoint(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, `{"access_token":"synthetic-stale-authority","refresh_token":"synthetic-rotated","expires_in":3600}`)
 	})
-	result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if !errors.Is(err, ErrDirectCredentialChanged) || result != nil {
 		t.Fatal("refresh published a credential state superseded at commit")
 	}

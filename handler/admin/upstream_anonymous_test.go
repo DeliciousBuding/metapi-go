@@ -40,7 +40,7 @@ func TestUpstreamAnonymousCredentialLifecycle(t *testing.T) {
 			grantID := catalogID(catalogCall(t, r, "POST", catalogPrefix+"/grants", grant, 201))
 			grantPath := fmt.Sprintf("%s/grants/%d", catalogPrefix, grantID)
 			catalogCall(t, r, "PATCH", grantPath, map[string]any{"protocols": []int{store.DirectProtocolMessages}}, 400)
-			resolved, err := oauth.ResolveDirectCredential(context.Background(), db.DB, credentialID, nil, false)
+			resolved, err := oauth.ResolveDirectCredential(context.Background(), db, credentialID, nil, false)
 			if err != nil || resolved.Kind != "none" || resolved.AccessToken != "" {
 				t.Fatalf("anonymous credential unavailable: %v", err)
 			}
@@ -59,7 +59,7 @@ func TestUpstreamAnonymousCredentialLifecycle(t *testing.T) {
 			catalogCall(t, r, "PATCH", grantPath, map[string]any{"protocols": []int{store.DirectProtocolOllama}}, 200)
 			catalogCall(t, r, "PATCH", credentialPath, map[string]any{"kind": "none", "name": "Local access renamed"}, 200)
 			catalogCall(t, r, "PATCH", credentialPath, map[string]any{"enabled": false}, 200)
-			if _, err = oauth.ResolveDirectCredential(context.Background(), db.DB, credentialID, nil, false); err == nil {
+			if _, err = oauth.ResolveDirectCredential(context.Background(), db, credentialID, nil, false); err == nil {
 				t.Fatal("disabled anonymous credential resolved")
 			}
 			out := catalogRequest(r, "GET", base+"/credentials", nil)

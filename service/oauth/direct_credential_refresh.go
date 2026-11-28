@@ -49,7 +49,7 @@ func (key directRefreshKey) run(ctx context.Context, refresh func(context.Contex
 func (key directRefreshKey) refreshOAuth(ctx context.Context, proxyURL *string, force bool, row *directCredentialRow) (*DirectCredentialResult, error) {
 	db, id := key.db, key.id
 	snapshot := *row
-	lease, err := store.AcquireCredentialRefreshLease(ctx, db, "direct", id)
+	lease, err := store.AcquireCredentialRefreshLease(ctx, db.DB, "direct", id)
 	if err != nil {
 		return nil, ErrDirectCredentialRefresh
 	}

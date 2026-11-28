@@ -70,7 +70,7 @@ func TestKeyAffinityRespectsStreamPreferenceAndChannelFailure(t *testing.T) {
 			t.Cleanup(func() { store.OverrideDB(priorDB); config.Set(priorCfg) })
 			router := routing.NewTokenRouter(service.NewProxyRoutingStore(db), cfg, nil, nil)
 			SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-				return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+				return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 			}})
 			call := func(stream bool) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(fmt.Sprintf(`{"model":"stream-affinity","stream":%t,"messages":[{"role":"user","content":"hello"}]}`, stream)))

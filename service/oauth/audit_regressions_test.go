@@ -164,7 +164,7 @@ func TestRefreshFamilyWinnerAllowsActiveFamilyWhenPriorWinnerDeleted(t *testing.
 		ResultID:           99999,
 		Retired:            false,
 	}
-	winner, err := refreshFamilyWinner(context.Background(), db.DB, activeFamily, string(ProviderCodex), "at-old", true)
+	winner, err := refreshFamilyWinner(context.Background(), db, activeFamily, string(ProviderCodex), "at-old", true)
 	if err != nil || winner != nil {
 		t.Fatalf("active family with deleted winner should fall through to refresh, got winner=%v err=%v", winner, err)
 	}
@@ -172,7 +172,7 @@ func TestRefreshFamilyWinnerAllowsActiveFamilyWhenPriorWinnerDeleted(t *testing.
 	// Retired alias pointing at a deleted winner must still fail closed.
 	retiredFamily := *activeFamily
 	retiredFamily.Retired = true
-	if _, err := refreshFamilyWinner(context.Background(), db.DB, &retiredFamily, string(ProviderCodex), "at-old", true); !errors.Is(err, ErrOAuthRefreshUncertain) {
+	if _, err := refreshFamilyWinner(context.Background(), db, &retiredFamily, string(ProviderCodex), "at-old", true); !errors.Is(err, ErrOAuthRefreshUncertain) {
 		t.Fatalf("retired alias with deleted winner must fail closed with ErrOAuthRefreshUncertain, got %v", err)
 	}
 }

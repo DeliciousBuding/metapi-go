@@ -82,7 +82,7 @@ func setupOAuthCatalog(t *testing.T, dialect string) *oauthCatalogFixture {
 
 func (f *oauthCatalogFixture) resolve(ctx context.Context, id int64, proxyURL *string) (string, error) {
 	f.resolverCalls.Add(1)
-	result, err := oauth.ResolveDirectCredential(ctx, f.db.DB, id, proxyURL, false)
+	result, err := oauth.ResolveDirectCredential(ctx, f.db, id, proxyURL, false)
 	if err != nil {
 		return "", err
 	}

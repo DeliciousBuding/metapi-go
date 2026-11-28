@@ -47,7 +47,7 @@ func installDirectCodexImageHTTPFixture(t *testing.T, provider, kind, endpointUR
 	logs := make(chan proxy.ProxyLogEntry, 4)
 	old := getUpstreamConfig()
 	SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error { logs <- entry; return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-		return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+		return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 	}})
 	t.Cleanup(func() { SetUpstreamConfig(old) })
 	oldRuntime := config.RuntimeSafe()

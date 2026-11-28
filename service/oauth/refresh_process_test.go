@@ -45,7 +45,7 @@ func TestOAuthRefreshProcessWorker(t *testing.T) {
 		}
 	}
 	if scope == "direct" {
-		directSnapshot, err = loadDirectCredential(context.Background(), db.DB, id)
+		directSnapshot, err = loadDirectCredential(context.Background(), db, id)
 		if err != nil {
 			t.Fatal("worker could not load direct snapshot")
 		}
@@ -64,7 +64,7 @@ func TestOAuthRefreshProcessWorker(t *testing.T) {
 			t.Fatal("managed worker did not reuse the persisted token")
 		}
 	case "direct":
-		result, err := refreshDirectCredentialSnapshot(context.Background(), db.DB, id, nil, true, directSnapshot)
+		result, err := refreshDirectCredentialSnapshot(context.Background(), db, id, nil, true, directSnapshot)
 		if err != nil || result == nil || result.AccessToken != "synthetic-process-access" {
 			t.Fatal("direct worker did not reuse the persisted token")
 		}
@@ -224,7 +224,7 @@ func TestOAuthRefreshAcrossProcessesConsumesTokenOnce(t *testing.T) {
 						t.Fatal("managed process result was not durably persisted")
 					}
 				} else {
-					current, err := loadDirectCredential(context.Background(), db.DB, id)
+					current, err := loadDirectCredential(context.Background(), db, id)
 					if err != nil || current.Secret != "synthetic-process-access" || current.State.RefreshToken != "synthetic-process-rotated" || current.State.ExpiresAt <= time.Now().UnixMilli() {
 						t.Fatal("direct process result was not durably persisted")
 					}

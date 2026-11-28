@@ -2,11 +2,11 @@ package oauth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func refreshLeasedAccount(ctx context.Context, db *store.DB, lease *store.CredentialRefreshLease, account store.Account, oauth *OauthInfo, def *OAuthProviderDefinition) refreshResult {
@@ -21,7 +21,7 @@ func refreshLeasedAccount(ctx context.Context, db *store.DB, lease *store.Creden
 
 	proxyURL := resolveAccountProxyURL(account.SiteID, account.ExtraConfig)
 
-	family, err := acquireRefreshFamily(ctx, db.DB, oauth.Provider, "", oauth.RefreshToken)
+	family, err := acquireRefreshFamily(ctx, db, oauth.Provider, "", oauth.RefreshToken)
 	if err != nil {
 		return refreshResult{AccountID: accountID, Err: safeAccountRefreshFailure(err)}
 	}
@@ -91,7 +91,7 @@ func refreshLeasedAccount(ctx context.Context, db *store.DB, lease *store.Creden
 	verify := func(checkCtx context.Context) error {
 		return verifyAccountRefreshPublication(checkCtx, db, accountID, refreshed.AccessToken, oauth.Provider, accountKey, projectID, extraConfig)
 	}
-	err = publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, nextOauth.RefreshToken), "account", accountID, ErrAccountChangedDuringRefresh, func(tx *sqlx.Tx) error {
+	err = publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, nextOauth.RefreshToken), "account", accountID, ErrAccountChangedDuringRefresh, func(tx *sql.Tx) error {
 		updated, err := tx.ExecContext(ctx, db.Rebind(
 			`UPDATE accounts SET access_token = ?, oauth_provider = ?, oauth_account_key = ?,
 		 oauth_project_id = ?, extra_config = ?, status = 'active', updated_at = ?
