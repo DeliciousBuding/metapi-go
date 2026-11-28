@@ -14,6 +14,7 @@ import {
   Loading03Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useTranslation } from 'react-i18next'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
 // CSP fallback (#1035): sonner injects its stylesheet at import time via
@@ -27,12 +28,14 @@ import 'sonner/dist/styles.css'
 
 import { useTheme } from '@/context/theme-provider'
 
-export function Toaster(props: ToasterProps) {
+export function Toaster({ containerAriaLabel, ...props }: ToasterProps) {
   const { resolvedTheme } = useTheme()
+  const { t } = useTranslation()
 
   return (
     <Sonner
       theme={resolvedTheme}
+      containerAriaLabel={containerAriaLabel ?? t('common.notifications')}
       className='toaster group'
       icons={{
         success: (

@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Notice } from '@/components/ui/notice'
 import { Spinner } from '@/components/ui/spinner'
+import { toBcp47 } from '@/i18n/languages'
+import { formatInt, formatNumber } from '@/lib/format'
 
 import { userPortalApi } from './api'
 import { PortalOnboarding } from './components/portal-onboarding'
@@ -32,6 +34,7 @@ function budgetHealthTone(budget: {
 
 export function PortalOverview({ userId }: { userId: number }) {
   const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const budget = useQuery({
     queryKey: ['userPortal', userId, 'budget'],
     queryFn: userPortalApi.budget,
@@ -41,9 +44,7 @@ export function PortalOverview({ userId }: { userId: number }) {
     queryFn: userPortalApi.usage,
   })
   const number = (value: number) =>
-    new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 6 }).format(
-      value
-    )
+    formatNumber(value, locale, { maximumFractionDigits: 6 })
   const updatedAt = Math.max(
     budget.dataUpdatedAt ?? 0,
     usage.dataUpdatedAt ?? 0
@@ -157,7 +158,7 @@ export function PortalOverview({ userId }: { userId: number }) {
             {t('userPortal.keyCount')}
           </dt>
           <dd className='mt-1 text-xl font-semibold tabular-nums'>
-            {usage.data.keyCount.toLocaleString(i18n.language)}
+            {formatInt(usage.data.keyCount, locale)}
           </dd>
         </div>
         <div className='min-w-0 p-4'>
@@ -167,7 +168,7 @@ export function PortalOverview({ userId }: { userId: number }) {
           <dd className='mt-1 text-xl font-semibold tabular-nums'>
             {usage.data.recordedRequests === undefined
               ? t('userPortal.unknown')
-              : usage.data.recordedRequests.toLocaleString(i18n.language)}
+              : formatInt(usage.data.recordedRequests, locale)}
           </dd>
           <dd className='text-muted-foreground mt-1 text-xs leading-relaxed'>
             {t('userPortal.retainedRequestsHint')}

@@ -14,7 +14,7 @@
     sans-serif;
   --font-mono:
     'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo,
-    Monaco, monospace;
+    Monaco, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -85,6 +85,7 @@
 }
 
 :root {
+  color-scheme: light;
   --radius: 0.625rem;
   --app-header-height: 3.5rem;
   --font-body: var(--font-sans);
@@ -185,7 +186,12 @@
   --tracking-tight: 0em;
 }
 
+:root.light {
+  color-scheme: light only;
+}
+
 .dark {
+  color-scheme: dark;
   /* Dark canvas carries a whisper of the brand hue (chroma 0.006-0.008 on
    * the neutral ladder) so dark mode reads as the same product, not a
    * generic gray inversion. */

@@ -11,6 +11,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { toBcp47 } from '@/i18n/languages'
+import { formatDateTime } from '@/lib/format'
 
 import type { DownstreamAccessPolicy } from '../types'
 
@@ -25,7 +27,8 @@ export function AccessPolicyQuota({
   quota: DownstreamAccessPolicy['quota']
   onChange: (quota: DownstreamAccessPolicy['quota']) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const historyMissingBefore = quota?.historyMissingBefore
   const historyMissing = historyMissingBefore !== undefined
   function updateQuota(patch: Partial<Quota>) {
@@ -70,7 +73,7 @@ export function AccessPolicyQuota({
           </p>
           <p>
             {t('settings.downstream.keys.access.historyHint', {
-              date: new Date(historyMissingBefore).toLocaleString(),
+              date: formatDateTime(historyMissingBefore, locale),
             })}
           </p>
         </Notice>

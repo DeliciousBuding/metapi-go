@@ -133,7 +133,7 @@ export function UpstreamRouteTopology(props: {
                 </div>
               )}
               {state === 'cooling' && observed?.cooldownUntil && (
-                <p className='text-warning text-xs'>
+                <p className='text-warning-soft-fg text-xs'>
                   {t('channels.visual.coolingUntil', {
                     time: formatDateTime(
                       observed.cooldownUntil,

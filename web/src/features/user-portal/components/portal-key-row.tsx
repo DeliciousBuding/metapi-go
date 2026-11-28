@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { SoftToneBadge } from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { toBcp47 } from '@/i18n/languages'
+import { formatDateTime } from '@/lib/format'
 
 import type { PersonalKey } from '../api'
 import { personalKeyStatus, personalKeyStatusTone } from '../key-status'
@@ -17,7 +19,8 @@ export function PortalKeyRow({
   onRotate: (item: PersonalKey) => void
   onRevoke: (item: PersonalKey) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const status = personalKeyStatus(item)
   return (
     <div className='flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between'>
@@ -38,7 +41,7 @@ export function PortalKeyRow({
           <span aria-hidden='true'>·</span>
           <span>
             {item.expiresAt
-              ? new Date(item.expiresAt).toLocaleString()
+              ? formatDateTime(item.expiresAt, locale)
               : t('userPortal.noExpiry')}
           </span>
         </div>

@@ -45,7 +45,7 @@ export function RoutesModelSummary({
   }
   let channelTone = 'text-foreground'
   if (enabled === 0) channelTone = 'text-muted-foreground'
-  else if (partial) channelTone = 'text-warning'
+  else if (partial) channelTone = 'text-warning-soft-fg'
 
   return (
     <div className='text-muted-foreground text-2xs mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:flex-nowrap sm:overflow-hidden'>

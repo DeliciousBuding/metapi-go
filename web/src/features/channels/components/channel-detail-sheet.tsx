@@ -8,18 +8,15 @@
 // an operator can inspect a single channel without losing the list context.
 
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  Ban,
-  CheckCircle2,
-  Clock,
-  Pencil,
-  Snowflake,
-  TriangleAlert,
-} from 'lucide-react'
+import { Pencil, Snowflake } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DetailField } from '@/components/common/detail-field'
 import { ExpandableText } from '@/components/common/expandable-text'
+import {
+  SoftToneBadge,
+  type SoftTone,
+} from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -36,7 +33,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { useClearRouteCooldown } from '@/features/token-routes'
 import { toBcp47 } from '@/i18n/languages'
 import { formatDateTime, formatLatency } from '@/lib/format'
-import { cn } from '@/lib/utils'
 
 import { channelsKeys, type ChannelRow, type ChannelStatus } from '../types'
 import { ChannelInlineProbe } from './channel-inline-probe'
@@ -53,33 +49,28 @@ const STATUS_CONFIG: Record<
   {
     labelKey: string
     variant: 'success' | 'warning' | 'destructive' | 'secondary'
-    dotClass: string
-    Icon: typeof CheckCircle2
+    tone: SoftTone
   }
 > = {
   enabled: {
     labelKey: 'channels.status.enabled',
     variant: 'success',
-    dotClass: 'bg-success',
-    Icon: CheckCircle2,
+    tone: 'success',
   },
   cooldown: {
     labelKey: 'channels.status.cooldown',
     variant: 'warning',
-    dotClass: 'bg-warning',
-    Icon: Clock,
+    tone: 'warning',
   },
   breaker_open: {
     labelKey: 'channels.status.breakerOpen',
     variant: 'destructive',
-    dotClass: 'bg-destructive',
-    Icon: TriangleAlert,
+    tone: 'destructive',
   },
   manually_disabled: {
     labelKey: 'channels.status.manuallyDisabled',
     variant: 'secondary',
-    dotClass: 'bg-muted-foreground',
-    Icon: Ban,
+    tone: 'neutral',
   },
 }
 
@@ -104,7 +95,6 @@ export function ChannelDetailSheet({
 
   const status = channel.status
   const statusConfig = STATUS_CONFIG[status] ?? STATUS_CONFIG.enabled
-  const StatusIcon = statusConfig.Icon
   const site = channel.site
   const siteLabel = site.name || `#${site.id}`
   const typeLabel = t(`channels.type.${channel.type}`)
@@ -157,17 +147,13 @@ export function ChannelDetailSheet({
                   </Badge>
                 </DetailField>
                 <DetailField label={t('channels.detail.status')}>
-                  <Badge variant={statusConfig.variant} className='gap-1.5'>
-                    <span
-                      aria-hidden='true'
-                      className={cn(
-                        'size-1.5 rounded-full',
-                        statusConfig.dotClass
-                      )}
-                    />
-                    <StatusIcon aria-hidden='true' />
+                  <SoftToneBadge
+                    tone={statusConfig.tone}
+                    data-slot='badge'
+                    data-variant={statusConfig.variant}
+                  >
                     {t(statusConfig.labelKey)}
-                  </Badge>
+                  </SoftToneBadge>
                 </DetailField>
                 {/* The field name uses a dedicated key ("启用状态") so it can
                     never render the same word as its value ("已启用"/"已停用")

@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/dialog'
 import { Notice } from '@/components/ui/notice'
 import { Spinner } from '@/components/ui/spinner'
+import { toBcp47 } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 
 import { type PersonalModel, userPortalApi } from '../api'
 import { modelContextHref, readModelContext } from '../connection-context'
@@ -72,8 +74,10 @@ export function PortalModels({ userId }: { userId: number }) {
         </Notice>
       )
     }
-    const multiplierText = new Intl.NumberFormat(i18n.language).format(
-      query.data.quota.groupMultiplier
+    const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
+    const multiplierText = formatNumber(
+      query.data.quota.groupMultiplier,
+      locale
     )
     return (
       <>

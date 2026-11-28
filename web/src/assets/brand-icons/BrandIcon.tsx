@@ -39,6 +39,20 @@ function useIsDarkTheme() {
   return isDark
 }
 
+/**
+ * Vendored icons whose artwork fills a solid circular/rounded-square tile to
+ * the canvas edge. Scaling them to 82% inside the requested box equalizes
+ * their optical weight beside open-silhouette marks (OpenAI, Claude, Gemini).
+ */
+const FULL_BLEED_TILE_ICONS = new Set<string>([
+  'hunyuan-color',
+  'cohere-color',
+  'microsoft-color',
+  'cline',
+])
+
+const FULL_BLEED_OPTICAL_SCALE = 0.82
+
 type BrandGlyphProps = {
   brand?: Pick<BrandInfo, 'name' | 'icon'> | null
   model?: string | null
@@ -72,20 +86,26 @@ export function BrandGlyph({
   if (resolvedIcon && !imgError) {
     const src = getBrandIconUrl(resolvedIcon, isDark ? 'dark' : 'light')
     if (src) {
+      const opticalInset = FULL_BLEED_TILE_ICONS.has(resolvedIcon)
+        ? Math.round((size * (1 - FULL_BLEED_OPTICAL_SCALE)) / 2)
+        : 0
       return (
         <img
           src={src}
           alt={alt || resolvedBrand?.name || model || 'brand'}
+          width={size}
+          height={size}
           style={{
             width: size,
             height: size,
+            padding: opticalInset > 0 ? opticalInset : undefined,
+            boxSizing: opticalInset > 0 ? 'border-box' : undefined,
             objectFit: 'contain',
             flexShrink: 0,
             verticalAlign: 'middle',
             ...style,
           }}
           onError={() => setImgError(true)}
-          loading='lazy'
         />
       )
     }

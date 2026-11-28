@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { toBcp47 } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 
 import type { PersonalModel } from '../api'
 import {
@@ -19,10 +21,8 @@ import { CopyValue } from './portal-keys'
 
 function ReferencePrice({ model }: { model: PersonalModel }) {
   const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const price = model.referencePrice
-  const number = new Intl.NumberFormat(i18n.language, {
-    maximumFractionDigits: 8,
-  })
   return (
     <div className='bg-muted/30 space-y-2.5 rounded-lg border p-3'>
       <h3 className='text-xs font-medium'>
@@ -39,7 +39,9 @@ function ReferencePrice({ model }: { model: PersonalModel }) {
                 <dd className='mt-0.5 font-medium tabular-nums'>
                   {price[field] === null
                     ? t('userPortal.unknown')
-                    : number.format(price[field])}
+                    : formatNumber(price[field], locale, {
+                        maximumFractionDigits: 8,
+                      })}
                 </dd>
               </div>
             )

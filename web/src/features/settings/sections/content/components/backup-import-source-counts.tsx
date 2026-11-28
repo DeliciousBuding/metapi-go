@@ -1,5 +1,8 @@
 import { useTranslation } from 'react-i18next'
 
+import { toBcp47 } from '@/i18n/languages'
+import { formatInt } from '@/lib/format'
+
 import type { BackupImportReview } from './backup-import-review'
 
 export function BackupImportSourceCounts({
@@ -7,7 +10,8 @@ export function BackupImportSourceCounts({
 }: {
   review: BackupImportReview
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const { counts, axonhub, magpie } = review
   return counts.length > 0 ? (
     <dl
@@ -38,7 +42,7 @@ export function BackupImportSourceCounts({
                 : 'mt-1 text-xl leading-tight font-semibold tabular-nums'
             }
           >
-            {count.toLocaleString()}
+            {formatInt(count, locale)}
           </dd>
         </div>
       ))}
