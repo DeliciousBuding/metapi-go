@@ -28,7 +28,7 @@ func (h *accountTokensHandler) createToken(w http.ResponseWriter, r *http.Reques
 	}
 
 	// Get account with site
-	row, err := service.GetAccountWithSiteByID(h.db.DB, int64(body.AccountID))
+	row, err := service.GetAccountWithSiteByID(h.db, int64(body.AccountID))
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 		return

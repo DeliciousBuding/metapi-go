@@ -22,7 +22,7 @@ func CreateEvent(db eventExecer, eventType string, title string, message string,
 	message = truncateEventMessage(message)
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
-		db.Rebind(`INSERT INTO events (type, title, message, level, read, related_id, related_type, created_at)
+		rebindForExecutor(db, `INSERT INTO events (type, title, message, level, read, related_id, related_type, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
 		eventType, title, message, level, false, relatedID, relatedType, now,
 	)

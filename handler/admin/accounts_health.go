@@ -27,7 +27,7 @@ func (h *accountsHandler) healthRefresh(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		accountID := int64(*body.AccountID)
-		if _, err := service.GetAccountWithSiteByID(h.db.DB, accountID); err != nil {
+		if _, err := service.GetAccountWithSiteByID(h.db, accountID); err != nil {
 			writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 			return
 		}
@@ -138,7 +138,7 @@ func (h *accountsHandler) runAccountHealthRefresh(accountIDs []int64) (healthRef
 }
 
 func (h *accountsHandler) refreshOneAccountHealth(accountID int64) healthRefreshResultItem {
-	row, err := service.GetAccountWithSiteByID(h.db.DB, accountID)
+	row, err := service.GetAccountWithSiteByID(h.db, accountID)
 	if err != nil {
 		return healthRefreshResultItem{
 			AccountID: accountID,
@@ -174,7 +174,7 @@ func (h *accountsHandler) refreshOneAccountHealth(accountID int64) healthRefresh
 	result, refreshErr := balanceService.RefreshBalance(h.cfg, h.db, accountID)
 
 	// Re-read after refresh so state reflects persisted runtimeHealth / status.
-	if updated, loadErr := service.GetAccountWithSiteByID(h.db.DB, accountID); loadErr == nil {
+	if updated, loadErr := service.GetAccountWithSiteByID(h.db, accountID); loadErr == nil {
 		row = updated
 	}
 	sessionCapable = service.BuildCapabilitiesForAccount(&row.Account).CanRefreshBalance

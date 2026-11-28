@@ -2788,7 +2788,7 @@ func TestListAccounts_RedactsAccessTokenAndAPIToken(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	items, err := service.ListAccountsWithSites(db.DB)
+	items, err := service.ListAccountsWithSites(db)
 	if err != nil {
 		t.Fatal(err)
 	}

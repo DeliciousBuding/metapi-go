@@ -19,7 +19,7 @@ func (h *accountTokensHandler) syncAccount(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	row, err := service.GetAccountWithSiteByID(h.db.DB, accountID)
+	row, err := service.GetAccountWithSiteByID(h.db, accountID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 		return

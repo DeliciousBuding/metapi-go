@@ -77,7 +77,7 @@ func (h *accountTokensHandler) setDefault(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	owner, err := service.GetAccountByID(h.db.DB, token.AccountID)
+	owner, err := service.GetAccountByID(h.db, token.AccountID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 		return
@@ -119,7 +119,7 @@ func (h *accountTokensHandler) getTokenValue(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	owner, err := service.GetAccountByID(h.db.DB, token.AccountID)
+	owner, err := service.GetAccountByID(h.db, token.AccountID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeTokenNotFound, "token not found")
 		return
@@ -168,7 +168,7 @@ func (h *accountTokensHandler) getGroups(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	row, err := service.GetAccountWithSiteByID(h.db.DB, accountID)
+	row, err := service.GetAccountWithSiteByID(h.db, accountID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 		return

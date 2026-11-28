@@ -14,7 +14,7 @@ import (
 // RefreshAccountPricing is an explicit bounded management request. Reading the
 // comparison page never triggers upstream requests.
 func RefreshAccountPricing(ctx context.Context, db *store.DB, accountID int64) error {
-	row, err := GetAccountWithSiteByID(db.DB, accountID)
+	row, err := GetAccountWithSiteByID(db, accountID)
 	if err != nil {
 		return err
 	}

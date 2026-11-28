@@ -95,7 +95,7 @@ func listModelSyncCandidates(db *store.DB) []int64 {
 
 	candidates := make([]int64, 0, len(ids))
 	for _, id := range ids {
-		row, err := GetAccountWithSiteByID(db.DB, id)
+		row, err := GetAccountWithSiteByID(db, id)
 		if err != nil || row == nil {
 			continue
 		}

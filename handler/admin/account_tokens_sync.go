@@ -97,7 +97,7 @@ func executeAccountTokenSync(ctx context.Context, db *store.DB, cfg *config.Conf
 		proxyCfg,
 	)
 	if err != nil {
-		_ = service.CreateEvent(db.DB, "token_sync", "account token sync failed", err.Error(), "error", accountID, "account")
+		_ = service.CreateEvent(db, "token_sync", "account token sync failed", err.Error(), "error", accountID, "account")
 		return nil, fmt.Errorf("failed to sync upstream tokens: %w", err)
 	}
 	if len(upstreamListing.Tokens) == 0 {
@@ -109,7 +109,7 @@ func executeAccountTokenSync(ctx context.Context, db *store.DB, cfg *config.Conf
 
 	syncResult, syncErr := service.SyncTokensFromUpstream(db, accountID, upstreamListing)
 	if syncErr != nil {
-		_ = service.CreateEvent(db.DB, "token_sync", "account token sync failed", syncErr.Error(), "error", accountID, "account")
+		_ = service.CreateEvent(db, "token_sync", "account token sync failed", syncErr.Error(), "error", accountID, "account")
 		return nil, syncErr
 	}
 
@@ -145,7 +145,7 @@ func executeAccountTokenSync(ctx context.Context, db *store.DB, cfg *config.Conf
 	}
 
 	_ = service.CreateEvent(
-		db.DB,
+		db,
 		"token_sync",
 		eventTitle,
 		base["message"].(string),
@@ -190,7 +190,7 @@ func executeSyncAllAccountTokens(ctx context.Context, db *store.DB, cfg *config.
 			wg.Add(1)
 			go func(idx int, accountID int64) {
 				defer wg.Done()
-				row, err := service.GetAccountWithSiteByID(db.DB, accountID)
+				row, err := service.GetAccountWithSiteByID(db, accountID)
 				if err != nil {
 					out[idx] = batchItem{result: map[string]any{
 						"success":   false,
@@ -271,7 +271,7 @@ type postCreateTokenSyncReport struct {
 // fails the surrounding create/login request: a sync failure is reported as a
 // partial-initialization warning while the already-persisted account is kept.
 func syncTokensAfterAccountCreate(ctx context.Context, db *store.DB, cfg *config.Config, accountID int64) postCreateTokenSyncReport {
-	row, err := service.GetAccountWithSiteByID(db.DB, accountID)
+	row, err := service.GetAccountWithSiteByID(db, accountID)
 	if err != nil {
 		return postCreateTokenSyncReport{
 			Status:     postCreateSyncStatusSkipped,

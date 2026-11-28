@@ -93,7 +93,7 @@ func TestUpdateAccountFieldsPersistsLastBalanceRefresh(t *testing.T) {
 	accountID := createTestAccount(t, db, siteID, nil, "session-token")
 	refreshedAt := time.Now().UTC().Format(time.RFC3339)
 
-	if err := UpdateAccountFields(db.DB, accountID, map[string]any{
+	if err := UpdateAccountFields(db, accountID, map[string]any{
 		"lastBalanceRefresh": refreshedAt,
 	}); err != nil {
 		t.Fatalf("UpdateAccountFields: %v", err)
@@ -696,7 +696,7 @@ func TestCreateAndGetAccount(t *testing.T) {
 		"extraConfig":        nil,
 	}
 
-	id, err := InsertAccount(db.DB, accountData)
+	id, err := InsertAccount(db, accountData)
 	if err != nil {
 		t.Fatalf("InsertAccount failed: %v", err)
 	}
@@ -705,7 +705,7 @@ func TestCreateAndGetAccount(t *testing.T) {
 	}
 
 	// Fetch by ID
-	account, err := GetAccountByID(db.DB, id)
+	account, err := GetAccountByID(db, id)
 	if err != nil {
 		t.Fatalf("GetAccountByID failed: %v", err)
 	}
@@ -745,7 +745,7 @@ func TestInsertAccount_NilUsernameReturnsID(t *testing.T) {
 		},
 	}
 
-	id, err := InsertAccount(db.DB, accountData)
+	id, err := InsertAccount(db, accountData)
 	if err != nil {
 		t.Fatalf("InsertAccount failed: %v", err)
 	}
@@ -753,7 +753,7 @@ func TestInsertAccount_NilUsernameReturnsID(t *testing.T) {
 		t.Fatalf("expected positive ID, got %d", id)
 	}
 
-	account, err := GetAccountByID(db.DB, id)
+	account, err := GetAccountByID(db, id)
 	if err != nil {
 		t.Fatalf("GetAccountByID failed: %v", err)
 	}
@@ -774,11 +774,11 @@ func TestUpdateAccountFields(t *testing.T) {
 		"username": "updateduser",
 		"status":   "disabled",
 	}
-	if err := UpdateAccountFields(db.DB, accountID, updates); err != nil {
+	if err := UpdateAccountFields(db, accountID, updates); err != nil {
 		t.Fatalf("UpdateAccountFields failed: %v", err)
 	}
 
-	account, err := GetAccountByID(db.DB, accountID)
+	account, err := GetAccountByID(db, accountID)
 	if err != nil {
 		t.Fatalf("GetAccountByID after update failed: %v", err)
 	}
@@ -795,11 +795,11 @@ func TestDeleteAccount(t *testing.T) {
 	siteID := createTestSite(t, db, "Test Site", "https://api.openai.com", "openai")
 	accountID := createTestAccount(t, db, siteID, strPtr("testuser"), "sk-to-delete")
 
-	if err := DeleteAccount(db.DB, accountID); err != nil {
+	if err := DeleteAccount(db, accountID); err != nil {
 		t.Fatalf("DeleteAccount failed: %v", err)
 	}
 
-	_, err := GetAccountByID(db.DB, accountID)
+	_, err := GetAccountByID(db, accountID)
 	if err == nil {
 		t.Error("expected error fetching deleted account")
 	}
@@ -815,7 +815,7 @@ func TestGetAccountWithSiteByID(t *testing.T) {
 	}
 	accountID := createTestAccount(t, db, siteID, strPtr("testuser"), "sk-with-site")
 
-	row, err := GetAccountWithSiteByID(db.DB, accountID)
+	row, err := GetAccountWithSiteByID(db, accountID)
 	if err != nil {
 		t.Fatalf("GetAccountWithSiteByID failed: %v", err)
 	}
@@ -845,7 +845,7 @@ func TestListAccountsWithSites(t *testing.T) {
 	createTestAccount(t, db, siteID, strPtr("user1"), "sk-u1")
 	createTestAccount(t, db, siteID, strPtr("user2"), "sk-u2")
 
-	accounts, err := ListAccountsWithSites(db.DB)
+	accounts, err := ListAccountsWithSites(db)
 	if err != nil {
 		t.Fatalf("ListAccountsWithSites failed: %v", err)
 	}
@@ -859,7 +859,7 @@ func TestGetNextAccountSortOrder(t *testing.T) {
 	siteID := createTestSite(t, db, "Sort Test", "https://api.openai.com", "openai")
 
 	// No accounts yet
-	order, err := GetNextAccountSortOrder(db.DB)
+	order, err := GetNextAccountSortOrder(db)
 	if err != nil {
 		t.Fatalf("GetNextAccountSortOrder failed: %v", err)
 	}
@@ -868,7 +868,7 @@ func TestGetNextAccountSortOrder(t *testing.T) {
 	}
 
 	createTestAccount(t, db, siteID, strPtr("u1"), "sk1")
-	order, err = GetNextAccountSortOrder(db.DB)
+	order, err = GetNextAccountSortOrder(db)
 	if err != nil {
 		t.Fatalf("GetNextAccountSortOrder failed: %v", err)
 	}
@@ -883,7 +883,7 @@ func TestCreateEvent(t *testing.T) {
 	db := openTestDB(t)
 	siteID := createTestSite(t, db, "Event Site", "https://api.openai.com", "openai")
 
-	err := CreateEvent(db.DB, "status", "Test Event", "Test message", "info", siteID, "site")
+	err := CreateEvent(db, "status", "Test Event", "Test message", "info", siteID, "site")
 	if err != nil {
 		t.Fatalf("CreateEvent failed: %v", err)
 	}

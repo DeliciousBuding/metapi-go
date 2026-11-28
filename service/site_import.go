@@ -255,7 +255,7 @@ func findDuplicateAccount(db *store.DB, siteID int64, accessToken, apiToken stri
 }
 
 func insertImportedAccount(db *store.DB, siteID int64, acct *ImportAccountInput, accessToken, apiToken string) (int64, error) {
-	sortOrder, err := GetNextAccountSortOrder(db.DB)
+	sortOrder, err := GetNextAccountSortOrder(db)
 	if err != nil {
 		return 0, err
 	}
@@ -296,5 +296,5 @@ func insertImportedAccount(db *store.DB, siteID int64, acct *ImportAccountInput,
 		"oauthProjectID":     nil,
 		"extraConfig":        extraConfig,
 	}
-	return InsertAccount(db.DB, account)
+	return InsertAccount(db, account)
 }

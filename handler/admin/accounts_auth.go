@@ -112,7 +112,7 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		sortOrder, _ := service.GetNextAccountSortOrder(h.db.DB)
+		sortOrder, _ := service.GetNextAccountSortOrder(h.db)
 		if _, err := h.db.Exec(
 			`INSERT INTO accounts (site_id, username, access_token, checkin_enabled, status,
 			 is_pinned, sort_order, extra_config, created_at, updated_at)
