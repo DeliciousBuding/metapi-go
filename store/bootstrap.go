@@ -13,30 +13,30 @@ import (
 )
 
 var (
-	// activeDB is the process-wide database singleton. Readers go through an
-	// atomic pointer because GetDB sits on every request path and must not
-	// contend on a global mutex; writers still serialise on mu, which guards the
-	// multi-step open / migrate / switch sequences (not the pointer itself).
+	// mu serializes database lifecycle changes; activeDB also supports test lookups.
 	activeDB atomic.Pointer[DB]
 	mu       sync.Mutex
 )
 
-// GetDB returns the current active database connection.
+// GetDB exposes the active database for test compatibility.
 // Returns nil if the database has not been initialized.
 func GetDB() *DB {
 	return activeDB.Load()
 }
 
-// EnsureRuntimeDatabase creates the data directory, opens the database,
-// and runs auto-migration. This replaces the P0 stub.
-// Mirrors TS initDb() module-level singleton behavior.
+// EnsureRuntimeDatabase retains the error-only bootstrap API for existing tests.
 func EnsureRuntimeDatabase(cfg *config.Config, rt *config.RuntimeSettings) error {
+	_, err := OpenRuntimeDatabase(cfg, rt)
+	return err
+}
+
+// OpenRuntimeDatabase returns the active database, opening and migrating it on first use.
+func OpenRuntimeDatabase(cfg *config.Config, rt *config.RuntimeSettings) (*DB, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	if activeDB.Load() != nil {
-		// Already initialized — idempotent (mirrors TS module-level singleton).
-		return nil
+	if db := activeDB.Load(); db != nil {
+		return db, nil
 	}
 
 	// Ensure data directory exists.
@@ -45,7 +45,7 @@ func EnsureRuntimeDatabase(cfg *config.Config, rt *config.RuntimeSettings) error
 		dataDir = config.DefaultDataDir
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return fmt.Errorf("bootstrap: failed to create data directory %q: %w", dataDir, err)
+		return nil, fmt.Errorf("bootstrap: failed to create data directory %q: %w", dataDir, err)
 	}
 
 	// Determine DSN based on dialect.
@@ -60,10 +60,10 @@ func EnsureRuntimeDatabase(cfg *config.Config, rt *config.RuntimeSettings) error
 		// error (issue #849: "readonly database" / "unable to open database file").
 		if sqlitePath != ":memory:" {
 			if err := probeSQLiteWritable(sqlitePath); err != nil {
-				return fmt.Errorf("bootstrap: %w", err)
+				return nil, fmt.Errorf("bootstrap: %w", err)
 			}
 			if err := ensureSQLiteFilePermissions(sqlitePath); err != nil {
-				return fmt.Errorf("bootstrap: %w", err)
+				return nil, fmt.Errorf("bootstrap: %w", err)
 			}
 		}
 		slog.Info("bootstrap: opening SQLite database", "path", sqlitePath)
@@ -71,20 +71,20 @@ func EnsureRuntimeDatabase(cfg *config.Config, rt *config.RuntimeSettings) error
 	} else if dialect == DialectPostgres {
 		slog.Info("bootstrap: opening PostgreSQL database", "dsn", maskDSN(dsn))
 	} else {
-		return fmt.Errorf("bootstrap: unsupported DB_TYPE %q", dialect)
+		return nil, fmt.Errorf("bootstrap: unsupported DB_TYPE %q", dialect)
 	}
 
 	// Open database connection.
 	pool := postgresPoolConfigFromRuntimeConfig(cfg)
 	db, err := OpenWithPostgresSSLModeAndPool(dialect, dsn, cfg.PostgresSSLMode(rt.DbSsl), pool)
 	if err != nil {
-		return fmt.Errorf("bootstrap: failed to open database: %w", err)
+		return nil, fmt.Errorf("bootstrap: failed to open database: %w", err)
 	}
 
 	// Run auto-migration (CREATE TABLE IF NOT EXISTS for all 35 tables).
 	if err := AutoMigrate(db); err != nil {
 		db.Close()
-		return fmt.Errorf("bootstrap: auto-migration failed: %w", err)
+		return nil, fmt.Errorf("bootstrap: auto-migration failed: %w", err)
 	}
 
 	// TS→Go reverse-drift detection (SQLite only, warn-only): a database
@@ -119,7 +119,7 @@ func EnsureRuntimeDatabase(cfg *config.Config, rt *config.RuntimeSettings) error
 		}
 	}
 	slog.Info("bootstrap: database ready", logAttrs...)
-	return nil
+	return db, nil
 }
 
 func postgresPoolConfigFromRuntimeConfig(cfg *config.Config) PostgresPoolConfig {
@@ -172,7 +172,7 @@ func CloseDatabase() error {
 }
 
 // OverrideDB replaces the active database singleton with the given DB.
-// Intended for tests that need to inject a pre-configured connection.
+// Retained for test fixtures that inject a pre-configured connection.
 func OverrideDB(db *DB) {
 	mu.Lock()
 	defer mu.Unlock()

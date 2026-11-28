@@ -74,10 +74,10 @@ for the upstream composition helper, `platform → proxy/profiles` for client
 detection, `handler/proxy → transform/*` for one-way protocol wiring, and the
 `storeAllowedInternalImports` allowlist).
 There are no file-specific cross-layer exemptions. The package boundary test also
-flags unused entries in `storeAllowedInternalImports`. The [coupling test](coupling_ratchet_test.go)
+flags unused entries in `storeAllowedInternalImports`. The [coupling gate](coupling_ratchet_test.go)
 rejects direct `sqlx` imports under `handler/...` and any `store.GetDB` reference
-in the production packages it scans. The `cmd/server` composition root reads the
-active database during startup and passes the handle to its dependencies.
+in production Go files throughout the repository, including `cmd/` and `internal/`.
+`cmd/server` passes the database returned by bootstrap to its dependencies.
 Production files must not import `testing` or `net/http/httptest`.
 The rule for adding an exception is: move the import to an allowed edge first;
 only if that is impossible, add a scoped exception with written justification.
@@ -85,9 +85,10 @@ only if that is impossible, add a scoped exception with written justification.
 `proxycore/` and `protocol/` do not exist and must not be reintroduced — the
 test rejects those TypeScript-era names.
 
-The import and coupling scans exclude `cmd/`, `e2e/`, `docs/`, `web/`, `internal/`
-and `testdata/` directories. Imports from `store` into `internal/*` are checked
-at the source against `storeAllowedInternalImports`.
+For package dependency rules, standalone `cmd` tools, `e2e`, `docs`,
+`web` and most of `internal/` are out of scope, because those are repo-private
+helpers and fixtures rather than a layer (`store → internal/*` is allowlisted
+explicitly so persistence stays free of domain packages).
 
 ## Request paths: stages and single owners
 
@@ -490,8 +491,8 @@ Direct 渠道由多个独立配置维度组成，不将供应商名称当作完�
 
 ## Related docs
 
-- [`docs/package_boundary_test.go`](package_boundary_test.go) — the dependency denylist and the allowlist for `store` imports of internal packages.
-- [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go) — enforces the `handler/...` import and `store.GetDB` rules in the [ownership and boundary map](#ownership-and-boundary-map).
+- [`docs/package_boundary_test.go`](package_boundary_test.go) — the executable dependency denylist and the allowlist for `store` imports of internal packages; read this before moving an import
+- [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go) — monotonic coupling gates (`handler/...` direct `sqlx` imports and repository-wide `store.GetDB` prohibition, including `cmd/` and `internal/`)
 - [`docs/api.md`](api.md) — admin API reference index; [`docs/api/routes-inventory.md`](api/routes-inventory.md) is the complete registered `/api` route list, checked against the code by [`docs/api_inventory_parity_test.go`](api_inventory_parity_test.go)
 - [`docs/api/conventions.md`](api/conventions.md) — auth surfaces, error envelope, pagination: read before calling any `/api` route
 - [`docs/api/proxy.md`](api/proxy.md) — the `/v1` data-plane contract
