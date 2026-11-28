@@ -37,7 +37,7 @@ func TestImportedChannelRateLimitsAdminAndPortableBackup(t *testing.T) {
 			for _, invalid := range []string{`{"rateLimit":{"rpm":-1}}`, `{"rateLimit":null}`, `{"rateLimit":{"unknown":0}}`, `{"rateLimit":{"rpm":1,"rpm":2}}`} {
 				catalogCall(t, router, "PATCH", path, invalid, 400)
 			}
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

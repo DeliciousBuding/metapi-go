@@ -96,7 +96,7 @@ func TestBuildPayloadMetadataListsExcludedTables(t *testing.T) {
 	db := setupBackupServiceTestDB(t)
 
 	for _, exportType := range []string{"all", "accounts", "preferences"} {
-		payload, err := backupsvc.BuildPayload(db.DB, exportType)
+		payload, err := backupsvc.BuildPayload(db, exportType)
 		if err != nil {
 			t.Fatalf("BuildPayload(%s): %v", exportType, err)
 		}

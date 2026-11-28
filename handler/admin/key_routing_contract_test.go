@@ -47,7 +47,7 @@ func TestKeyRoutingAdminAndPortableBackup(t *testing.T) {
 				t.Fatal(err)
 			}
 			catalogCall(t, router, http.MethodPut, fmt.Sprintf("/api/routes/%d", routeID), map[string]any{"traceStickyMode": "unknown"}, 400)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

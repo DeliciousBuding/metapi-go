@@ -36,7 +36,7 @@ func TestBuildPayloadExportsSettingsRows(t *testing.T) {
 		t.Fatalf("insert setting: %v", err)
 	}
 
-	payload, err := backupsvc.BuildPayload(db.DB, "preferences")
+	payload, err := backupsvc.BuildPayload(db, "preferences")
 	if err != nil {
 		t.Fatalf("BuildPayload: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestBuildPayloadRejectsTooManyRows(t *testing.T) {
 		t.Fatalf("insert setting: %v", err)
 	}
 
-	_, err := backupsvc.BuildPayload(db.DB, "preferences")
+	_, err := backupsvc.BuildPayload(db, "preferences")
 	var limitErr backupsvc.ExportLimitError
 	if !errors.As(err, &limitErr) {
 		t.Fatalf("error = %v, want ExportLimitError", err)
@@ -81,7 +81,7 @@ func TestBuildPayloadRejectsEstimatedPayloadOverLimit(t *testing.T) {
 		t.Fatalf("insert setting: %v", err)
 	}
 
-	_, err := backupsvc.BuildPayload(db.DB, "preferences")
+	_, err := backupsvc.BuildPayload(db, "preferences")
 	var limitErr backupsvc.ExportLimitError
 	if !errors.As(err, &limitErr) {
 		t.Fatalf("error = %v, want ExportLimitError", err)
@@ -103,7 +103,7 @@ func BenchmarkBuildPayloadPreferences(b *testing.B) {
 
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		if _, err := backupsvc.BuildPayload(db.DB, "preferences"); err != nil {
+		if _, err := backupsvc.BuildPayload(db, "preferences"); err != nil {
 			b.Fatalf("BuildPayload: %v", err)
 		}
 	}
@@ -117,7 +117,7 @@ func BenchmarkBuildPayloadAllMinimal(b *testing.B) {
 
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		if _, err := backupsvc.BuildPayload(db.DB, "all"); err != nil {
+		if _, err := backupsvc.BuildPayload(db, "all"); err != nil {
 			b.Fatalf("BuildPayload: %v", err)
 		}
 	}

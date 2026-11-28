@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
-func BuildPayload(db *sqlx.DB, exportType string) (map[string]any, error) {
+func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
 	exportType, tables, err := TablesForExportType(exportType)
 	if err != nil {
 		return nil, err
@@ -68,9 +68,7 @@ func BuildPayload(db *sqlx.DB, exportType string) (map[string]any, error) {
 	}, nil
 }
 
-func queryTableAsJSON(db interface {
-	Queryx(string, ...any) (*sqlx.Rows, error)
-}, table string, estimatedPayloadBytes *int64) ([]map[string]any, map[string]int, error) {
+func queryTableAsJSON(db rowQueryer, table string, estimatedPayloadBytes *int64) ([]map[string]any, map[string]int, error) {
 	if !IsKnownTable(table) {
 		return nil, nil, fmt.Errorf("unknown table: %s", table)
 	}

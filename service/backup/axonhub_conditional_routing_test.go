@@ -54,7 +54,7 @@ func TestAxonHubConditionalAlternativesPersistAndReimport(t *testing.T) {
 		}
 		priorID = id
 	}
-	payload, err := BuildPayload(db.DB, "all")
+	payload, err := BuildPayload(db, "all")
 	if err != nil {
 		t.Fatal(err)
 	}

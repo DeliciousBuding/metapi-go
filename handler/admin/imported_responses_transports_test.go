@@ -28,7 +28,7 @@ func TestImportedResponsesTransportsAdminAndPortableBackup(t *testing.T) {
 				t.Fatalf("transport readback lost: %d %s", out.Code, out.Body.String())
 			}
 			catalogCall(t, router, "PATCH", path, map[string]any{"endpointConfig": map[string]any{"responsesWebsocket": map[string]any{"url": "wss://169.254.169.254/latest", "auth": "bearer"}}}, 400)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

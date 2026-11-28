@@ -80,5 +80,5 @@ func backupExportErrorStatus(err error) int {
 }
 
 func buildBackupPayload(db *store.DB, exportType string) (map[string]any, error) {
-	return backupsvc.BuildPayload(db.DB, exportType)
+	return backupsvc.BuildPayload(db, exportType)
 }

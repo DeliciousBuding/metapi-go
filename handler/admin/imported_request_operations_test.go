@@ -47,7 +47,7 @@ func TestImportedRequestOperationsAdminAndPortableBackup(t *testing.T) {
 			}
 			catalogCall(t, router, "PATCH", path, map[string]any{"requestTransformSummary": map[string]any{}}, 400)
 			catalogCall(t, router, "PATCH", path, `{"requestTransform":{"body":[{"op":"set","path":"model","value":"other"}]}}`, 400)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}
