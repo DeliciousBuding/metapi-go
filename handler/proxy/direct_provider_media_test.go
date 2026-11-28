@@ -62,12 +62,12 @@ func TestProviderMediaPendingTaskSurvivesUpgradeAndReopen(t *testing.T) {
 					videoExec(t, db, `UPDATE upstream_channels SET endpoint_config=?`, endpoints)
 					videoExec(t, db, `UPDATE upstream_grants SET protocols=?`, bit)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "media", module, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "media", module, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				binding := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "media", Protocols: []string{protocol}}}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, binding)
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				status, _, body := videoHTTP(t, server, "POST", "/v1/videos", `{"model":"client-alias","prompt":"fixture video"}`, "client-one")
 				if status != 200 || calls.Load() != 1 {
 					t.Fatalf("provider media submission was not executed: status=%d calls=%d body=%s", status, calls.Load(), body)
@@ -78,11 +78,11 @@ func TestProviderMediaPendingTaskSurvivesUpgradeAndReopen(t *testing.T) {
 				if json.Unmarshal(body, &result) != nil || !strings.HasPrefix(result.ID, directVideoIDPrefix) {
 					t.Fatalf("submission did not persist an owned task: %s", body)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "media", strings.ReplaceAll(module, `"v1"`, `"v2"`), true, 1); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "media", strings.ReplaceAll(module, `"v1"`, `"v2"`), true, 1); err != nil {
 					t.Fatal(err)
 				}
-				reopen()
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(store.GetDB().DB)
+				reopenedDB := reopen()
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(reopenedDB)
 				status, _, body = videoHTTP(t, server, "GET", "/v1/videos/"+result.ID, "", "client-one")
 				if status != 200 || !strings.Contains(string(body), `"completed"`) || !strings.Contains(string(body), "9007199254740993") {
 					t.Fatalf("captured task did not survive upgrade/reopen: %d %s", status, body)
@@ -95,30 +95,30 @@ func TestProviderMediaPendingTaskSurvivesUpgradeAndReopen(t *testing.T) {
 					Usage store.VideoTaskUsage `json:"usage"`
 				}
 				var rawState string
-				if err := store.GetDB().Get(&rawState, store.GetDB().Rebind(`SELECT accounting_state FROM proxy_video_tasks WHERE public_id=?`), result.ID); err != nil || json.Unmarshal([]byte(rawState), &state) != nil || state.Usage.TotalTokens != 9 {
+				if err := reopenedDB.Get(&rawState, reopenedDB.Rebind(`SELECT accounting_state FROM proxy_video_tasks WHERE public_id=?`), result.ID); err != nil || json.Unmarshal([]byte(rawState), &state) != nil || state.Usage.TotalTokens != 9 {
 					t.Fatalf("cumulative task usage replayed or lost: %s %v", rawState, err)
 				}
 				status, _, _ = videoHTTP(t, server, "GET", "/v1/videos/"+result.ID, "", "client-two")
 				if status != 404 || calls.Load() != 3 {
 					t.Fatalf("task crossed owner boundary: %d calls=%d", status, calls.Load())
 				}
-				videoExec(t, store.GetDB(), `UPDATE upstream_channels SET request_config='{}'`)
+				videoExec(t, reopenedDB, `UPDATE upstream_channels SET request_config='{}'`)
 				status, _, _ = videoHTTP(t, server, "GET", "/v1/videos/"+result.ID, "", "client-one")
 				if status != 503 || calls.Load() != 3 {
 					t.Fatalf("removed binding reverted to native dispatch: %d calls=%d", status, calls.Load())
 				}
-				videoExec(t, store.GetDB(), `UPDATE upstream_channels SET request_config=?`, binding)
+				videoExec(t, reopenedDB, `UPDATE upstream_channels SET request_config=?`, binding)
 				var originalSource string
-				if err := store.GetDB().Get(&originalSource, `SELECT source FROM channel_plugin_versions LIMIT 1`); err != nil {
+				if err := reopenedDB.Get(&originalSource, `SELECT source FROM channel_plugin_versions LIMIT 1`); err != nil {
 					t.Fatal(err)
 				}
-				videoExec(t, store.GetDB(), `UPDATE channel_plugin_versions SET source='damaged'`)
+				videoExec(t, reopenedDB, `UPDATE channel_plugin_versions SET source='damaged'`)
 				status, _, _ = videoHTTP(t, server, "GET", "/v1/videos/"+result.ID, "", "client-one")
 				if status != 503 || calls.Load() != 3 {
 					t.Fatalf("damaged captured program was executed: %d calls=%d", status, calls.Load())
 				}
-				videoExec(t, store.GetDB(), `UPDATE channel_plugin_versions SET source=?`, originalSource)
-				if _, err := channelplugins.Save(t.Context(), store.GetDB().DB, "media", strings.ReplaceAll(module, `"v1"`, `"v2"`), false, 2); err != nil {
+				videoExec(t, reopenedDB, `UPDATE channel_plugin_versions SET source=?`, originalSource)
+				if _, err := channelplugins.Save(t.Context(), reopenedDB, "media", strings.ReplaceAll(module, `"v1"`, `"v2"`), false, 2); err != nil {
 					t.Fatal(err)
 				}
 				status, _, _ = videoHTTP(t, server, "GET", "/v1/videos/"+result.ID, "", "client-one")

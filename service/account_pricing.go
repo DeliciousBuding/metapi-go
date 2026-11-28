@@ -9,13 +9,12 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // RefreshAccountPricing is an explicit bounded management request. Reading the
 // comparison page never triggers upstream requests.
-func RefreshAccountPricing(ctx context.Context, db *sqlx.DB, accountID int64) error {
-	row, err := GetAccountWithSiteByID(db, accountID)
+func RefreshAccountPricing(ctx context.Context, db *store.DB, accountID int64) error {
+	row, err := GetAccountWithSiteByID(db.DB, accountID)
 	if err != nil {
 		return err
 	}

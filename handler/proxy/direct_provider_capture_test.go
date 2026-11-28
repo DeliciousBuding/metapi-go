@@ -39,11 +39,11 @@ func TestProviderSubmissionHasDurableReferenceBeforeResponse(t *testing.T) {
 			defer upstream.Close()
 			defer unblock()
 			db, server, _ := directVideoFixture(t, dialect, upstream.URL)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "capture-window", captureWindowModule, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "capture-window", captureWindowModule, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "capture-window", Protocols: []string{"video"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			type result struct {
 				status int
 				body   []byte
@@ -179,11 +179,11 @@ func TestProviderDurableCaptureFailureAndCancellationLifecycle(t *testing.T) {
 				if strings.HasPrefix(mode, "decoder-") {
 					source = strings.Replace(source, `export function taskResult(i){return {body:i.body};}`, `export function taskResult(i){throw new Error("fixture-private-decoder");}`, 1)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "capture-window", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "capture-window", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "capture-window", Protocols: []string{"video"}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				type result struct {

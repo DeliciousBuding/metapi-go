@@ -73,7 +73,7 @@ func TestChannelPluginNativeTransports(t *testing.T) {
 							}
 							if n == 1 && (change == "disable-during-attempt" || change == "upgrade-during-attempt") {
 								source := strings.ReplaceAll(original, `value:"1"`, `value:"2"`)
-								if _, err := channelplugins.Save(r.Context(), db.DB, "transport", source, change == "upgrade-during-attempt", 1); err != nil {
+								if _, err := channelplugins.Save(r.Context(), db, "transport", source, change == "upgrade-during-attempt", 1); err != nil {
 									t.Error(err)
 								}
 							}
@@ -98,18 +98,18 @@ func TestChannelPluginNativeTransports(t *testing.T) {
 						bit = store.DirectProtocolResponsesWebsocket
 					}
 					db = installDirectMediaRuntime(t, dialect, endpoints, bit, "")
-					if _, err := channelplugins.Save(t.Context(), db.DB, "transport", original, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "transport", original, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					binding := store.DirectRequestConfig{Plugins: []store.DirectPluginBinding{{Key: "transport", Protocols: []string{protocol}}}}
-					if err := channelplugins.ValidateBindings(t.Context(), db.DB, binding, endpoints); err != nil {
+					if err := channelplugins.ValidateBindings(t.Context(), db, binding, endpoints); err != nil {
 						t.Fatal(err)
 					}
 					if _, err := db.Exec(db.Rebind(`UPDATE upstream_channels SET request_config=?`), binding); err != nil {
 						t.Fatal(err)
 					}
 					cfg := *getUpstreamConfig()
-					cfg.ChannelPlugins = channelplugins.New(db.DB)
+					cfg.ChannelPlugins = channelplugins.New(db)
 					logs := make(chan proxy.ProxyLogEntry, 4)
 					cfg.LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error { logs <- entry; return nil }
 					SetUpstreamConfig(&cfg)

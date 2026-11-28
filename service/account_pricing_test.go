@@ -33,7 +33,7 @@ func TestRefreshAccountPricingManagementContextAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	var initial store.AccountPricingSnapshot
-	if err := db.Get(&initial, db.Rebind(`SELECT * FROM account_pricing WHERE account_id=?`), accountID); err != nil {
+	if err := db.Get(&initial, `SELECT * FROM account_pricing WHERE account_id=?`, accountID); err != nil {
 		t.Fatal(err)
 	}
 	fail.Store(true)
@@ -41,7 +41,7 @@ func TestRefreshAccountPricingManagementContextAndFailure(t *testing.T) {
 		t.Fatalf("error=%v", err)
 	}
 	var got store.AccountPricingSnapshot
-	if err := db.Get(&got, db.Rebind(`SELECT * FROM account_pricing WHERE account_id=?`), accountID); err != nil {
+	if err := db.Get(&got, `SELECT * FROM account_pricing WHERE account_id=?`, accountID); err != nil {
 		t.Fatal(err)
 	}
 	if got.Payload != initial.Payload || got.FetchedAt != initial.FetchedAt || got.LastError != "upstream_error" || strings.Contains(got.Payload, "synthetic-management") {

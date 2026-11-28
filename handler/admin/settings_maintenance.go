@@ -58,7 +58,7 @@ func (h *maintenanceHandler) clearCache(w http.ResponseWriter, r *http.Request) 
 	}, func() (any, error) {
 		// Recompose automatic channels from the route definitions and model
 		// availability that are still on the row — real work, and idempotent.
-		service.RebuildRoutesBestEffort(h.db.DB)
+		service.RebuildRoutesBestEffort(h.db)
 		// Re-invalidate after rebuild so stale route matches cannot linger.
 		invalidateLocalProcessCaches()
 		return map[string]any{

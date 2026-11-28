@@ -8,14 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // openModelRefreshTestDB opens an in-memory SQLite DB with the full schema
 // migrated, ready for model_availability / token_model_availability tests.
-func openModelRefreshTestDB(t *testing.T) *sqlx.DB {
+func openModelRefreshTestDB(t *testing.T) *store.DB {
 	t.Helper()
 	db, err := store.Open(store.DialectSQLite, ":memory:", false)
 	if err != nil {
@@ -25,12 +23,12 @@ func openModelRefreshTestDB(t *testing.T) *sqlx.DB {
 	if err := store.AutoMigrate(db); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}
-	return db.DB
+	return db
 }
 
 // seedAccountAndToken inserts a site, account, and an account_tokens row
 // whose token matches the account access_token, returning the IDs.
-func seedAccountAndToken(t *testing.T, db *sqlx.DB, tokenValue string) (accountID, tokenID int64) {
+func seedAccountAndToken(t *testing.T, db *store.DB, tokenValue string) (accountID, tokenID int64) {
 	t.Helper()
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	res, err := db.Exec(
@@ -48,7 +46,7 @@ func seedAccountAndToken(t *testing.T, db *sqlx.DB, tokenValue string) (accountI
 // seedAccountOnSite inserts an account (and a matching account_tokens row when
 // tokenValue is non-empty) on an existing site. status may be any accounts
 // status value, including "" to exercise the empty-status candidate path.
-func seedAccountOnSite(t *testing.T, db *sqlx.DB, siteID int64, username, tokenValue, status string) (accountID, tokenID int64) {
+func seedAccountOnSite(t *testing.T, db *store.DB, siteID int64, username, tokenValue, status string) (accountID, tokenID int64) {
 	t.Helper()
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	res, err := db.Exec(
@@ -76,7 +74,7 @@ func seedAccountOnSite(t *testing.T, db *sqlx.DB, siteID int64, username, tokenV
 }
 
 // seedOpenAISite inserts an openai-platform site pointing at url.
-func seedOpenAISite(t *testing.T, db *sqlx.DB, name, url string) int64 {
+func seedOpenAISite(t *testing.T, db *store.DB, name, url string) int64 {
 	t.Helper()
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	res, err := db.Exec(
@@ -119,7 +117,7 @@ func withModelRefreshCounters(t *testing.T) (rebuilds, invalidates *int) {
 	t.Helper()
 	var rebuildCount, invalidateCount int
 	restore := SetModelRefreshSideEffectsForTest(
-		func(ctx context.Context, db *sqlx.DB) (RouteRebuildStats, error) {
+		func(ctx context.Context, db *store.DB) (RouteRebuildStats, error) {
 			rebuildCount++
 			return RouteRebuildStats{}, nil
 		},
@@ -130,7 +128,7 @@ func withModelRefreshCounters(t *testing.T) (rebuilds, invalidates *int) {
 }
 
 // seedSiteOnPlatform inserts an active site on an arbitrary registered platform.
-func seedSiteOnPlatform(t *testing.T, db *sqlx.DB, name, url, platformName string) int64 {
+func seedSiteOnPlatform(t *testing.T, db *store.DB, name, url, platformName string) int64 {
 	t.Helper()
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	res, err := db.Exec(

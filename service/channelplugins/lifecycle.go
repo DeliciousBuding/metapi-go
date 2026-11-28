@@ -9,7 +9,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin/contract"
 	"github.com/deliciousbuding/metapi-go/internal/requestoverride"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 type Item struct {
@@ -22,7 +21,7 @@ type Item struct {
 
 // Invalid persisted metadata is an explicit unavailable row, never a successful
 // empty list. Listing neither reads nor evaluates executable source.
-func List(ctx context.Context, db *sqlx.DB) ([]Item, error) {
+func List(ctx context.Context, db *store.DB) ([]Item, error) {
 	rows, err := store.ListChannelPlugins(ctx, db)
 	if err != nil {
 		return nil, err
@@ -42,7 +41,7 @@ func List(ctx context.Context, db *sqlx.DB) ([]Item, error) {
 }
 
 // SetEnabled uses the stored source and the caller's revision guard.
-func SetEnabled(ctx context.Context, db *sqlx.DB, key string, enabled bool, expected int64) (store.ChannelPlugin, error) {
+func SetEnabled(ctx context.Context, db *store.DB, key string, enabled bool, expected int64) (store.ChannelPlugin, error) {
 	row, err := store.LoadChannelPlugin(ctx, db, key)
 	if err != nil {
 		return store.ChannelPlugin{}, err
@@ -53,7 +52,7 @@ func SetEnabled(ctx context.Context, db *sqlx.DB, key string, enabled bool, expe
 	return Save(ctx, db, key, row.Source, enabled, expected)
 }
 
-func Save(ctx context.Context, db *sqlx.DB, key, source string, enabled bool, expected int64) (store.ChannelPlugin, error) {
+func Save(ctx context.Context, db *store.DB, key, source string, enabled bool, expected int64) (store.ChannelPlugin, error) {
 	if expected < 0 || !contract.ValidKey(key) {
 		return store.ChannelPlugin{}, ErrBinding
 	}
@@ -74,7 +73,7 @@ func Save(ctx context.Context, db *sqlx.DB, key, source string, enabled bool, ex
 		return store.ChannelPlugin{}, err
 	}
 	var configs []store.DirectRequestConfig
-	if err = sqlx.SelectContext(ctx, tx, &configs, `SELECT request_config FROM upstream_channels`); err != nil {
+	if err = tx.SelectContext(ctx, &configs, `SELECT request_config FROM upstream_channels`); err != nil {
 		return store.ChannelPlugin{}, err
 	}
 	for _, config := range configs {

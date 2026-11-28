@@ -6,12 +6,12 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Marketplace stats read token_model_availability. Backfilling a matching
 // token is best-effort after the account snapshot has committed.
-func backfillAccountTokenModels(db *sqlx.DB, accountID int64, token string, models []string, now string) bool {
+func backfillAccountTokenModels(db *store.DB, accountID int64, token string, models []string, now string) bool {
 	tokenID, ok := resolveAccountTokenID(db, accountID, token)
 	if !ok {
 		return false
@@ -24,7 +24,7 @@ func backfillAccountTokenModels(db *sqlx.DB, accountID int64, token string, mode
 	return true
 }
 
-func persistAccountModelAvailability(db *sqlx.DB, accountID int64, models []string, now string) error {
+func persistAccountModelAvailability(db *store.DB, accountID int64, models []string, now string) error {
 	tx, err := db.Beginx()
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func persistAccountModelAvailability(db *sqlx.DB, accountID int64, models []stri
 // the resolved token is also normalized, so an exact match is sufficient.
 // Returns (id, true) on match, (0, false) when no row matches — in which case
 // the caller skips the token_model_availability backfill (#675).
-func resolveAccountTokenID(db *sqlx.DB, accountID int64, token string) (int64, bool) {
+func resolveAccountTokenID(db *store.DB, accountID int64, token string) (int64, bool) {
 	normalized := strings.TrimSpace(token)
 	normalized = strings.TrimPrefix(normalized, "Bearer ")
 	normalized = strings.TrimSpace(normalized)
@@ -86,9 +86,8 @@ func resolveAccountTokenID(db *sqlx.DB, accountID int64, token string) (int64, b
 		return 0, false
 	}
 	var tokenID int64
-	err := db.Get(&tokenID, db.Rebind(
-		"SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1",
-	), accountID, normalized)
+	err := db.Get(&tokenID,
+		"SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1", accountID, normalized)
 	if err != nil {
 		return 0, false
 	}
@@ -99,7 +98,7 @@ func resolveAccountTokenID(db *sqlx.DB, accountID int64, token string) (int64, b
 // the token_model_availability table: mark all existing rows for the token
 // unavailable, then upsert the current model set as available. Uses its own
 // transaction so a failure here never rolls back the account-level write.
-func persistTokenModelAvailability(db *sqlx.DB, tokenID int64, models []string, now string) error {
+func persistTokenModelAvailability(db *store.DB, tokenID int64, models []string, now string) error {
 	tx, err := db.Beginx()
 	if err != nil {
 		return err

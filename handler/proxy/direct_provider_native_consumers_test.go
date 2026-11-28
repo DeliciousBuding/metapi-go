@@ -65,11 +65,11 @@ func TestProviderSynchronousMultipartConsumersKeepFileBytesInHost(t *testing.T) 
 				_ = json.Unmarshal(raw, &endpoints)
 				db := installDirectMediaRuntime(t, dialect, endpoints, bit, `{"prompt":"overridden"}`)
 				source := fmt.Sprintf(`export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:[%q],credentialKinds:["api_key"],requestKinds:["json","multipart"],hooks:["request","response"]};export function request(i){if(i.bodyKind!=="multipart"||Object.keys(i.files[0]).sort().join(",")!=="field,filename,mimeType,ref,size")throw new Error("metadata only");const b=JSON.parse(i.body);return {method:"POST",headers:{"X-Driver-Request":"active"},parts:[{field:"model",value:i.model},{field:"prompt",value:b.prompt},{field:"timestamp_granularities[]",value:b["timestamp_granularities[]"][0]},{field:"timestamp_granularities[]",value:b["timestamp_granularities[]"][1]},{field:"file",fileRef:i.files[0].ref}]};}export function response(i){return {body:i.body};}`, key)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{key}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				var body bytes.Buffer
 				writer := multipart.NewWriter(&body)
 				_ = writer.WriteField("model", "client-alias")
@@ -108,11 +108,11 @@ func TestProviderAudioBinaryConsumerDoesNotInvokeJSONHooks(t *testing.T) {
 			defer upstream.Close()
 			db := installDirectMediaRuntime(t, dialect, store.DirectEndpoints{AudioSpeech: &store.DirectEndpoint{URL: upstream.URL + "/speech", Auth: store.DirectAuthBearer}}, store.DirectProtocolAudioSpeech, "")
 			const source = `export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:["audioSpeech"],credentialKinds:["api_key"],hooks:["request","response","decodeResponse"]};export function request(i){return {method:"POST",body:i.body,headers:{"X-Driver-Request":"active"}};}export function response(){throw new Error("binary must not enter JS");}export function decodeResponse(){throw new Error("binary must not enter JS");}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{"audioSpeech"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			response := httptest.NewRecorder()
 			directMediaRouter().ServeHTTP(response, makeProxyReq("POST", "/v1/audio/speech", `{"model":"client-alias","input":"fixture"}`))
 			if response.Code != 200 || calls.Load() != 1 || response.Header().Get("Content-Type") != "audio/mpeg" || !bytes.Equal(response.Body.Bytes(), data) {
@@ -154,11 +154,11 @@ func TestProviderExplicitDriverSkipsBuiltinImagePreparation(t *testing.T) {
 				}
 				db := installDirectMediaRuntime(t, dialect, endpoints, bit, "")
 				source := fmt.Sprintf(`export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:[%q],credentialKinds:["api_key"],hooks:["request","response"]};export function request(i){return {method:"POST",body:i.body};}export function response(i){return {body:i.body};}`, key)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{key}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				response := httptest.NewRecorder()
 				directMediaRouter().ServeHTTP(response, makeProxyReq("POST", "/v1/images/generations", `{"model":"client-alias","prompt":"fixture prompt"}`))
 				if response.Code != 200 || calls.Load() != 1 || !strings.Contains(response.Body.String(), `"data"`) {
@@ -190,7 +190,7 @@ func TestProviderExplicitImageFailureDoesNotReplayToAnotherCredential(t *testing
 				}
 				db := installDirectMediaRuntime(t, dialect, endpoints, bit, "")
 				source := fmt.Sprintf(`export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:[%q],credentialKinds:["api_key"],hooks:["request","response"]};export function request(i){return {method:"POST",body:i.body};}export function response(i){return {body:i.body};}`, key)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{key}}})
@@ -205,7 +205,7 @@ func TestProviderExplicitImageFailureDoesNotReplayToAnotherCredential(t *testing
 						t.Fatal(err)
 					}
 				}
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				previous := config.Get()
 				cfg := *previous
 				cfg.ProxyMaxChannelAttempts = 4
@@ -274,11 +274,11 @@ func TestProviderNativeJSONConsumersDispatchAndProject(t *testing.T) {
 				}
 				db := installDirectMediaRuntime(t, dialect, endpoints, endpoint.bit, "")
 				source := fmt.Sprintf(`export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:[%q],credentialKinds:["api_key"],hooks:["request","response"]};export function request(i){return {method:"POST",body:i.body,headers:{"X-Driver-Request":"active"}};}export function response(i){return {body:i.body.replace('"receipt":"native"','"receipt":"projected"')};}`, endpoint.key)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{endpoint.key}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				request := makeProxyReq("POST", endpoint.path, `{"model":"client-alias","input":"fixture","prompt":"fixture","questions":["fixture question"]}`)
 				response := httptest.NewRecorder()
 				directMediaRouter().ServeHTTP(response, request)
@@ -305,11 +305,11 @@ func TestProviderOllamaNativeSlotKeepsRawUsageAcrossProjection(t *testing.T) {
 			defer upstream.Close()
 			db := installOllamaHTTPRuntime(t, dialect, upstream.URL, false)
 			const source = `export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:["ollama"],credentialKinds:["api_key"],hooks:["request","response"]};export function request(i){return {method:"POST",body:i.body,headers:{"X-Driver-Request":"active"}};}export function response(i){return {body:i.body};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{"ollama"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			var tokens int64
 			getUpstreamConfig().LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error {
 				if entry.TotalTokens != nil {
@@ -353,11 +353,11 @@ func TestProviderNativeDecoderFailureRetainsOriginalUsage(t *testing.T) {
 				if mode == "wrong-shape" {
 					source = strings.Replace(source, `JSON.parse(i.body).raw.native`, `'{}'`, 1)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{"embeddings"}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				var tokens int64
 				getUpstreamConfig().LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error {
 					if entry.TotalTokens != nil {
@@ -391,11 +391,11 @@ func TestProviderCompletionsSSEUsesEventHookAndRawUsage(t *testing.T) {
 			defer upstream.Close()
 			db := installDirectMediaRuntime(t, dialect, store.DirectEndpoints{Completions: &store.DirectEndpoint{URL: upstream.URL + "/completion", Auth: store.DirectAuthBearer}}, store.DirectProtocolCompletions, "")
 			const source = `export const meta={apiVersion:2,kind:"provider",key:"native",name:"Native",version:"1.0.0",protocols:["completions"],credentialKinds:["api_key"],hooks:["request","response","event"]};export function request(i){return {method:"POST",body:i.body};}export function response(i){return {body:i.body};}export function event(i){return {body:i.body.replace("native-text","projected-text")};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "native", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "native", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "native", Protocols: []string{"completions"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			var tokens int64
 			getUpstreamConfig().LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error {
 				if entry.TotalTokens != nil {

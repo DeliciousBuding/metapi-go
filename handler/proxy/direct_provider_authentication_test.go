@@ -82,13 +82,13 @@ func TestProviderCustomAuthenticationOverridesHTTPAndCompactHeaders(t *testing.T
 				db, logs := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", endpoints, bit, "")
 				videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, secret)
 				source := fmt.Sprintf(`export const meta={apiVersion:2,kind:"provider",key:"auth",name:"Auth",version:"1.0.0",protocols:[%q],credentialKinds:["api_key"],hooks:["request","response"],%s};export function request(i){if(JSON.stringify(i).includes("fixture-signing-key")||JSON.stringify(i).includes("fixture-current-key"))throw new Error("secret entered JS");return {method:"POST",body:i.body,headers:{"X-Vendor-Key":"driver-spoof"}};}export function response(i){return {body:i.body};}`, protocol, declaration)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "auth", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				requestConfig := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "auth", Protocols: []string{protocol}}}
 				requestConfig.Headers = []requestoverride.Operation{{Op: "set", Path: "X-Vendor-Key", Value: "private-rule-spoof"}}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, requestConfig)
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				request := makeProxyReq("POST", path, body)
 				request.Header.Set("X-Vendor-Key", "client-spoof")
 				out := httptest.NewRecorder()
@@ -148,11 +148,11 @@ func TestProviderJWTWebsocketReusesSessionAcrossSigningClock(t *testing.T) {
 			db, logs := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", store.DirectEndpoints{ResponsesWebsocket: &store.DirectEndpoint{URL: "ws" + strings.TrimPrefix(upstream.URL, "http") + "/native", Auth: store.DirectAuthBearer}}, store.DirectProtocolResponsesWebsocket, "")
 			videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, "fixture-id|fixture-signing-key")
 			source := `export const meta={apiVersion:2,kind:"provider",key:"auth",name:"Auth",version:"1.0.0",protocols:["responsesWebsocket"],credentialKinds:["api_key"],hooks:["request","event"],` + providerJWTDeclaration + `};export function request(i){return {body:i.body};}export function event(i){return {body:i.body};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "auth", Protocols: []string{"responsesWebsocket"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			ctx, conn := dialDirectResponsesGateway(t, "fixture-auth-owner")
 			input := `{"type":"response.create","model":"client-alias","input":[{"role":"user","content":"fixture"}]}`
 			writeWSMessage(t, ctx, conn, input)
@@ -185,7 +185,7 @@ func TestProviderJWTWebsocketReusesSessionAcrossSigningClock(t *testing.T) {
 				t.Fatal("rotated signing material reused an old authenticated socket")
 			}
 			upgraded := strings.Replace(source, "ttlSeconds:1800", "ttlSeconds:900", 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", upgraded, true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", upgraded, true, 1); err != nil {
 				t.Fatal(err)
 			}
 			writeWSMessage(t, ctx, conn, input)
@@ -236,11 +236,11 @@ func TestProviderCustomAuthenticationNeverFollowsCrossOriginRedirect(t *testing.
 			db, _ := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: upstream.URL + "/native", Auth: store.DirectAuthBearer}}, store.DirectProtocolChat, "")
 			videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, "fixture-current-key")
 			const source = `export const meta={apiVersion:2,kind:"provider",key:"auth",name:"Auth",version:"1.0.0",protocols:["chat"],credentialKinds:["api_key"],hooks:["request","response"],authentication:{type:"api_key",header:"X-Vendor-Key",prefix:"Key "}};export function request(i){return {method:"POST",body:i.body};}export function response(i){return {body:i.body};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "auth", Protocols: []string{"chat"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			out := httptest.NewRecorder()
 			directMediaRouter().ServeHTTP(out, makeProxyReq("POST", "/v1/chat/completions", `{"model":"client-alias","messages":[{"role":"user","content":"fixture"}]}`))
 			if out.Code < 400 || received.Load() != 0 || redirected.Load() == 0 || strings.Contains(out.Body.String(), "fixture-current-key") {
@@ -276,11 +276,11 @@ func TestProviderHostAuthenticationWebsocketFallbackHasFreshHTTPAuthentication(t
 			db, logs := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", endpoints, store.DirectProtocolResponses|store.DirectProtocolResponsesWebsocket, "")
 			videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, "fixture-id|fixture-signing-key")
 			source := `export const meta={apiVersion:2,kind:"provider",key:"auth",name:"Auth",version:"1.0.0",protocols:["responses","responsesWebsocket"],credentialKinds:["api_key"],hooks:["request","response","event"],` + providerJWTDeclaration + `};export function request(i){if(i.protocol==="responsesWebsocket")return {body:i.body};return {method:"POST",body:i.body};}export function response(i){return {body:i.body};}export function event(i){return {body:i.body};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "auth", Protocols: []string{"responses", "responsesWebsocket"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			ctx, conn := dialDirectResponsesGateway(t, "fixture-auth-fallback-owner")
 			input := `{"type":"response.create","model":"client-alias","input":[{"role":"user","content":"fixture"}]}`
 			writeWSMessage(t, ctx, conn, input)
@@ -288,7 +288,7 @@ func TestProviderHostAuthenticationWebsocketFallbackHasFreshHTTPAuthentication(t
 				t.Fatal("independently authenticated HTTP fallback did not complete")
 			}
 			platformUsage(t, logs, "success", 2, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, false, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "auth", source, false, 1); err != nil {
 				t.Fatal(err)
 			}
 			writeWSMessage(t, ctx, conn, input)
@@ -344,11 +344,11 @@ func TestProviderHostAuthenticationMultipartAndBinaryConsumers(t *testing.T) {
 				db := installDirectMediaRuntime(t, dialect, endpoints, bit, "")
 				videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, "fixture-id|fixture-signing-key")
 				source := fmt.Sprintf(`export const meta={apiVersion:2,kind:"provider",key:"auth",name:"Auth",version:"1.0.0",protocols:[%q],credentialKinds:["api_key"],requestKinds:["json","multipart"],hooks:["request","response"],%s};export function request(i){if(i.bodyKind==="multipart")return {method:"POST",parts:[{field:"model",value:i.model},{field:"file",fileRef:i.files[0].ref}]};return {method:"POST",body:i.body};}export function response(i){return {body:i.body};}`, key, providerJWTDeclaration)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "auth", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "auth", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "auth", Protocols: []string{key}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				request := makeProxyReq("POST", path, `{"model":"client-alias","input":"fixture"}`)
 				if upload {
 					var body bytes.Buffer
@@ -408,11 +408,11 @@ func TestProviderHostAuthenticationTaskUsesArchivedContractAndCurrentKey(t *test
 			db, gateway, reopen := directVideoFixture(t, dialect, server.URL)
 			videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, "fixture-id|fixture-signing-key")
 			source := strings.Replace(providerMediaSource, `hooks:[`, providerJWTDeclaration+`,hooks:[`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "media", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "media", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "media", Protocols: []string{"video"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			status, _, body := videoHTTP(t, gateway, "POST", "/v1/videos", `{"model":"client-alias","prompt":"fixture"}`, "client-one")
 			var task struct {
 				ID string `json:"id"`
@@ -421,12 +421,12 @@ func TestProviderHostAuthenticationTaskUsesArchivedContractAndCurrentKey(t *test
 				t.Fatalf("signed task creation failed: status=%d", status)
 			}
 			upgraded := strings.Replace(source, `header:"Authorization"`, `header:"X-New-Authorization"`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "media", upgraded, true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "media", upgraded, true, 1); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_credentials SET secret=?`, "fixture-id|rotated-fixture-signing-key")
-			reopen()
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(store.GetDB().DB)
+			reopenedDB := reopen()
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(reopenedDB)
 			status, _, body = videoHTTP(t, gateway, "GET", "/v1/videos/"+task.ID, "", "client-one")
 			if status != 200 || !strings.Contains(string(body), `"completed"`) {
 				t.Fatalf("reopened signed task failed: status=%d", status)
@@ -435,7 +435,7 @@ func TestProviderHostAuthenticationTaskUsesArchivedContractAndCurrentKey(t *test
 			if status != 200 || string(body) != "fixture-video-bytes" || calls.Load() != 3 {
 				t.Fatalf("signed content failed: status=%d calls=%d", status, calls.Load())
 			}
-			if _, err := channelplugins.Save(t.Context(), store.GetDB().DB, "media", upgraded, false, 2); err != nil {
+			if _, err := channelplugins.Save(t.Context(), reopenedDB, "media", upgraded, false, 2); err != nil {
 				t.Fatal(err)
 			}
 			status, _, _ = videoHTTP(t, gateway, "GET", "/v1/videos/"+task.ID, "", "client-one")

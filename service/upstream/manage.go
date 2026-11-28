@@ -44,10 +44,14 @@ func normalizeError(err error) error {
 	return err
 }
 
+type transactionBeginner interface {
+	BeginTxx(context.Context, *sql.TxOptions) (*sqlx.Tx, error)
+}
+
 // Write uses the graph lifecycle lock before reads, serializing mutations with
 // deletion previews and preventing SQLite read-snapshot upgrade races.
 // Invalidating only after commit keeps failed mutations invisible to routing.
-func Write(ctx context.Context, db *sqlx.DB, apply func(*sqlx.Tx) error) error {
+func Write(ctx context.Context, db transactionBeginner, apply func(*sqlx.Tx) error) error {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return normalizeError(err)

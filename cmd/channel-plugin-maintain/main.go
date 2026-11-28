@@ -117,13 +117,13 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer, lookup 
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
 	if *mode == "inspect" {
-		plan, err = channelplugins.InspectMaintenancePlan(ctx, db.DB, plan.Archives, captures)
+		plan, err = channelplugins.InspectMaintenancePlan(ctx, db, plan.Archives, captures)
 		if err != nil {
 			return err
 		}
 		return encoder.Encode(plan)
 	}
-	result, err := channelplugins.MaintainArchivedVersions(ctx, db.DB, plan, *mode == "apply", *offline)
+	result, err := channelplugins.MaintainArchivedVersions(ctx, db, plan, *mode == "apply", *offline)
 	if err != nil {
 		return err
 	}

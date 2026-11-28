@@ -16,7 +16,7 @@ func TestTaskDriverArchivesOnlyCapturedVersionsAndRestoresOldDefaults(t *testing
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "task", module, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "task", module, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			var count int
@@ -24,15 +24,15 @@ func TestTaskDriverArchivesOnlyCapturedVersionsAndRestoresOldDefaults(t *testing
 				t.Fatal("installation archived an unused program")
 			}
 			binding := store.DirectProviderBinding{Key: "task", Protocols: []string{"video"}}
-			old, err := channelplugins.New(db.DB).ResolveTaskDriver(t.Context(), binding, "video", "api_key", "")
+			old, err := channelplugins.New(db).ResolveTaskDriver(t.Context(), binding, "video", "api_key", "")
 			if err != nil {
 				t.Fatal(err)
 			}
 			upgraded := strings.Replace(module, `default:"old"`, `default:"new"`, 1)
-			if _, err = channelplugins.Save(t.Context(), db.DB, "task", upgraded, true, 1); err != nil {
+			if _, err = channelplugins.Save(t.Context(), db, "task", upgraded, true, 1); err != nil {
 				t.Fatal(err)
 			}
-			manager := channelplugins.New(db.DB)
+			manager := channelplugins.New(db)
 			restored, err := manager.ResolveTaskDriver(t.Context(), binding, "video", "api_key", old.Fingerprint())
 			if err != nil || restored.Fingerprint() != old.Fingerprint() {
 				t.Fatalf("captured version not restored: %v", err)
@@ -56,13 +56,13 @@ func TestTaskDriverArchivesOnlyCapturedVersionsAndRestoresOldDefaults(t *testing
 			if _, err = manager.ResolveTaskDriver(t.Context(), binding, "video", "none", old.Fingerprint()); !errors.Is(err, channelplugins.ErrBinding) {
 				t.Fatalf("archive bypassed current credential intersection: %v", err)
 			}
-			if _, err = channelplugins.Save(t.Context(), db.DB, "task", upgraded, false, 2); err != nil {
+			if _, err = channelplugins.Save(t.Context(), db, "task", upgraded, false, 2); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = manager.ResolveTaskDriver(t.Context(), binding, "video", "api_key", old.Fingerprint()); !errors.Is(err, channelplugins.ErrUnavailable) {
 				t.Fatalf("archive bypassed disable: %v", err)
 			}
-			if err = store.DeleteChannelPlugin(t.Context(), db.DB, "task", 3); err != nil {
+			if err = store.DeleteChannelPlugin(t.Context(), db, "task", 3); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = manager.ResolveTaskDriver(t.Context(), binding, "video", "api_key", old.Fingerprint()); !errors.Is(err, channelplugins.ErrUnavailable) {

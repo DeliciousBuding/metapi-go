@@ -11,7 +11,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
 	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 const checkinPollMs = int64(60_000) // 60 seconds between interval polls
@@ -44,7 +43,7 @@ type CheckinScheduler struct {
 	// called instead of sleeping out the remaining accounts; overridable in
 	// tests to inject a mock that records calls without touching real
 	// upstreams.
-	checkinAll func(ctx context.Context, cfg *config.Config, db *sqlx.DB, accountIDs []int64, scheduleMode string) []checkin.CheckinAllResult
+	checkinAll func(ctx context.Context, cfg *config.Config, db *store.DB, accountIDs []int64, scheduleMode string) []checkin.CheckinAllResult
 }
 
 // NewCheckinScheduler creates a new checkin scheduler.
@@ -54,8 +53,10 @@ func NewCheckinScheduler(db *store.DB, cfg *config.Config) *CheckinScheduler {
 		cfg:              cfg,
 		mode:             config.Runtime().CheckinScheduleMode,
 		attemptByAccount: make(map[int64]int64),
-		checkinAll:       checkin.CheckinAllContext,
-		ctx:              context.Background(),
+		checkinAll: func(ctx context.Context, cfg *config.Config, db *store.DB, ids []int64, mode string) []checkin.CheckinAllResult {
+			return checkin.CheckinAllContext(ctx, cfg, db.DB, ids, mode)
+		},
+		ctx: context.Background(),
 	}
 }
 

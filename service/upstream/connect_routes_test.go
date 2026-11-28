@@ -22,7 +22,7 @@ func TestConnectPreservesRouteOwnership(t *testing.T) {
 				if err := db.Get(&id, db.Rebind(`INSERT INTO token_routes(model_pattern,display_name,route_mode,routing_strategy,enabled) VALUES ('model','Model label','pattern','round_robin',?) RETURNING id`), false); err != nil {
 					t.Fatal(err)
 				}
-				out, err := upstream.Connect(t.Context(), db.DB, connectInput(server.URL))
+				out, err := upstream.Connect(t.Context(), db, connectInput(server.URL))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -48,7 +48,7 @@ func TestConnectPreservesRouteOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 				before := connectCounts(t, db)
-				if _, err := upstream.Connect(t.Context(), db.DB, connectInput(server.URL)); err == nil {
+				if _, err := upstream.Connect(t.Context(), db, connectInput(server.URL)); err == nil {
 					t.Fatal("alias conflict accepted")
 				}
 				if after := connectCounts(t, db); !reflect.DeepEqual(before, after) {
@@ -58,7 +58,7 @@ func TestConnectPreservesRouteOwnership(t *testing.T) {
 			t.Run("manual-group", func(t *testing.T) {
 				db := connectDatabase(t, dialect)
 				input := connectInput(server.URL)
-				if _, err := upstream.Connect(t.Context(), db.DB, input); err != nil {
+				if _, err := upstream.Connect(t.Context(), db, input); err != nil {
 					t.Fatal(err)
 				}
 				var member int64
@@ -69,7 +69,7 @@ func TestConnectPreservesRouteOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 				input.Channel.Name = "Second"
-				if _, err := upstream.Connect(t.Context(), db.DB, input); err != nil {
+				if _, err := upstream.Connect(t.Context(), db, input); err != nil {
 					t.Fatal(err)
 				}
 				var actual int64
@@ -92,7 +92,7 @@ func TestConnectNativeWithoutCatalogUsesPreset(t *testing.T) {
 	input := connectInput(server.URL)
 	input.Channel.Endpoints = store.DirectEndpoints{SystemOne: &store.DirectEndpoint{URL: server.URL + "/systemone", Auth: store.DirectAuthBearer}}
 	input.RecommendedModels = []string{"jev-fixture"}
-	out, err := upstream.Connect(t.Context(), db.DB, input)
+	out, err := upstream.Connect(t.Context(), db, input)
 	if err != nil || out.Discovery.Status != "preset" || out.ModelCount != 1 {
 		t.Fatalf("native preset result=%+v err=%v", out, err)
 	}

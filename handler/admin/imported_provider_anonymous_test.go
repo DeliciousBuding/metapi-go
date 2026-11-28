@@ -18,7 +18,7 @@ func TestProviderAnonymousCatalogConnectRefreshAndRejection(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := catalogTestDB(t, dialect, ":memory:")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "anonymous", anonymousCatalogProvider, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "anonymous", anonymousCatalogProvider, true, 0); err != nil {
 				t.Fatalf("anonymous provider cannot be installed: %v", err)
 			}
 			var calls atomic.Int32
@@ -69,7 +69,7 @@ func TestProviderAnonymousCatalogConnectRefreshAndRejection(t *testing.T) {
 			if calls.Load() != 2 {
 				t.Fatal("manifest broadened anonymous credential policy")
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "anonymous", strings.Replace(anonymousCatalogProvider, `auth:"none"`, `auth:"bearer"`, 1), true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "anonymous", strings.Replace(anonymousCatalogProvider, `auth:"none"`, `auth:"bearer"`, 1), true, 1); err != nil {
 				t.Fatal(err)
 			}
 			body["presetId"] = "ollama-anthropic"

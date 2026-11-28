@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 const (
@@ -93,9 +92,9 @@ func IsUsableAccountToken(token *store.AccountToken) bool {
 // ---- Token CRUD ----
 
 // GetTokenByID fetches a token by its ID.
-func GetTokenByID(db *sqlx.DB, id int64) (*store.AccountToken, error) {
+func GetTokenByID(db *store.DB, id int64) (*store.AccountToken, error) {
 	var token store.AccountToken
-	err := db.Get(&token, db.Rebind("SELECT * FROM account_tokens WHERE id = ?"), id)
+	err := db.Get(&token, "SELECT * FROM account_tokens WHERE id = ?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +103,7 @@ func GetTokenByID(db *sqlx.DB, id int64) (*store.AccountToken, error) {
 
 // ListTokensWithRelations returns tokens with account and site relations.
 // Mirrors TS listTokensWithRelations().
-func ListTokensWithRelations(db *sqlx.DB, accountID *int64) ([]map[string]any, error) {
+func ListTokensWithRelations(db *store.DB, accountID *int64) ([]map[string]any, error) {
 	var query string
 	var args []any
 
@@ -124,7 +123,7 @@ func ListTokensWithRelations(db *sqlx.DB, accountID *int64) ([]map[string]any, e
 		query = baseQuery + " ORDER BY t.id"
 	}
 
-	rows, err := db.Queryx(db.Rebind(query), args...)
+	rows, err := db.Queryx(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -217,13 +216,13 @@ func isAPIKeyConnFromRow(row map[string]any) bool {
 
 // DeleteTokenByID deletes a token by ID with upstream-first strategy.
 // The caller must handle the upstream deletion before calling this.
-func DeleteTokenByID(db *sqlx.DB, tokenID int64) error {
+func DeleteTokenByID(db *store.DB, tokenID int64) error {
 	token, err := GetTokenByID(db, tokenID)
 	if err != nil {
 		return fmt.Errorf("token not found")
 	}
 
-	_, err = db.Exec(db.Rebind("DELETE FROM account_tokens WHERE id = ?"), tokenID)
+	_, err = db.Exec("DELETE FROM account_tokens WHERE id = ?", tokenID)
 	if err != nil {
 		return err
 	}
@@ -239,7 +238,7 @@ func DeleteTokenByID(db *sqlx.DB, tokenID int64) error {
 }
 
 // UpdateTokenFields updates specific fields on a token.
-func UpdateTokenFields(db *sqlx.DB, tokenID int64, updates map[string]any) error {
+func UpdateTokenFields(db *store.DB, tokenID int64, updates map[string]any) error {
 	if len(updates) == 0 {
 		return nil
 	}
@@ -274,6 +273,6 @@ func UpdateTokenFields(db *sqlx.DB, tokenID int64, updates map[string]any) error
 	args = append(args, tokenID)
 
 	query := fmt.Sprintf("UPDATE account_tokens SET %s WHERE id = ?", strings.Join(setClauses, ", "))
-	_, err := db.Exec(db.Rebind(query), args...)
+	_, err := db.Exec(query, args...)
 	return err
 }

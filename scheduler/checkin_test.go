@@ -10,7 +10,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ---- checkin_test.go: interval-mode filterDue, stopLocked close-once,
@@ -172,11 +171,7 @@ func TestFilterDue_ClampsIntervalHours(t *testing.T) {
 
 	config.SetRuntime(&config.RuntimeSettings{CheckinIntervalHours: 0})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	s := &CheckinScheduler{
-		cfg:              &config.Config{},
-		attemptByAccount: make(map[int64]int64),
-		checkinAll:       checkin.CheckinAllContext,
-	}
+	s := NewCheckinScheduler(nil, &config.Config{})
 	got := s.filterDue([]intervalCandidate{{id: 1, lastCheckinAt: strPtr(recent)}}, now)
 	if len(got) != 0 {
 		t.Errorf("with clamped interval=1h, recent checkin should not be due, got %v", got)
@@ -353,7 +348,7 @@ func TestRunIntervalPassLocked_CallsCheckinForDueAccountsOnly(t *testing.T) {
 		calledIDs []int64
 		callCount int32
 	)
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, ids []int64, mode string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, ids []int64, mode string) []checkin.CheckinAllResult {
 		atomic.AddInt32(&callCount, 1)
 		calledIDs = make([]int64, len(ids))
 		copy(calledIDs, ids)
@@ -405,7 +400,7 @@ func TestRunIntervalPassLocked_NoDueAccountsDoesNotCallCheckin(t *testing.T) {
 	s := NewCheckinScheduler(db, &config.Config{})
 
 	var callCount int32
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, _ []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, _ []int64, _ string) []checkin.CheckinAllResult {
 		atomic.AddInt32(&callCount, 1)
 		return nil
 	}
@@ -436,7 +431,7 @@ func TestRunIntervalPassLocked_FailedResultsStillUpdateAttemptMap(t *testing.T) 
 	t.Cleanup(func() { config.SetRuntime(nil) })
 	s := NewCheckinScheduler(db, &config.Config{})
 
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, ids []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, ids []int64, _ string) []checkin.CheckinAllResult {
 		results := make([]checkin.CheckinAllResult, 0, len(ids))
 		for _, id := range ids {
 			results = append(results, checkin.CheckinAllResult{
@@ -472,7 +467,7 @@ func TestRunIntervalPass_UsesInjectedDBAndCallsCheckin(t *testing.T) {
 	s := NewCheckinScheduler(db, &config.Config{})
 
 	var calledIDs []int64
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, ids []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, ids []int64, _ string) []checkin.CheckinAllResult {
 		calledIDs = append(calledIDs, ids...)
 		return nil
 	}
@@ -512,7 +507,7 @@ func TestRunIntervalPass_RoundContextDiesWithTheSchedulerLifecycle(t *testing.T)
 
 	problems := make(chan string, 4)
 	called := make(chan struct{}, 1)
-	s.checkinAll = func(ctx context.Context, _ *config.Config, _ *sqlx.DB, _ []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(ctx context.Context, _ *config.Config, _ *store.DB, _ []int64, _ string) []checkin.CheckinAllResult {
 		called <- struct{}{}
 		if ctx == nil || ctx == context.Background() {
 			problems <- "the round ran on a bare context.Background(): Stop() cannot end its pacing wait"

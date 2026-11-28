@@ -86,7 +86,7 @@ func authorizeDownstreamToken(db *store.DB, token string, _ *config.RuntimeSetti
 				Reason:     "disabled",
 			}
 		}
-		if result := resolveManagedKeyUser(managed, db.DB); !result.OK {
+		if result := resolveManagedKeyUser(managed, db); !result.OK {
 			result.Key = managed
 			return result
 		}

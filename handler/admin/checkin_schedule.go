@@ -72,7 +72,7 @@ func applyCheckinScheduleSettings(db *store.DB, rt *config.RuntimeSettings, patc
 		}
 	}
 	v2.Cron = state.Cron
-	if err := settingsmigration.SaveCheckinSchedule(db.DB, v2, state.Mode, state.Cron, state.IntervalHours, state.WindowStart, state.WindowEnd); err != nil {
+	if err := settingsmigration.SaveCheckinSchedule(db, v2, state.Mode, state.Cron, state.IntervalHours, state.WindowStart, state.WindowEnd); err != nil {
 		return checkinScheduleState{}, err
 	}
 

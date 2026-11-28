@@ -25,12 +25,12 @@ func TestAutomaticModelRoutesAreOptInAndIdempotentAtFleetScale(t *testing.T) {
 		seedRouteCreationModel(t, db, tokenID, "deepseek-v4-flash")
 		seedRouteCreationModel(t, db, tokenID, "gpt-4o")
 	}
-	off, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{})
+	off, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{})
 	if err != nil || off.RoutesConsidered != 0 || off.RoutesCreated != 0 {
 		t.Fatalf("default unexpectedly creates routes: %+v %v", off, err)
 	}
 	enabled := RebuildOptions{CreateModelRoutes: true}
-	first, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, enabled)
+	first, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, enabled)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestAutomaticModelRoutesAreOptInAndIdempotentAtFleetScale(t *testing.T) {
 	if malformed != 0 {
 		t.Fatalf("%d malformed generated routes", malformed)
 	}
-	second, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, enabled)
+	second, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, enabled)
 	if err != nil || second.RoutesCreated != 0 || second.ChannelsInserted != 0 || second.ChannelsRemoved != 0 || second.Changed {
 		t.Fatalf("repeat pass churned routing state: %+v %v", second, err)
 	}
@@ -66,7 +66,7 @@ func TestAutomaticModelRoutesRespectOperatorPatternsAndDisabledRoutes(t *testing
 			t.Fatal(err)
 		}
 	}
-	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{CreateModelRoutes: true})
+	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{CreateModelRoutes: true})
 	if err != nil || stats.RoutesCreated != 1 {
 		t.Fatalf("operator policy shadowed: %+v %v", stats, err)
 	}
@@ -91,7 +91,7 @@ func TestAutomaticModelRoutesDelistChannelsWithoutDeletingRoutesOrManualBindings
 	_, accountID, tokenID := seedSiteAccountToken(t, db, "model-lifecycle")
 	seedRouteCreationModel(t, db, tokenID, "gpt-4o")
 	opts := RebuildOptions{CreateModelRoutes: true}
-	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, opts); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, opts); err != nil {
 		t.Fatal(err)
 	}
 	var routeID int64
@@ -104,7 +104,7 @@ func TestAutomaticModelRoutesDelistChannelsWithoutDeletingRoutesOrManualBindings
 	if _, err := db.Exec("UPDATE token_model_availability SET available = ? WHERE token_id = ?", false, tokenID); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, opts)
+	removed, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, opts)
 	if err != nil || removed.ChannelsRemoved != 1 || removed.RoutesCreated != 0 {
 		t.Fatalf("delisted model not detached: %+v %v", removed, err)
 	}
@@ -118,7 +118,7 @@ func TestAutomaticModelRoutesDelistChannelsWithoutDeletingRoutesOrManualBindings
 	if _, err := db.Exec("UPDATE token_model_availability SET available = ? WHERE token_id = ?", true, tokenID); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, opts)
+	restored, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, opts)
 	if err != nil || restored.RoutesCreated != 0 || restored.ChannelsInserted != 1 {
 		t.Fatalf("model return churned route identity: %+v %v", restored, err)
 	}
@@ -157,7 +157,7 @@ func TestAutomaticModelRoutesSkipNonLiteralAndUnusableSources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{CreateModelRoutes: true})
+	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{CreateModelRoutes: true})
 	if err != nil || stats.RoutesCreated != 1 || stats.UnsafeModelsSkipped != 2 {
 		t.Fatalf("invalid model route creation: %+v %v", stats, err)
 	}
@@ -181,7 +181,7 @@ func TestAutomaticModelRoutesIncludeAccountRelayAndOAuthModels(t *testing.T) {
 			}
 		}
 	}
-	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{CreateModelRoutes: true})
+	stats, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{CreateModelRoutes: true})
 	if err != nil || stats.RoutesCreated != 2 || stats.ChannelsInserted != 2 {
 		t.Fatalf("credential capabilities not respected: %+v %v", stats, err)
 	}
@@ -197,7 +197,7 @@ func TestAutomaticModelRoutesConcurrentRebuildDoesNotDuplicate(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{CreateModelRoutes: true})
+			_, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{CreateModelRoutes: true})
 			errors <- err
 		}()
 	}
@@ -226,13 +226,13 @@ func TestRebuildDoesNotRecycleStaleAutomaticChannelsBetweenExactRoutes(t *testin
 			t.Fatal(err)
 		}
 	}
-	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{}); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("UPDATE token_model_availability SET available = ? WHERE token_id = ?", false, tokenID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{}); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var remaining int
@@ -249,7 +249,7 @@ func TestRebuildDoesNotRecycleStaleAutomaticChannelsBetweenExactRoutes(t *testin
 	if _, err := db.Exec("INSERT INTO route_channels (route_id, account_id, token_id, source_model, manual_override, enabled) VALUES (?, ?, ?, 'gpt-4o', ?, ?)", firstID, accountID, tokenID, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{}); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Get(&remaining, "SELECT COUNT(*) FROM route_channels"); err != nil {
@@ -261,7 +261,7 @@ func TestRebuildDoesNotRecycleStaleAutomaticChannelsBetweenExactRoutes(t *testin
 	if _, err := db.Exec("DELETE FROM route_channels WHERE manual_override = ?", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db.DB, RebuildOptions{}); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailabilityWithOptions(context.Background(), db, RebuildOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Get(&remaining, "SELECT COUNT(*) FROM route_channels"); err != nil {

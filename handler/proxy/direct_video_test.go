@@ -26,7 +26,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *httptest.Server, func()) {
+func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *httptest.Server, func() *store.DB) {
 	t.Helper()
 	dsn := filepath.Join(t.TempDir(), "video.db")
 	if dialect == store.DialectPostgres {
@@ -113,7 +113,7 @@ func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *
 	t.Cleanup(server.Close)
 	// Reopen a separate connection and rebuild the router, as another worker or
 	// restarted process would; no task is restored from the process-local cache.
-	reopen := func() {
+	reopen := func() *store.DB {
 		peer, err := store.Open(dialect, dsn, false)
 		if err != nil {
 			t.Fatal(err)
@@ -124,6 +124,7 @@ func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *
 		videoTaskStoreMu.Lock()
 		clear(videoTaskStore)
 		videoTaskStoreMu.Unlock()
+		return peer
 	}
 	return db, server, reopen
 }

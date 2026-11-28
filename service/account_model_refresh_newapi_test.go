@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 type newAPIRefreshFixture struct {
@@ -74,7 +74,7 @@ func startNewAPIRefreshFixture(t *testing.T, relayToken, accessToken string, rel
 	return f
 }
 
-func seedNewAPIAccountCredentials(t *testing.T, db *sqlx.DB, siteID int64, apiToken, accessToken string) (accountID, relayTokenID int64) {
+func seedNewAPIAccountCredentials(t *testing.T, db *store.DB, siteID int64, apiToken, accessToken string) (accountID, relayTokenID int64) {
 	t.Helper()
 	now := time.Now().UTC().Format(time.RFC3339)
 

@@ -5,13 +5,13 @@ import (
 	"fmt"
 
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // PopulateRouteChannelsByModelPattern is the create-path helper: insert automatic
 // channels for a newly created pattern route without wiping existing rows.
-func PopulateRouteChannelsByModelPattern(ctx context.Context, db *sqlx.DB, routeID int64, modelPattern string) (inserted int, err error) {
-	if db == nil {
+func PopulateRouteChannelsByModelPattern(ctx context.Context, db *store.DB, routeID int64, modelPattern string) (inserted int, err error) {
+	if db == nil || db.DB == nil {
 		return 0, fmt.Errorf("populate channels: db is nil")
 	}
 	routeRebuildMu.Lock()
@@ -38,7 +38,7 @@ func PopulateRouteChannelsByModelPattern(ctx context.Context, db *sqlx.DB, route
 	return inserted, nil
 }
 
-func rebuildAutomaticRouteChannelsByModelPattern(ctx context.Context, db *sqlx.DB, routeID int64, modelPattern string, opts RebuildOptions) (inserted, removed, kept int, err error) {
+func rebuildAutomaticRouteChannelsByModelPattern(ctx context.Context, db *store.DB, routeID int64, modelPattern string, opts RebuildOptions) (inserted, removed, kept int, err error) {
 	desired, err := collectDesiredChannels(ctx, db, routeID, modelPattern)
 	if err != nil {
 		return 0, 0, 0, err
@@ -56,8 +56,8 @@ func rebuildAutomaticRouteChannelsByModelPattern(ctx context.Context, db *sqlx.D
 	}
 	var rows []existingRow
 	if err := db.SelectContext(ctx, &rows,
-		db.Rebind(`SELECT id, account_id, token_id, source_model, manual_override
-		 FROM route_channels WHERE route_id = ?`), routeID); err != nil {
+		`SELECT id, account_id, token_id, source_model, manual_override
+		 FROM route_channels WHERE route_id = ?`, routeID); err != nil {
 		return 0, 0, 0, fmt.Errorf("load route_channels: %w", err)
 	}
 
@@ -91,7 +91,7 @@ func rebuildAutomaticRouteChannelsByModelPattern(ctx context.Context, db *sqlx.D
 			kept++
 			continue
 		}
-		if _, err := db.ExecContext(ctx, db.Rebind(`DELETE FROM route_channels WHERE id = ?`), row.ID); err != nil {
+		if _, err := db.ExecContext(ctx, `DELETE FROM route_channels WHERE id = ?`, row.ID); err != nil {
 			return inserted, removed, kept, fmt.Errorf("delete stale channel %d: %w", row.ID, err)
 		}
 		removed++
@@ -109,7 +109,7 @@ func rebuildAutomaticRouteChannelsByModelPattern(ctx context.Context, db *sqlx.D
 	return inserted, removed, kept, nil
 }
 
-func loadRouteChannelKeys(ctx context.Context, db *sqlx.DB, routeID int64) (map[channelIdentity]struct{}, error) {
+func loadRouteChannelKeys(ctx context.Context, db *store.DB, routeID int64) (map[channelIdentity]struct{}, error) {
 	type row struct {
 		AccountID   int64   `db:"account_id"`
 		TokenID     *int64  `db:"token_id"`
@@ -117,7 +117,7 @@ func loadRouteChannelKeys(ctx context.Context, db *sqlx.DB, routeID int64) (map[
 	}
 	var rows []row
 	if err := db.SelectContext(ctx, &rows,
-		db.Rebind(`SELECT account_id, token_id, source_model FROM route_channels WHERE route_id = ?`), routeID); err != nil {
+		`SELECT account_id, token_id, source_model FROM route_channels WHERE route_id = ?`, routeID); err != nil {
 		return nil, err
 	}
 	out := make(map[channelIdentity]struct{}, len(rows))
@@ -127,11 +127,11 @@ func loadRouteChannelKeys(ctx context.Context, db *sqlx.DB, routeID int64) (map[
 	return out, nil
 }
 
-func insertAutoChannel(ctx context.Context, db *sqlx.DB, routeID int64, cand desiredChannel) error {
+func insertAutoChannel(ctx context.Context, db *store.DB, routeID int64, cand desiredChannel) error {
 	_, err := db.ExecContext(ctx,
-		db.Rebind(`INSERT INTO route_channels
+		`INSERT INTO route_channels
 			(route_id, account_id, token_id, source_model, priority, weight, enabled, manual_override)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		routeID, cand.AccountID, cand.TokenID, cand.SourceModel,
 		cand.Priority, cand.Weight, cand.Enabled, false,
 	)

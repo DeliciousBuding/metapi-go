@@ -39,7 +39,7 @@ func (h *accountTokensHandler) batchTokens(w http.ResponseWriter, r *http.Reques
 	for _, rawID := range body.IDs {
 		id := int64(rawID)
 
-		existing, err := service.GetTokenByID(h.db.DB, id)
+		existing, err := service.GetTokenByID(h.db, id)
 		if err != nil {
 			failedItems = append(failedItems, map[string]any{"id": id, "message": "Token not found"})
 			continue
@@ -78,7 +78,7 @@ func (h *accountTokensHandler) batchTokens(w http.ResponseWriter, r *http.Reques
 			}
 
 			if existing.IsDefault && action == "disable" {
-				if _, err := service.RepairDefaultToken(h.db.DB, existing.AccountID); err != nil {
+				if _, err := service.RepairDefaultToken(h.db, existing.AccountID); err != nil {
 					slog.Error("Default token repair failed", "err", err, "account_id", existing.AccountID)
 					failedItems = append(failedItems, map[string]any{"id": id, "message": "Default token repair failed"})
 					continue
@@ -107,7 +107,7 @@ func (h *accountTokensHandler) updateToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	existing, err := service.GetTokenByID(h.db.DB, tokenID)
+	existing, err := service.GetTokenByID(h.db, tokenID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeTokenNotFound, "token not found")
 		return
@@ -167,13 +167,13 @@ func (h *accountTokensHandler) updateToken(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	if err := service.UpdateTokenFields(h.db.DB, tokenID, updates); err != nil {
+	if err := service.UpdateTokenFields(h.db, tokenID, updates); err != nil {
 		writeError(w, http.StatusInternalServerError, "update failed")
 		return
 	}
 
 	// Refresh and handle default logic
-	latest, err := service.GetTokenByID(h.db.DB, tokenID)
+	latest, err := service.GetTokenByID(h.db, tokenID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "update failed")
 		return
@@ -184,7 +184,7 @@ func (h *accountTokensHandler) updateToken(w http.ResponseWriter, r *http.Reques
 	}
 
 	if body.IsDefault != nil && *body.IsDefault && service.IsUsableAccountToken(latest) {
-		if ok, err := service.SetDefaultToken(h.db.DB, tokenID); err != nil {
+		if ok, err := service.SetDefaultToken(h.db, tokenID); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to set default token")
 			return
 		} else if !ok {
@@ -192,7 +192,7 @@ func (h *accountTokensHandler) updateToken(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	} else if latest.IsDefault && service.IsUsableAccountToken(latest) {
-		if ok, err := service.SetDefaultToken(h.db.DB, tokenID); err != nil {
+		if ok, err := service.SetDefaultToken(h.db, tokenID); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to set default token")
 			return
 		} else if !ok {
@@ -200,18 +200,18 @@ func (h *accountTokensHandler) updateToken(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	} else if existing.IsDefault && !service.IsUsableAccountToken(latest) {
-		if _, err := service.RepairDefaultToken(h.db.DB, existing.AccountID); err != nil {
+		if _, err := service.RepairDefaultToken(h.db, existing.AccountID); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to repair the default token")
 			return
 		}
 	} else if body.IsDefault != nil && !(*body.IsDefault) && existing.IsDefault {
-		if _, err := service.RepairDefaultToken(h.db.DB, existing.AccountID); err != nil {
+		if _, err := service.RepairDefaultToken(h.db, existing.AccountID); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to repair the default token")
 			return
 		}
 	}
 
-	latest, err = service.GetTokenByID(h.db.DB, tokenID)
+	latest, err = service.GetTokenByID(h.db, tokenID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to read tokens")
 		return
@@ -228,7 +228,7 @@ func (h *accountTokensHandler) deleteToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	token, err := service.GetTokenByID(h.db.DB, tokenID)
+	token, err := service.GetTokenByID(h.db, tokenID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeTokenNotFound, "token not found")
 		return
@@ -267,7 +267,7 @@ func (h *accountTokensHandler) deleteTokenWithUpstream(ctx context.Context, toke
 
 	row, err := service.GetAccountWithSiteByID(h.db.DB, token.AccountID)
 	if err != nil {
-		return service.DeleteTokenByID(h.db.DB, token.ID)
+		return service.DeleteTokenByID(h.db, token.ID)
 	}
 
 	if !shouldSkipUpstream {
@@ -286,5 +286,5 @@ func (h *accountTokensHandler) deleteTokenWithUpstream(ctx context.Context, toke
 		}
 	}
 
-	return service.DeleteTokenByID(h.db.DB, token.ID)
+	return service.DeleteTokenByID(h.db, token.ID)
 }

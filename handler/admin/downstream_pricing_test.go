@@ -96,7 +96,7 @@ func seedDownstreamPricing(t *testing.T, db *store.DB) downstreamPricingFixture 
 		{fixture.accountTwoID, "model-b"},
 	} {
 		payload := `{"models":[{"model":"` + row.model + `","quotaType":0,"modelRatio":1,"completionRatio":2,"groups":["default"],"billingMode":"","billingExpression":""}],"usableGroups":{"default":"Standard"},"groupRatios":{"default":1}}`
-		if err := store.SaveAccountPricing(context.Background(), db.DB, store.AccountPricingSnapshot{
+		if err := store.SaveAccountPricing(context.Background(), db, store.AccountPricingSnapshot{
 			AccountID: row.accountID,
 			Payload:   payload,
 			FetchedAt: "2026-10-18T02:00:00Z",

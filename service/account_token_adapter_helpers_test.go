@@ -86,7 +86,7 @@ func TestSyncTokensFromUpstream_CreatesAndUpdates(t *testing.T) {
 	// existing ready token should be updated, not duplicated
 	_ = createTestAccountToken(t, db, accountID, "old-name", "sk-keep", true)
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing([]UpstreamAPIToken{
+	result, err := SyncTokensFromUpstream(db, accountID, testTokenListing([]UpstreamAPIToken{
 		{Name: "upstream-name", Key: "sk-keep", Enabled: false, TokenGroup: "vip"},
 		{Name: "new-one", Key: "sk-new", Enabled: true, TokenGroup: "default"},
 	}, false))
@@ -136,7 +136,7 @@ func TestGetTokenGroups_PrefersUpstream(t *testing.T) {
 	}
 
 	adp := &stubTokenAdapter{groups: []string{" vip ", "vip", "default", " "}}
-	got, err := GetTokenGroups(context.Background(), db.DB, accountID, adp, "https://groups.example.com", "session-token", nil, nil)
+	got, err := GetTokenGroups(context.Background(), db, accountID, adp, "https://groups.example.com", "session-token", nil, nil)
 	if err != nil {
 		t.Fatalf("GetTokenGroups: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestGetTokenGroups_FallbackOnErrorEmptyNilAdapter(t *testing.T) {
 
 	// adapter error → local
 	errAdp := &stubTokenAdapter{groupsErr: context.DeadlineExceeded}
-	got, err := GetTokenGroups(context.Background(), db.DB, accountID, errAdp, "https://x", "session-token", nil, nil)
+	got, err := GetTokenGroups(context.Background(), db, accountID, errAdp, "https://x", "session-token", nil, nil)
 	if err != nil {
 		t.Fatalf("error path: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestGetTokenGroups_FallbackOnErrorEmptyNilAdapter(t *testing.T) {
 
 	// empty upstream → local
 	emptyAdp := &stubTokenAdapter{groups: []string{"", "  "}}
-	got, err = GetTokenGroups(context.Background(), db.DB, accountID, emptyAdp, "https://x", "session-token", nil, nil)
+	got, err = GetTokenGroups(context.Background(), db, accountID, emptyAdp, "https://x", "session-token", nil, nil)
 	if err != nil {
 		t.Fatalf("empty path: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestGetTokenGroups_FallbackOnErrorEmptyNilAdapter(t *testing.T) {
 	}
 
 	// nil adapter → local, no panic
-	got, err = GetTokenGroups(context.Background(), db.DB, accountID, nil, "https://x", "session-token", nil, nil)
+	got, err = GetTokenGroups(context.Background(), db, accountID, nil, "https://x", "session-token", nil, nil)
 	if err != nil {
 		t.Fatalf("nil adapter path: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestGetTokenGroups_FallbackOnErrorEmptyNilAdapter(t *testing.T) {
 
 	// missing access token → local without calling adapter
 	skipAdp := &stubTokenAdapter{groups: []string{"should-not-use"}}
-	got, err = GetTokenGroups(context.Background(), db.DB, accountID, skipAdp, "https://x", "  ", nil, nil)
+	got, err = GetTokenGroups(context.Background(), db, accountID, skipAdp, "https://x", "  ", nil, nil)
 	if err != nil {
 		t.Fatalf("no access token path: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestGetTokenGroups_FallbackOnErrorEmptyNilAdapter(t *testing.T) {
 
 	// no local rows → default
 	emptyAccount := createTestAccount(t, db, siteID, strPtr("u2"), "session-token")
-	got, err = GetTokenGroups(context.Background(), db.DB, emptyAccount, nil, "https://x", "", nil, nil)
+	got, err = GetTokenGroups(context.Background(), db, emptyAccount, nil, "https://x", "", nil, nil)
 	if err != nil {
 		t.Fatalf("empty local path: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestSyncTokensFromUpstream_MaskedKeySyncIsIdempotent(t *testing.T) {
 		t.Fatalf("FetchUpstreamAPITokens: %v", err)
 	}
 
-	first, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing(tokens, false))
+	first, err := SyncTokensFromUpstream(db, accountID, testTokenListing(tokens, false))
 	if err != nil {
 		t.Fatalf("first SyncTokensFromUpstream: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestSyncTokensFromUpstream_MaskedKeySyncIsIdempotent(t *testing.T) {
 		t.Fatalf("first sync created = %d, want 1", first.Created)
 	}
 
-	second, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing(tokens, false))
+	second, err := SyncTokensFromUpstream(db, accountID, testTokenListing(tokens, false))
 	if err != nil {
 		t.Fatalf("second SyncTokensFromUpstream: %v", err)
 	}

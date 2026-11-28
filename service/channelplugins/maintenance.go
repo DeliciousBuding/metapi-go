@@ -14,7 +14,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin/contract"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 var (
@@ -50,7 +49,7 @@ type MaintenanceResult struct {
 // database lock proves old hosts have stopped their network operations. Only
 // the standalone offline CLI calls the apply path; there is no HTTP endpoint.
 // The caller must stop ALL instances and preserve a backup before applying.
-func MaintainArchivedVersions(ctx context.Context, db *sqlx.DB, plan MaintenancePlan, apply, allInstancesStopped bool) (MaintenanceResult, error) {
+func MaintainArchivedVersions(ctx context.Context, db *store.DB, plan MaintenancePlan, apply, allInstancesStopped bool) (MaintenanceResult, error) {
 	var result MaintenanceResult
 	if apply && !allInstancesStopped {
 		return result, ErrMaintenanceOffline
@@ -134,7 +133,7 @@ func MaintainArchivedVersions(ctx context.Context, db *sqlx.DB, plan Maintenance
 // Inspect only explicitly named rows. The returned digest is over the full
 // non-credential row snapshot, not just its reference, so delete/recreate and
 // changes to model, timestamps, ownership or accounting invalidate the plan.
-func InspectMaintenancePlan(ctx context.Context, db *sqlx.DB, archives []MaintenanceVersion, captureIDs []string) (MaintenancePlan, error) {
+func InspectMaintenancePlan(ctx context.Context, db *store.DB, archives []MaintenanceVersion, captureIDs []string) (MaintenancePlan, error) {
 	plan := MaintenancePlan{Archives: archives, Captures: []MaintenanceCapture{}}
 	for _, id := range captureIDs {
 		plan.Captures = append(plan.Captures, MaintenanceCapture{ID: id, SnapshotSHA256: strings.Repeat("0", 64)})
@@ -227,7 +226,7 @@ func captureDigest(row maintenanceCaptureRow) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func loadMaintenanceCapture(ctx context.Context, tx *sqlx.Tx, id string, lock bool) (maintenanceCaptureRow, store.ChannelPluginVersionReference, error) {
+func loadMaintenanceCapture(ctx context.Context, tx store.RowGetter, id string, lock bool) (maintenanceCaptureRow, store.ChannelPluginVersionReference, error) {
 	var row maintenanceCaptureRow
 	var ref store.ChannelPluginVersionReference
 	query := `SELECT id,public_id,direct_identity,accounting_state,requested_model,actual_model,channel_id,account_id,owner,status_snapshot,upstream_response_meta,last_upstream_status,last_polled_at,created_at,updated_at FROM proxy_video_tasks WHERE public_id=? AND upstream_video_id='' AND site_url='' AND token_value=''`

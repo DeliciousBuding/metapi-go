@@ -33,7 +33,7 @@ func refreshChannelFixture(t *testing.T, dialect string, models *[]string) (*sto
 	}))
 	t.Cleanup(server.Close)
 
-	out, err := upstream.Connect(t.Context(), db.DB, connectInput(server.URL))
+	out, err := upstream.Connect(t.Context(), db, connectInput(server.URL))
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -79,11 +79,11 @@ func TestProviderCatalogUsesHooksAndAuthoritativePagination(t *testing.T) {
 				if mode == "wrong-path" {
 					source = strings.Replace(source, `method:"GET",headers`, `method:"GET",path:"/other",headers`, 1)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "catalog", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "catalog", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				binding := &store.DirectProviderBinding{Key: "catalog", Protocols: []string{"chat"}, Catalog: &store.DirectCatalogEndpoint{URL: server.URL + "/inventory", Auth: store.DirectAuthBearer, CursorParameter: "cursor"}}
-				id, err := upstream.CreateChannel(t.Context(), db.DB, upstream.ChannelCreate{Name: "Catalog", Provider: "custom", Dialect: "generic", Enabled: true, BaseURL: server.URL, Endpoints: store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: server.URL + "/v1/chat/completions", Auth: store.DirectAuthBearer}}, RequestConfig: store.DirectRequestConfig{Provider: binding}})
+				id, err := upstream.CreateChannel(t.Context(), db, upstream.ChannelCreate{Name: "Catalog", Provider: "custom", Dialect: "generic", Enabled: true, BaseURL: server.URL, Endpoints: store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: server.URL + "/v1/chat/completions", Auth: store.DirectAuthBearer}}, RequestConfig: store.DirectRequestConfig{Provider: binding}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -93,7 +93,7 @@ func TestProviderCatalogUsesHooksAndAuthoritativePagination(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
-				preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, id, nil)
+				preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, id, nil)
 				if mode == "repeated-cursor" || mode == "wrong-path" || mode == "reject-page" {
 					if err == nil {
 						t.Fatal("invalid pagination/target produced a partial preview")
@@ -125,7 +125,7 @@ func TestProviderCatalogUsesHooksAndAuthoritativePagination(t *testing.T) {
 					t.Fatalf("preview wrote catalog: %d %v", models, err)
 				}
 				if mode == "stale-code" {
-					if _, err := channelplugins.Save(t.Context(), db.DB, "catalog", strings.ReplaceAll(source, `version:"1.0.0"`, `version:"1.0.1"`), true, 1); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "catalog", strings.ReplaceAll(source, `version:"1.0.0"`, `version:"1.0.1"`), true, 1); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -134,7 +134,7 @@ func TestProviderCatalogUsesHooksAndAuthoritativePagination(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				result, err := upstream.ApplyCatalogRefresh(t.Context(), db.DB, id, preview.BasisToken, nil)
+				result, err := upstream.ApplyCatalogRefresh(t.Context(), db, id, preview.BasisToken, nil)
 				if mode == "stale-code" || mode == "stale-config" {
 					var domain *upstream.Error
 					if !errors.As(err, &domain) || domain.Status != 409 {
@@ -177,7 +177,7 @@ func TestCatalogRefreshPreviewApplyRoundTrip(t *testing.T) {
 			// Upstream drops m1, adds m4.
 			live = []string{"m2", "m4"}
 
-			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 			if err != nil {
 				t.Fatalf("preview: %v", err)
 			}
@@ -197,7 +197,7 @@ func TestCatalogRefreshPreviewApplyRoundTrip(t *testing.T) {
 				t.Fatalf("manual: only=%#v legacy=%d", preview.ManualOnly, preview.LegacyNativeCount)
 			}
 
-			applied, err := upstream.ApplyCatalogRefresh(t.Context(), db.DB, channelID, preview.BasisToken, nil)
+			applied, err := upstream.ApplyCatalogRefresh(t.Context(), db, channelID, preview.BasisToken, nil)
 			if err != nil {
 				t.Fatalf("apply: %v", err)
 			}
@@ -238,7 +238,7 @@ func TestCatalogRefreshPreviewApplyRoundTrip(t *testing.T) {
 			}
 
 			// A fresh preview after apply: m1 is history (offline), not actionable stale.
-			after, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+			after, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 			if err != nil {
 				t.Fatalf("second preview: %v", err)
 			}
@@ -253,7 +253,7 @@ func TestCatalogRefreshPreviewApplyRoundTrip(t *testing.T) {
 			}
 
 			// Same token twice: the basis moved, so the second apply is refused.
-			if _, err := upstream.ApplyCatalogRefresh(t.Context(), db.DB, channelID, preview.BasisToken, nil); err == nil {
+			if _, err := upstream.ApplyCatalogRefresh(t.Context(), db, channelID, preview.BasisToken, nil); err == nil {
 				t.Fatal("re-apply with a spent basis token must fail")
 			} else {
 				var domain *upstream.Error
@@ -271,7 +271,7 @@ func TestCatalogRefreshApplyRejectsStaleBasis(t *testing.T) {
 			live := []string{"m1"}
 			db, channelID := refreshChannelFixture(t, dialect, &live)
 
-			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+			preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 			if err != nil {
 				t.Fatalf("preview: %v", err)
 			}
@@ -279,7 +279,7 @@ func TestCatalogRefreshApplyRejectsStaleBasis(t *testing.T) {
 			if _, err := upstream.CreateModels(t.Context(), db.DB, channelID, upstream.ModelsCreate{Name: strPtr("concurrent-edit")}); err != nil {
 				t.Fatal(err)
 			}
-			_, err = upstream.ApplyCatalogRefresh(t.Context(), db.DB, channelID, preview.BasisToken, nil)
+			_, err = upstream.ApplyCatalogRefresh(t.Context(), db, channelID, preview.BasisToken, nil)
 			var domain *upstream.Error
 			if !errors.As(err, &domain) || domain.Status != 409 {
 				t.Fatalf("stale basis: got %v, want 409", err)
@@ -294,7 +294,7 @@ func TestCatalogRefreshDiscoveryEmptyCatalog(t *testing.T) {
 	live = nil // httptest now serves an empty catalog
 	// An empty authoritative catalog is a valid observation: everything
 	// discovered is stale, manual rows stay untouched.
-	preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+	preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 	if err != nil {
 		t.Fatalf("empty catalog preview: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestCatalogRefreshGCPCredentialResolution(t *testing.T) {
 					fmt.Fprint(w, `{"data":[{"id":"m1"}]}`)
 				}))
 				t.Cleanup(server.Close)
-				out, err := upstream.Connect(t.Context(), db.DB, connectInput(server.URL))
+				out, err := upstream.Connect(t.Context(), db, connectInput(server.URL))
 				if err != nil {
 					t.Fatalf("connect: %v", err)
 				}
@@ -333,7 +333,7 @@ func TestCatalogRefreshGCPCredentialResolution(t *testing.T) {
 				resolve := func(ctx context.Context, credentialID int64, proxyURL *string) (string, error) {
 					return "fixture-gcp-token", nil
 				}
-				if _, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, resolve); err != nil {
+				if _, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, resolve); err != nil {
 					t.Fatalf("preview: %v", err)
 				}
 				if got, _ := seenAuth.Load().(string); got != "Bearer fixture-gcp-token" {
@@ -347,7 +347,7 @@ func TestCatalogRefreshGCPCredentialResolution(t *testing.T) {
 				resolve := func(ctx context.Context, credentialID int64, proxyURL *string) (string, error) {
 					return "", errors.New("material rejected")
 				}
-				_, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, resolve)
+				_, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, resolve)
 				if err == nil || !strings.Contains(err.Error(), "token exchange failed") {
 					t.Fatalf("preview error: %v", err)
 				}
@@ -356,7 +356,7 @@ func TestCatalogRefreshGCPCredentialResolution(t *testing.T) {
 			t.Run("no resolver reports no usable credential", func(t *testing.T) {
 				var seenAuth atomic.Value
 				db, channelID := setup(t, &seenAuth)
-				_, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+				_, err := upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 				if err == nil || !strings.Contains(err.Error(), "no enabled credential") {
 					t.Fatalf("preview error: %v", err)
 				}

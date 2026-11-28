@@ -73,7 +73,7 @@ func (h *upstreamCatalogHandler) createChannel(w http.ResponseWriter, r *http.Re
 	if in.Dialect == "" {
 		in.Dialect = "generic"
 	}
-	if err := channelplugins.FillDefaults(r.Context(), h.db.DB, in.BaseURL, &in.Endpoints, &in.RequestConfig); err != nil {
+	if err := channelplugins.FillDefaults(r.Context(), h.db, in.BaseURL, &in.Endpoints, &in.RequestConfig); err != nil {
 		catalogError(w, err)
 		return
 	}
@@ -86,7 +86,7 @@ func (h *upstreamCatalogHandler) createChannel(w http.ResponseWriter, r *http.Re
 		writeError(w, 400, err.Error())
 		return
 	}
-	id, err := upstream.CreateChannel(r.Context(), h.db.DB, in)
+	id, err := upstream.CreateChannel(r.Context(), h.db, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -157,7 +157,7 @@ func (h *upstreamCatalogHandler) refreshModelsPreview(w http.ResponseWriter, r *
 	if !ok {
 		return
 	}
-	out, err := upstream.PreviewCatalogRefresh(r.Context(), h.db.DB, id, h.discoveryCredentialResolver)
+	out, err := upstream.PreviewCatalogRefresh(r.Context(), h.db, id, h.discoveryCredentialResolver)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -178,7 +178,7 @@ func (h *upstreamCatalogHandler) refreshModelsApply(w http.ResponseWriter, r *ht
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.ApplyCatalogRefresh(r.Context(), h.db.DB, id, in.BasisToken, h.discoveryCredentialResolver)
+	out, err := upstream.ApplyCatalogRefresh(r.Context(), h.db, id, in.BasisToken, h.discoveryCredentialResolver)
 	if err != nil {
 		catalogError(w, err)
 		return

@@ -81,7 +81,7 @@ func TestCatalogDiscoveryCustomHeadersKeepEndpointAuthentication(t *testing.T) {
 						{"header_key":"Proxy-Authorization","header_value":"fixture-unselected"},
 						{"header_key":"X-Metapi-Responses-Only","header_value":"1"}
 					]`
-					out, err := upstream.Connect(t.Context(), db.DB, input)
+					out, err := upstream.Connect(t.Context(), db, input)
 					if err != nil || out.ModelCount != 1 || out.Discovery.Status != "discovered" {
 						t.Fatalf("tenant catalog connect=%+v err=%v", out, err)
 					}
@@ -90,7 +90,7 @@ func TestCatalogDiscoveryCustomHeadersKeepEndpointAuthentication(t *testing.T) {
 					if _, err := db.Exec(db.Rebind(`UPDATE upstream_channels SET custom_header=? WHERE id=?`), input.Channel.CustomHeaders, out.ID); err != nil {
 						t.Fatal(err)
 					}
-					preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, out.ID, nil)
+					preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, out.ID, nil)
 					if err != nil || strings.Join(preview.Kept, ",") != "tenant-model" || requests.Load() != 2 {
 						t.Fatalf("tenant catalog refresh=%+v requests=%d err=%v", preview, requests.Load(), err)
 					}
@@ -129,14 +129,14 @@ func TestCatalogFallbackAndPaginationKeepCustomHeaders(t *testing.T) {
 	input.Channel.Endpoints.Responses = nil
 	input.Channel.Endpoints.Messages.URL = server.URL + "/fallback/v1/messages"
 	input.Channel.CustomHeaders = `[{"header_key":"X-Tenant","header_value":"fixture-tenant"},{"header_key":"Accept","header_value":"text/plain"},{"header_key":"Anthropic-Version","header_value":"unselected-version"}]`
-	out, err := upstream.Connect(t.Context(), db.DB, input)
+	out, err := upstream.Connect(t.Context(), db, input)
 	if err != nil || out.ModelCount != 2 {
 		t.Fatalf("tenant fallback connect=%+v err=%v", out, err)
 	}
 	if _, err := db.Exec(db.Rebind(`UPDATE upstream_channels SET custom_header=? WHERE id=?`), input.Channel.CustomHeaders, out.ID); err != nil {
 		t.Fatal(err)
 	}
-	preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, out.ID, nil)
+	preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, out.ID, nil)
 	if err != nil || strings.Join(preview.Kept, ",") != "first-model,second-model" || primary.Load() != 2 || pages.Load() != 4 {
 		t.Fatalf("tenant fallback refresh=%+v primary=%d pages=%d err=%v", preview, primary.Load(), pages.Load(), err)
 	}
@@ -170,7 +170,7 @@ func TestCatalogDiscoveryRejectsInvalidCustomHeaders(t *testing.T) {
 					input.RecommendedModels = []string{"must-not-hide-invalid-headers"}
 					var channelID int64
 					if operation == "refresh" {
-						out, err := upstream.Connect(t.Context(), db.DB, input)
+						out, err := upstream.Connect(t.Context(), db, input)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -184,9 +184,9 @@ func TestCatalogDiscoveryRejectsInvalidCustomHeaders(t *testing.T) {
 					var err error
 					if operation == "connect" {
 						input.Channel.CustomHeaders = test.raw
-						_, err = upstream.Connect(t.Context(), db.DB, input)
+						_, err = upstream.Connect(t.Context(), db, input)
 					} else {
-						_, err = upstream.PreviewCatalogRefresh(t.Context(), db.DB, channelID, nil)
+						_, err = upstream.PreviewCatalogRefresh(t.Context(), db, channelID, nil)
 					}
 					var domain *upstream.Error
 					if !errors.As(err, &domain) || domain.Status != 400 || domain.Message != "Invalid custom headers" {

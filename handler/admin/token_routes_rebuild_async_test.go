@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/service"
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
-	"github.com/jmoiron/sqlx"
 )
 
 func readRebuildEnvelope(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
@@ -55,7 +55,7 @@ func TestTokenRoutes_RebuildAsyncAcknowledgesAndDeduplicatesBeforeWorkCompletes(
 	started, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	var calls atomic.Int32
-	restore := service.SetModelRefreshSideEffectsForTest(func(ctx context.Context, db *sqlx.DB) (service.RouteRebuildStats, error) {
+	restore := service.SetModelRefreshSideEffectsForTest(func(ctx context.Context, db *store.DB) (service.RouteRebuildStats, error) {
 		if calls.Add(1) == 1 {
 			close(started)
 		}

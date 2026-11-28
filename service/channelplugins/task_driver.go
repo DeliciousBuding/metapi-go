@@ -11,7 +11,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin/contract"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // New persistent work captures and archives one installed program before I/O.
@@ -135,11 +134,7 @@ func (m *Manager) resolveTaskDriver(ctx context.Context, binding store.DirectPro
 // installation eligibility. Pin the executable and pending task under the
 // same catalog lock, after rechecking the current installation snapshot.
 func (m *Manager) captureTaskInvocation(ctx context.Context, key string, invocation DriverInvocation, currentFingerprint string, capture func(TaskCaptureTx, string) (string, error)) (DriverInvocation, error) {
-	db, ok := m.db.(*sqlx.DB)
-	if !ok {
-		return DriverInvocation{}, ErrUnavailable
-	}
-	tx, err := db.BeginTxx(ctx, nil)
+	tx, err := m.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return DriverInvocation{}, ErrUnavailable
 	}

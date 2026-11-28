@@ -711,7 +711,7 @@ func TestEdge_RebuildRoutesConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			service.RebuildRoutesBestEffort(db.DB)
+			service.RebuildRoutesBestEffort(db)
 		}()
 	}
 	wg.Wait()

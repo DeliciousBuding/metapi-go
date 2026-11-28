@@ -20,7 +20,7 @@ func TestProviderBindingQuickConnectUsesConfiguredCatalog(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := catalogTestDB(t, dialect, ":memory:")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "connect-driver", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "connect-driver", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			var requests int
@@ -62,7 +62,7 @@ func TestProviderDefaultsPersistWithoutOverwritingCustomEndpoints(t *testing.T) 
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := catalogTestDB(t, dialect, ":memory:")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "defaults", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "defaults", source, true, 0); err != nil {
 				t.Fatalf("valid provider defaults cannot be installed: %v", err)
 			}
 			router := catalogMux(db)
@@ -72,7 +72,7 @@ func TestProviderDefaultsPersistWithoutOverwritingCustomEndpoints(t *testing.T) 
 			if err := db.QueryRow(db.Rebind(`SELECT endpoint_config,request_config FROM upstream_channels WHERE id=?`), id).Scan(&endpoints, &requestConfig); err != nil || !strings.Contains(endpoints, "https://fixture.invalid/tenant/native/generate") || !strings.Contains(requestConfig, "https://fixture.invalid/tenant/inventory") {
 				t.Fatalf("defaults did not become saved configuration: %s %s %v", endpoints, requestConfig, err)
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "defaults", strings.ReplaceAll(source, "/native/generate", "/changed"), true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "defaults", strings.ReplaceAll(source, "/native/generate", "/changed"), true, 1); err != nil {
 				t.Fatal(err)
 			}
 			var unchanged string
@@ -94,7 +94,7 @@ func TestProviderBindingPatchPreservesPrivateOperations(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := catalogTestDB(t, dialect, ":memory:")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "vendor-driver", adminProviderSource, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "vendor-driver", adminProviderSource, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			router := catalogMux(db)

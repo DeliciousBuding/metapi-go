@@ -130,7 +130,7 @@ func (h *statsHandler) refreshPriceCompareAccount(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "invalid accountId")
 		return
 	}
-	if err := service.RefreshAccountPricing(r.Context(), h.db.DB, id); err != nil {
+	if err := service.RefreshAccountPricing(r.Context(), h.db, id); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}

@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
-
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Settings schema version bookkeeping. The settings table keeps the legacy
@@ -60,7 +58,7 @@ var failAfterWrites = -1
 
 // BuildPlan computes the append-only migration plan from the current settings
 // table. It never writes and never modifies legacy keys.
-func BuildPlan(db *sqlx.DB) (MigrationPlan, error) {
+func BuildPlan(db *store.DB) (MigrationPlan, error) {
 	settings, err := readSettings(db)
 	if err != nil {
 		return MigrationPlan{}, err
@@ -86,7 +84,7 @@ func BuildPlan(db *sqlx.DB) (MigrationPlan, error) {
 // Apply writes the pending v2 schedule keys and the schema version in a single
 // transaction. It only appends (never deletes or modifies legacy keys), skips
 // already-present v2 keys, and is a no-op when everything is already migrated.
-func Apply(db *sqlx.DB) (MigrationResult, error) {
+func Apply(db *store.DB) (MigrationResult, error) {
 	settings, err := readSettings(db)
 	if err != nil {
 		return MigrationResult{}, err
@@ -132,7 +130,7 @@ func Apply(db *sqlx.DB) (MigrationResult, error) {
 	return MigrationResult{MigrationPlan: plan, Applied: applied}, nil
 }
 
-func readSettings(db *sqlx.DB) (map[string]string, error) {
+func readSettings(db *store.DB) (map[string]string, error) {
 	rows, err := db.Query("SELECT key, value FROM settings")
 	if err != nil {
 		return nil, fmt.Errorf("settings migration: read settings: %w", err)
@@ -259,7 +257,12 @@ func buildCronItem(task, v2Key, legacyKey string, settings map[string]string) (M
 	}, true
 }
 
-func upsertScheduleTx(tx *sqlx.Tx, key string, value any) error {
+type scheduleWriter interface {
+	Rebind(string) string
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func upsertScheduleTx(tx scheduleWriter, key string, value any) error {
 	jsonValue, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("marshal %q: %w", key, err)

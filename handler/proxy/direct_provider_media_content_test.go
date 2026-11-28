@@ -66,11 +66,11 @@ func TestProviderMediaQueryThenContentIsCredentialFree(t *testing.T) {
 				if mode == "credential-injection" {
 					source = strings.Replace(source, `return {url:JSON.parse(i.body).vendor.url};`, `return {url:JSON.parse(i.body).vendor.url,headers:{Authorization:"forbidden"}};`, 1)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "media", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "media", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "media", Protocols: []string{"video"}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				code, _, body := videoHTTP(t, server, "POST", "/v1/videos", `{"model":"client-alias","prompt":"fixture"}`, "client-one")
 				var created struct {
 					ID string `json:"id"`

@@ -18,7 +18,7 @@ func TestStats_SQLiteModelPriceCompare_CurrentPricesPagination(t *testing.T) {
 			t.Fatal(err)
 		}
 		payload := `{"models":[{"model":"alpha","quotaType":0,"modelRatio":1,"completionRatio":2,"groups":["all"],"billingMode":"","billingExpression":""},{"model":"beta","quotaType":0,"modelRatio":0,"completionRatio":2,"groups":["all"],"billingMode":"","billingExpression":""}],"usableGroups":{"default":"Standard","special":"Discount"},"groupRatios":{"default":1,"special":0.5}}`
-		if err := store.SaveAccountPricing(context.Background(), db.DB, store.AccountPricingSnapshot{AccountID: id, Payload: payload, FetchedAt: "2026-10-18T02:00:00Z"}); err != nil {
+		if err := store.SaveAccountPricing(context.Background(), db, store.AccountPricingSnapshot{AccountID: id, Payload: payload, FetchedAt: "2026-10-18T02:00:00Z"}); err != nil {
 			t.Fatal(err)
 		}
 	}

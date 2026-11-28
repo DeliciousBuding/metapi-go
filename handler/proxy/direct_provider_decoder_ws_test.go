@@ -42,11 +42,11 @@ func TestProviderDecoderWebsocketUpgradeDisableAndOriginalUsage(t *testing.T) {
 			source := strings.ReplaceAll(providerDecoderSource, `"chat"`, `"responsesWebsocket"`)
 			source = strings.ReplaceAll(source, `observations:{chat:`, `observations:{responsesWebsocket:`)
 			source = strings.Replace(source, `return {method:"POST",body:i.body};`, `return {body:i.body};`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "decoder", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "decoder", Protocols: []string{"responsesWebsocket"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			ctx, conn := dialDirectResponsesGateway(t, "fixture-decoder-owner")
 			input := `{"type":"response.create","model":"client-alias","input":[{"role":"user","content":"hello"}],"max_output_tokens":16}`
 			writeWSMessage(t, ctx, conn, input)
@@ -67,7 +67,7 @@ func TestProviderDecoderWebsocketUpgradeDisableAndOriginalUsage(t *testing.T) {
 				t.Fatal("source model was lost")
 			}
 			failed := strings.Replace(source, `return {body:JSON.parse(i.body).vendor.native};`, `throw new Error("synthetic-private-decoder");`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", failed, true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "decoder", failed, true, 1); err != nil {
 				t.Fatal(err)
 			}
 			writeWSMessage(t, ctx, conn, input)
@@ -76,7 +76,7 @@ func TestProviderDecoderWebsocketUpgradeDisableAndOriginalUsage(t *testing.T) {
 				t.Fatalf("upgraded decoder failure was hidden: %+v", frame)
 			}
 			platformUsage(t, logs, "failed", 7, 2)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", failed, false, 2); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "decoder", failed, false, 2); err != nil {
 				t.Fatal(err)
 			}
 			writeWSMessage(t, ctx, conn, input)

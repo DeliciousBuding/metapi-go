@@ -74,7 +74,7 @@ func TestProviderImageRealHTTPCancellationStopsVendorAndSettlesOnce(t *testing.T
 				if stream {
 					source = streamingImageModule
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "image-operation", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				settings := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "image-operation", Protocols: []string{"imageGeneration"}, ImageQueries: map[string]store.DirectImageQueryEndpoint{"imageGeneration": {URL: vendor.URL + "/tasks/{taskId}", Auth: store.DirectAuthBearer}}}}
@@ -82,7 +82,7 @@ func TestProviderImageRealHTTPCancellationStopsVendorAndSettlesOnce(t *testing.T
 					t.Fatal(err)
 				}
 				cfg := getUpstreamConfig()
-				cfg.ChannelPlugins = channelplugins.New(db.DB)
+				cfg.ChannelPlugins = channelplugins.New(db)
 				entries := make(chan proxy.ProxyLogEntry, 2)
 				cfg.LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error { entries <- entry; return nil }
 				downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

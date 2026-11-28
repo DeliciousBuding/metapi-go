@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // ProbeFilterConfig gates the route-rebuild probe filter (#625).
@@ -37,7 +37,7 @@ type probeFailureKey struct {
 // It is intentionally a pure in-memory filter over the desired set; the caller
 // has not yet written any route_channels diff, so a rejected channel is simply
 // not materialised (soft isolation) rather than hard-disabled.
-func applyProbeFilter(ctx context.Context, db *sqlx.DB, desired map[channelIdentity]desiredChannel, opts RebuildOptions) error {
+func applyProbeFilter(ctx context.Context, db *store.DB, desired map[channelIdentity]desiredChannel, opts RebuildOptions) error {
 	if !opts.ProbeFilter.Enabled {
 		return nil
 	}
@@ -68,17 +68,17 @@ func applyProbeFilter(ctx context.Context, db *sqlx.DB, desired map[channelIdent
 // (account_id, model_name), marking only rows whose latest status is "failure".
 // MAX(id) is monotonically increasing with time (SERIAL/AUTOINCREMENT), so this
 // works on both SQLite and PostgreSQL without dialect-specific window syntax.
-func loadLatestProbeFailures(ctx context.Context, db *sqlx.DB) (map[probeFailureKey]bool, error) {
+func loadLatestProbeFailures(ctx context.Context, db *store.DB) (map[probeFailureKey]bool, error) {
 	type row struct {
 		AccountID int64  `db:"account_id"`
 		ModelName string `db:"model_name"`
 		Status    string `db:"status"`
 	}
 	var rows []row
-	if err := db.SelectContext(ctx, &rows, db.Rebind(`
+	if err := db.SelectContext(ctx, &rows, `
 		SELECT account_id, model_name, status
 		FROM model_probe_results
-		WHERE id IN (SELECT MAX(id) FROM model_probe_results GROUP BY account_id, model_name)`)); err != nil {
+		WHERE id IN (SELECT MAX(id) FROM model_probe_results GROUP BY account_id, model_name)`); err != nil {
 		return nil, fmt.Errorf("load latest probe results: %w", err)
 	}
 	out := make(map[probeFailureKey]bool, len(rows))

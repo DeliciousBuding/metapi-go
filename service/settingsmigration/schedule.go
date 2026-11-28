@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
-func SaveDualSchedule(db *sqlx.DB, legacyKey, cron, v2Key string, spec schedulespec.ScheduleSpec) error {
+func SaveDualSchedule(db *store.DB, legacyKey, cron, v2Key string, spec schedulespec.ScheduleSpec) error {
 	tx, err := db.Beginx()
 	if err != nil {
 		return fmt.Errorf("settings: begin dual schedule write: %w", err)
@@ -23,7 +23,7 @@ func SaveDualSchedule(db *sqlx.DB, legacyKey, cron, v2Key string, spec schedules
 	return tx.Commit()
 }
 
-func SaveCheckinSchedule(db *sqlx.DB, spec schedulespec.ScheduleSpec, mode, cron string, interval int, windowStart, windowEnd string) error {
+func SaveCheckinSchedule(db *store.DB, spec schedulespec.ScheduleSpec, mode, cron string, interval int, windowStart, windowEnd string) error {
 	tx, err := db.Beginx()
 	if err != nil {
 		return fmt.Errorf("settings: begin checkin schedule update: %w", err)

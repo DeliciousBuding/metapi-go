@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 type channelIdentity struct {
@@ -35,7 +35,7 @@ func channelKey(accountID int64, tokenID *int64, sourceModel *string) channelIde
 	return channelIdentity{AccountID: accountID, TokenID: tid, SourceModel: sm}
 }
 
-func collectDesiredChannels(ctx context.Context, db *sqlx.DB, routeID int64, modelPattern string) (map[channelIdentity]desiredChannel, error) {
+func collectDesiredChannels(ctx context.Context, db *store.DB, routeID int64, modelPattern string) (map[channelIdentity]desiredChannel, error) {
 	desired := make(map[channelIdentity]desiredChannel)
 	pattern := modelPattern
 
@@ -48,8 +48,8 @@ func collectDesiredChannels(ctx context.Context, db *sqlx.DB, routeID int64, mod
 	}
 	var exactRoutes []exactRoute
 	if err := db.SelectContext(ctx, &exactRoutes,
-		db.Rebind(`SELECT id, model_pattern FROM token_routes
-		 WHERE enabled = ? AND route_mode != ?`), true, "explicit_group"); err != nil {
+		`SELECT id, model_pattern FROM token_routes
+		 WHERE enabled = ? AND route_mode != ?`, true, "explicit_group"); err != nil {
 		return nil, fmt.Errorf("load exact routes: %w", err)
 	}
 	for _, er := range exactRoutes {
@@ -72,8 +72,8 @@ func collectDesiredChannels(ctx context.Context, db *sqlx.DB, routeID int64, mod
 		}
 		var channels []chRow
 		if err := db.SelectContext(ctx, &channels,
-			db.Rebind(`SELECT account_id, token_id, source_model, priority, weight, enabled
-			 FROM route_channels WHERE route_id = ? AND enabled = ? AND manual_override = ?`), er.ID, true, true); err != nil {
+			`SELECT account_id, token_id, source_model, priority, weight, enabled
+			 FROM route_channels WHERE route_id = ? AND enabled = ? AND manual_override = ?`, er.ID, true, true); err != nil {
 			return nil, fmt.Errorf("load channels for exact route %d: %w", er.ID, err)
 		}
 		for _, ch := range channels {
@@ -117,14 +117,14 @@ func collectDesiredChannels(ctx context.Context, db *sqlx.DB, routeID int64, mod
 	}
 	var tokenRows []tokenAvail
 	if err := db.SelectContext(ctx, &tokenRows,
-		db.Rebind(`SELECT tma.token_id, at.account_id, tma.model_name
+		`SELECT tma.token_id, at.account_id, tma.model_name
 		 FROM token_model_availability tma
 		 JOIN account_tokens at ON at.id = tma.token_id
 		 JOIN accounts a ON a.id = at.account_id
 		 WHERE tma.available = ?
 		   AND at.enabled = ?
 		   AND a.status = ?
-		   AND (at.value_status IS NULL OR at.value_status != ?)`),
+		   AND (at.value_status IS NULL OR at.value_status != ?)`,
 		true, true, "active", "expired"); err != nil {
 		return nil, fmt.Errorf("load token_model_availability: %w", err)
 	}
@@ -155,11 +155,11 @@ func collectDesiredChannels(ctx context.Context, db *sqlx.DB, routeID int64, mod
 	}
 	var modelRows []modelAvail
 	if err := db.SelectContext(ctx, &modelRows,
-		db.Rebind(`SELECT ma.account_id, ma.model_name
+		`SELECT ma.account_id, ma.model_name
 		 FROM model_availability ma
 		 JOIN accounts a ON a.id = ma.account_id
 		 WHERE ma.available = ?
-		   AND a.status = ?`), true, "active"); err != nil {
+		   AND a.status = ?`, true, "active"); err != nil {
 		return nil, fmt.Errorf("load model_availability: %w", err)
 	}
 	for _, row := range modelRows {

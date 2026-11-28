@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/platform"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // UpstreamAPIToken is a token payload returned by platform adapters during sync.
@@ -152,10 +152,10 @@ func NormalizeTokenGroups(groups []string) []string {
 }
 
 // GetLocalTokenGroups returns distinct token groups stored for the account.
-func GetLocalTokenGroups(db *sqlx.DB, accountID int64) ([]string, error) {
+func GetLocalTokenGroups(db *store.DB, accountID int64) ([]string, error) {
 	var groups []string
 	err := db.Select(&groups,
-		db.Rebind("SELECT DISTINCT COALESCE(token_group, 'default') FROM account_tokens WHERE account_id = ?"),
+		"SELECT DISTINCT COALESCE(token_group, 'default') FROM account_tokens WHERE account_id = ?",
 		accountID,
 	)
 	if err != nil {
@@ -170,7 +170,7 @@ func GetLocalTokenGroups(db *sqlx.DB, accountID int64) ([]string, error) {
 // upstream result. Upstream errors are swallowed so local groups remain usable.
 func GetTokenGroups(
 	ctx context.Context,
-	db *sqlx.DB,
+	db *store.DB,
 	accountID int64,
 	adapter platform.PlatformAdapter,
 	baseURL, accessToken string,

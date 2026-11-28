@@ -47,19 +47,19 @@ func TestPruneRequiresDurableContractAndNoPersistentReference(t *testing.T) {
 					if _, err = db.Exec(`INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,direct_identity) VALUES('prune-ref',?,'','',?)`, vendorID, identity); err != nil {
 						t.Fatal(err)
 					}
-					if err = channelplugins.PruneArchivedVersion(t.Context(), db.DB, "prune", program.Fingerprint()); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
+					if err = channelplugins.PruneArchivedVersion(t.Context(), db, "prune", program.Fingerprint()); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
 						t.Fatalf("persistent reference did not protect archive: %v", err)
 					}
 					if _, err = db.Exec(`DELETE FROM proxy_video_tasks WHERE public_id='prune-ref'`); err != nil {
 						t.Fatal(err)
 					}
 				}
-				err = channelplugins.PruneArchivedVersion(t.Context(), db.DB, "prune", program.Fingerprint())
+				err = channelplugins.PruneArchivedVersion(t.Context(), db, "prune", program.Fingerprint())
 				if durable {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if err = channelplugins.PruneArchivedVersion(t.Context(), db.DB, "prune", program.Fingerprint()); err != nil {
+					if err = channelplugins.PruneArchivedVersion(t.Context(), db, "prune", program.Fingerprint()); err != nil {
 						t.Fatalf("lost-confirmation retry was not idempotent: %v", err)
 					}
 				} else if !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
