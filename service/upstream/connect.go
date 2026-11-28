@@ -10,7 +10,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ConnectInput is prepared by the preset and credential owners. It is not an
@@ -81,13 +80,13 @@ func Connect(ctx context.Context, db *store.DB, in ConnectInput) (ConnectResult,
 	if channel.CustomHeaders == "" {
 		channel.CustomHeaders = "[]"
 	}
-	err = Write(ctx, db, func(tx *sqlx.Tx) error {
+	err = Write(ctx, db, func(tx *store.Tx) error {
 		var err error
 		if in.AutoName {
 			baseName := channel.Name
 			for suffix := 2; ; suffix++ {
 				var exists int
-				if err := tx.GetContext(ctx, &exists, tx.Rebind(`SELECT COUNT(*) FROM upstream_channels WHERE origin_key=? AND name=?`), NativeOrigin, channel.Name); err != nil {
+				if err := tx.GetContext(ctx, &exists, `SELECT COUNT(*) FROM upstream_channels WHERE origin_key=? AND name=?`, NativeOrigin, channel.Name); err != nil {
 					return err
 				}
 				if exists == 0 {
@@ -108,11 +107,11 @@ func Connect(ctx context.Context, db *store.DB, in ConnectInput) (ConnectResult,
 			return err
 		}
 		if channel.RequestConfig.Active() {
-			if _, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_channels SET request_config=? WHERE id=?`), channel.RequestConfig, out.ID); err != nil {
+			if _, err = tx.ExecContext(ctx, `UPDATE upstream_channels SET request_config=? WHERE id=?`, channel.RequestConfig, out.ID); err != nil {
 				return err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_channels SET stream_policy=? WHERE id=?`), store.NormalizeDirectStreamPolicy(channel.StreamPolicy), out.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE upstream_channels SET stream_policy=? WHERE id=?`, store.NormalizeDirectStreamPolicy(channel.StreamPolicy), out.ID); err != nil {
 			return err
 		}
 		credentialID, err := InsertNative(ctx, tx, "credentials", out.ID, "Default", in.Secret, true, in.CredentialKind, in.OAuthState)
@@ -120,7 +119,7 @@ func Connect(ctx context.Context, db *store.DB, in ConnectInput) (ConnectResult,
 			return err
 		}
 		if in.GCPServiceAccount != nil {
-			if _, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_credentials SET gcp_service_account=? WHERE id=?`), *in.GCPServiceAccount, credentialID); err != nil {
+			if _, err = tx.ExecContext(ctx, `UPDATE upstream_credentials SET gcp_service_account=? WHERE id=?`, *in.GCPServiceAccount, credentialID); err != nil {
 				return err
 			}
 		}
@@ -159,13 +158,13 @@ func Connect(ctx context.Context, db *store.DB, in ConnectInput) (ConnectResult,
 	return out, nil
 }
 
-func connectModelGroup(ctx context.Context, tx *sqlx.Tx, model string) (int64, error) {
+func connectModelGroup(ctx context.Context, tx *store.Tx, model string) (int64, error) {
 	var routes []struct {
 		ID      int64  `db:"id"`
 		Pattern string `db:"model_pattern"`
 		Mode    string `db:"route_mode"`
 	}
-	if err := tx.SelectContext(ctx, &routes, tx.Rebind(`SELECT id,model_pattern,route_mode FROM token_routes WHERE model_pattern=? OR display_name=? ORDER BY id`), model, model); err != nil {
+	if err := tx.SelectContext(ctx, &routes, `SELECT id,model_pattern,route_mode FROM token_routes WHERE model_pattern=? OR display_name=? ORDER BY id`, model, model); err != nil {
 		return 0, err
 	}
 	if len(routes) > 1 || len(routes) == 1 && (routes[0].Pattern != model || routes[0].Mode != "pattern") {
@@ -174,7 +173,7 @@ func connectModelGroup(ctx context.Context, tx *sqlx.Tx, model string) (int64, e
 	var routeID, groupID int64
 	if len(routes) == 1 {
 		routeID = routes[0].ID
-		err := tx.GetContext(ctx, &groupID, tx.Rebind(`SELECT group_id FROM upstream_route_groups WHERE route_id=?`), routeID)
+		err := tx.GetContext(ctx, &groupID, `SELECT group_id FROM upstream_route_groups WHERE route_id=?`, routeID)
 		if err == nil {
 			return groupID, nil
 		}
@@ -183,7 +182,7 @@ func connectModelGroup(ctx context.Context, tx *sqlx.Tx, model string) (int64, e
 		}
 	} else {
 		now := time.Now().UTC().Format(time.RFC3339)
-		if err := tx.GetContext(ctx, &routeID, tx.Rebind(`INSERT INTO token_routes (model_pattern,display_name,route_mode,routing_strategy,enabled,created_at,updated_at) VALUES (?,'','pattern','weighted',?,?,?) RETURNING id`), model, true, now, now); err != nil {
+		if err := tx.GetContext(ctx, &routeID, `INSERT INTO token_routes (model_pattern,display_name,route_mode,routing_strategy,enabled,created_at,updated_at) VALUES (?,'','pattern','weighted',?,?,?) RETURNING id`, model, true, now, now); err != nil {
 			return 0, err
 		}
 	}
@@ -191,7 +190,7 @@ func connectModelGroup(ctx context.Context, tx *sqlx.Tx, model string) (int64, e
 	// without creating competing exact routes or changing existing strategies.
 	name := model
 	var count int
-	if err := tx.GetContext(ctx, &count, tx.Rebind(`SELECT COUNT(*) FROM upstream_groups WHERE origin_key=? AND name=?`), NativeOrigin, name); err != nil {
+	if err := tx.GetContext(ctx, &count, `SELECT COUNT(*) FROM upstream_groups WHERE origin_key=? AND name=?`, NativeOrigin, name); err != nil {
 		return 0, err
 	}
 	if count != 0 {
@@ -202,6 +201,6 @@ func connectModelGroup(ctx context.Context, tx *sqlx.Tx, model string) (int64, e
 	if err != nil {
 		return 0, err
 	}
-	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO upstream_route_groups (route_id,group_id) VALUES (?,?)`), routeID, groupID)
+	_, err = tx.ExecContext(ctx, `INSERT INTO upstream_route_groups (route_id,group_id) VALUES (?,?)`, routeID, groupID)
 	return groupID, err
 }

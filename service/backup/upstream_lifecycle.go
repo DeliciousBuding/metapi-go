@@ -12,7 +12,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 var ErrImportedEntityConflict = errors.New("imported entity conflicts with existing ownership or mapping")
@@ -39,7 +38,7 @@ func importedUpsertError(entity string, err error) error {
 	return fmt.Errorf("write imported %s: %w", entity, err)
 }
 
-func sourceDeletionPlan(tx *sqlx.Tx, origin string, roots []upstream.Reference) (*upstream.DeletionPlan, error) {
+func sourceDeletionPlan(tx *store.Tx, origin string, roots []upstream.Reference) (*upstream.DeletionPlan, error) {
 	ctx := context.Background()
 	if err := upstream.ValidateSourceReferencesTx(ctx, tx, origin, roots); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrImportedEntityConflict, err)
@@ -53,8 +52,8 @@ func sourceDeletionPlan(tx *sqlx.Tx, origin string, roots []upstream.Reference) 
 	return plan, nil
 }
 
-func octopusDeletionPlan(tx *sqlx.Tx, db *store.DB, d *OctopusV5Dump, origin string) (*upstream.DeletionPlan, error) {
-	removed, err := octopusRemovals(tx, db, d, origin)
+func octopusDeletionPlan(tx *store.Tx, d *OctopusV5Dump, origin string) (*upstream.DeletionPlan, error) {
+	removed, err := octopusRemovals(tx, d, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +78,7 @@ func octopusRemovalCounts(p *upstream.DeletionPlan) map[string]int {
 	return counts
 }
 
-func mappedSourceDeletionPlan(tx *sqlx.Tx, origin string, keep map[string]map[int64]bool, owned map[string]map[int64]int64) (*upstream.DeletionPlan, error) {
+func mappedSourceDeletionPlan(tx *store.Tx, origin string, keep map[string]map[int64]bool, owned map[string]map[int64]int64) (*upstream.DeletionPlan, error) {
 	var roots []upstream.Reference
 	for entity, sources := range owned {
 		kind, ok := upstream.KindForSourceEntity(entity)
@@ -102,7 +101,7 @@ func mappedSourceDeletionPlan(tx *sqlx.Tx, origin string, keep map[string]map[in
 	for source, id := range owned["downstream_api_keys"] {
 		if !keep["downstream_api_keys"][source] {
 			var count int
-			if err := tx.Get(&count, tx.Rebind(`SELECT COUNT(*) FROM downstream_api_keys WHERE id=?`), id); err != nil {
+			if err := tx.Get(&count, `SELECT COUNT(*) FROM downstream_api_keys WHERE id=?`, id); err != nil {
 				return nil, err
 			}
 			if count != 1 {
@@ -139,15 +138,15 @@ func mappedSourceRemovalCounts(p *upstream.DeletionPlan, keep map[string]map[int
 	return counts
 }
 
-func deleteMappedSourceKeys(tx *sqlx.Tx, origin string, keep map[string]map[int64]bool, owned map[string]map[int64]int64) error {
+func deleteMappedSourceKeys(tx *store.Tx, origin string, keep map[string]map[int64]bool, owned map[string]map[int64]int64) error {
 	for source, id := range owned["downstream_api_keys"] {
 		if keep["downstream_api_keys"][source] {
 			continue
 		}
-		if _, err := tx.Exec(tx.Rebind(`DELETE FROM downstream_api_keys WHERE id=?`), id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM downstream_api_keys WHERE id=?`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(tx.Rebind(`DELETE FROM external_source_ids WHERE origin_key=? AND entity_type='downstream_api_keys' AND source_id=? AND target_id=?`), origin, source, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM external_source_ids WHERE origin_key=? AND entity_type='downstream_api_keys' AND source_id=? AND target_id=?`, origin, source, id); err != nil {
 			return err
 		}
 	}

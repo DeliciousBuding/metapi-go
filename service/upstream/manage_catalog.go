@@ -7,7 +7,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 type ChannelCreate struct {
@@ -40,17 +39,17 @@ func CreateChannel(ctx context.Context, db *store.DB, in ChannelCreate) (int64, 
 		return 0, err
 	}
 	var id int64
-	err := Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := Write(ctx, db, func(tx *store.Tx) error {
 		if err := channelplugins.ValidateBindings(ctx, tx, in.RequestConfig, in.Endpoints); err != nil {
 			return err
 		}
 		var err error
 		id, err = InsertNative(ctx, tx, "channels", strings.TrimSpace(in.Name), in.Dialect, in.Provider, in.Enabled, in.BaseURL, in.Endpoints, in.ChatPath, in.ResponsesPath, in.MessagesPath, in.UseSystemProxy, in.ChannelProxy, in.CustomHeaders, in.ParamOverride, "")
 		if err == nil {
-			_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_channels SET request_config=?,rate_limit=? WHERE id=?`), in.RequestConfig, in.RateLimit, id)
+			_, err = tx.ExecContext(ctx, `UPDATE upstream_channels SET request_config=?,rate_limit=? WHERE id=?`, in.RequestConfig, in.RateLimit, id)
 		}
 		if err == nil {
-			_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_channels SET stream_policy=? WHERE id=?`), store.NormalizeDirectStreamPolicy(in.StreamPolicy), id)
+			_, err = tx.ExecContext(ctx, `UPDATE upstream_channels SET stream_policy=? WHERE id=?`, store.NormalizeDirectStreamPolicy(in.StreamPolicy), id)
 		}
 		return err
 	})
@@ -134,9 +133,9 @@ func CreateModels(ctx context.Context, db *store.DB, channelID int64, in ModelsC
 		names[i] = n
 	}
 	out := []Model{}
-	err := Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := Write(ctx, db, func(tx *store.Tx) error {
 		var exists int
-		if err := tx.GetContext(ctx, &exists, tx.Rebind(lockQuery(tx, `SELECT 1 FROM upstream_channels WHERE id=?`)), channelID); err != nil {
+		if err := tx.GetContext(ctx, &exists, lockQuery(tx, `SELECT 1 FROM upstream_channels WHERE id=?`), channelID); err != nil {
 			return err
 		}
 		for _, n := range names {
@@ -167,9 +166,9 @@ func UpdateModel(ctx context.Context, db *store.DB, id int64, in ModelUpdate) ([
 		}
 	}
 	affected := []int64{}
-	err := Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := Write(ctx, db, func(tx *store.Tx) error {
 		var row Model
-		if err := tx.GetContext(ctx, &row, tx.Rebind(lockQuery(tx, `SELECT id,name,enabled,origin_key FROM upstream_models WHERE id=?`)), id); err != nil {
+		if err := tx.GetContext(ctx, &row, lockQuery(tx, `SELECT id,name,enabled,origin_key FROM upstream_models WHERE id=?`), id); err != nil {
 			return err
 		}
 		if in.Name != nil {
@@ -178,10 +177,10 @@ func UpdateModel(ctx context.Context, db *store.DB, id int64, in ModelUpdate) ([
 		if in.Enabled != nil {
 			row.Enabled = *in.Enabled
 		}
-		if _, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_models SET name=?,enabled=? WHERE id=?`), row.Name, row.Enabled, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE upstream_models SET name=?,enabled=? WHERE id=?`, row.Name, row.Enabled, id); err != nil {
 			return err
 		}
-		return tx.SelectContext(ctx, &affected, tx.Rebind(`SELECT DISTINCT rg.route_id FROM upstream_route_groups rg JOIN upstream_group_items i ON i.group_id=rg.group_id JOIN upstream_grants g ON g.id=i.grant_id WHERE g.model_id=? ORDER BY rg.route_id`), id)
+		return tx.SelectContext(ctx, &affected, `SELECT DISTINCT rg.route_id FROM upstream_route_groups rg JOIN upstream_group_items i ON i.group_id=rg.group_id JOIN upstream_grants g ON g.id=i.grant_id WHERE g.model_id=? ORDER BY rg.route_id`, id)
 	})
 	return affected, err
 }
@@ -211,13 +210,13 @@ func protocolMask(protocols []int) (int, error) {
 	return mask, nil
 }
 
-func validateGrantChannel(ctx context.Context, tx *sqlx.Tx, modelID, credentialID int64, mask int) error {
+func validateGrantChannel(ctx context.Context, tx *store.Tx, modelID, credentialID int64, mask int) error {
 	var channelID, credentialChannel int64
 	var credentialKind string
-	if err := tx.GetContext(ctx, &channelID, tx.Rebind(`SELECT channel_id FROM upstream_models WHERE id=?`), modelID); err != nil {
+	if err := tx.GetContext(ctx, &channelID, `SELECT channel_id FROM upstream_models WHERE id=?`, modelID); err != nil {
 		return err
 	}
-	if err := tx.QueryRowxContext(ctx, tx.Rebind(`SELECT channel_id,kind FROM upstream_credentials WHERE id=?`), credentialID).Scan(&credentialChannel, &credentialKind); err != nil {
+	if err := tx.QueryRowxContext(ctx, `SELECT channel_id,kind FROM upstream_credentials WHERE id=?`, credentialID).Scan(&credentialChannel, &credentialKind); err != nil {
 		return err
 	}
 	if channelID != credentialChannel {
@@ -226,7 +225,7 @@ func validateGrantChannel(ctx context.Context, tx *sqlx.Tx, modelID, credentialI
 	var endpoints store.DirectEndpoints
 	var chat, responses, messages, provider string
 	query := lockQuery(tx, `SELECT endpoint_config,openai_chat_completion_path,openai_response_path,anthropic_message_path,provider FROM upstream_channels WHERE id=?`)
-	if err := tx.QueryRowxContext(ctx, tx.Rebind(query), channelID).Scan(&endpoints, &chat, &responses, &messages, &provider); err != nil {
+	if err := tx.QueryRowxContext(ctx, query, channelID).Scan(&endpoints, &chat, &responses, &messages, &provider); err != nil {
 		return err
 	}
 	availableProtocols := 0
@@ -261,7 +260,7 @@ func CreateGrant(ctx context.Context, db *store.DB, in GrantCreate) (Grant, erro
 		return Grant{}, err
 	}
 	var out Grant
-	err = Write(ctx, db, func(tx *sqlx.Tx) error {
+	err = Write(ctx, db, func(tx *store.Tx) error {
 		if err := validateGrantChannel(ctx, tx, in.ModelID, in.CredentialID, mask); err != nil {
 			return err
 		}
@@ -269,7 +268,7 @@ func CreateGrant(ctx context.Context, db *store.DB, in GrantCreate) (Grant, erro
 		if err != nil {
 			return err
 		}
-		return tx.GetContext(ctx, &out, tx.Rebind(grantSelect+` WHERE g.id=?`), id)
+		return tx.GetContext(ctx, &out, grantSelect+` WHERE g.id=?`, id)
 	})
 	out.Ownership = Ownership(out.Origin)
 	return out, err
@@ -288,10 +287,10 @@ func UpdateGrant(ctx context.Context, db *store.DB, id int64, in GrantUpdate) (G
 		}
 	}
 	var out Grant
-	err = Write(ctx, db, func(tx *sqlx.Tx) error {
+	err = Write(ctx, db, func(tx *store.Tx) error {
 		// Match channel-edit lock order before locking the shared grant.
 		var modelID, credentialID int64
-		if err := tx.QueryRowxContext(ctx, tx.Rebind(`SELECT model_id,credential_id FROM upstream_grants WHERE id=?`), id).Scan(&modelID, &credentialID); err != nil {
+		if err := tx.QueryRowxContext(ctx, `SELECT model_id,credential_id FROM upstream_grants WHERE id=?`, id).Scan(&modelID, &credentialID); err != nil {
 			return err
 		}
 		if in.Protocols != nil {
@@ -300,10 +299,10 @@ func UpdateGrant(ctx context.Context, db *store.DB, id int64, in GrantUpdate) (G
 			}
 		}
 		var currentMask int
-		if err := tx.GetContext(ctx, &currentMask, tx.Rebind(lockQuery(tx, `SELECT protocols FROM upstream_grants WHERE id=?`)), id); err != nil {
+		if err := tx.GetContext(ctx, &currentMask, lockQuery(tx, `SELECT protocols FROM upstream_grants WHERE id=?`), id); err != nil {
 			return err
 		}
-		if err := tx.GetContext(ctx, &out, tx.Rebind(grantSelect+` WHERE g.id=?`), id); err != nil {
+		if err := tx.GetContext(ctx, &out, grantSelect+` WHERE g.id=?`, id); err != nil {
 			return err
 		}
 		if in.Protocols != nil {
@@ -311,7 +310,7 @@ func UpdateGrant(ctx context.Context, db *store.DB, id int64, in GrantUpdate) (G
 				ID    int64                     `db:"id"`
 				Order store.DirectProtocolOrder `db:"protocol_order"`
 			}{}
-			if err := tx.SelectContext(ctx, &rows, tx.Rebind(`SELECT id,protocol_order FROM upstream_group_items WHERE grant_id=? ORDER BY id`), id); err != nil {
+			if err := tx.SelectContext(ctx, &rows, `SELECT id,protocol_order FROM upstream_group_items WHERE grant_id=? ORDER BY id`, id); err != nil {
 				return err
 			}
 			bad := []int64{}
@@ -333,7 +332,7 @@ func UpdateGrant(ctx context.Context, db *store.DB, id int64, in GrantUpdate) (G
 		if in.Enabled != nil {
 			out.Enabled = *in.Enabled
 		}
-		_, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_grants SET protocols=?,enabled=? WHERE id=?`), out.Protocols, out.Enabled, id)
+		_, err := tx.ExecContext(ctx, `UPDATE upstream_grants SET protocols=?,enabled=? WHERE id=?`, out.Protocols, out.Enabled, id)
 		return err
 	})
 	out.Ownership = Ownership(out.Origin)

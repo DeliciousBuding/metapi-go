@@ -73,15 +73,11 @@ func (h *sitesHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		updates["platform"] = p
 	}
 	if body.ProxyURL != nil {
-		normalizedProxyURL, valid := normalizeProxyURLInput(body.ProxyURL)
-		if !valid {
-			writeErrorWithRequest(w, r, http.StatusBadRequest, invalidProxyURLMessage)
+		proxyURL, ok := siteProxyURL(w, r, body.ProxyURL)
+		if !ok {
 			return
 		}
-		if requireProxyURLReauth(w, r, normalizedProxyURL) {
-			return
-		}
-		updates["proxyUrl"] = service.NormalizeNullable(&normalizedProxyURL)
+		updates["proxyUrl"] = proxyURL
 	}
 	if body.UseSystemProxy != nil {
 		updates["useSystemProxy"] = *body.UseSystemProxy
@@ -153,22 +149,8 @@ func (h *sitesHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		}
 		updates["postRefreshProbeLatencyThresholdMs"] = ms
 	}
-	// Per-site nullable overrides (resin / uTLS): true/false stores the
-	// override, null clears it (inherit global flag), absent leaves it alone.
-	if body.ResinEnabled.Present {
-		if body.ResinEnabled.Null {
-			updates["resinEnabled"] = nil
-		} else {
-			updates["resinEnabled"] = body.ResinEnabled.Value
-		}
-	}
-	if body.UseUTLS.Present {
-		if body.UseUTLS.Null {
-			updates["useUtls"] = nil
-		} else {
-			updates["useUtls"] = body.UseUTLS.Value
-		}
-	}
+	body.ResinEnabled.SetIfPresent(updates, "resinEnabled")
+	body.UseUTLS.SetIfPresent(updates, "useUtls")
 
 	// Handle API endpoints
 	if body.APIEndpoints != nil {

@@ -39,6 +39,19 @@ func requireProxyURLReauth(w http.ResponseWriter, r *http.Request, normalized st
 	return true
 }
 
+// siteProxyURL validates a stored egress override before checking master-token reauthentication.
+func siteProxyURL(w http.ResponseWriter, r *http.Request, input *string) (*string, bool) {
+	normalized, valid := normalizeProxyURLInput(input)
+	if !valid {
+		writeErrorWithRequest(w, r, http.StatusBadRequest, invalidProxyURLMessage)
+		return nil, false
+	}
+	if requireProxyURLReauth(w, r, normalized) {
+		return nil, false
+	}
+	return service.NormalizeNullable(&normalized), true
+}
+
 // gateOAuthProxyURL validates and reauth-gates a request-supplied OAuth
 // proxyUrl. OAuth start/rebind/proxy-patch all persist the value into the
 // account's extraConfig, which redirects the connection's upstream traffic.

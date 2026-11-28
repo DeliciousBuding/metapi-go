@@ -25,7 +25,6 @@ const quotaReservationTTL = 30 * time.Minute
 
 // quotaQueryer serves both the read-only explainer and the reservation transaction.
 type quotaQueryer interface {
-	Rebind(query string) string
 	QueryRow(query string, args ...any) *sql.Row
 }
 
@@ -136,9 +135,9 @@ func sumManagedKeyQuotaUsage(db quotaQueryer, id int64, start, end int64) (reque
 	if db == nil {
 		return 0, 0, 0, 0, 0, errQuotaDBUnavailable
 	}
-	err = db.QueryRow(db.Rebind(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
+	err = db.QueryRow(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
 		COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN cost IS NULL THEN 1 ELSE 0 END),0)
-		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?`), id, start, end).
+		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?`, id, start, end).
 		Scan(&requests, &tokens, &cost, &unknownTokens, &unknownCost)
 	return requests, tokens, cost, unknownTokens, unknownCost, err
 }
@@ -156,10 +155,10 @@ func sumManagedKeyQuotaReservations(db quotaQueryer, id int64, start, end int64)
 	if db == nil {
 		return 0, 0, errQuotaDBUnavailable
 	}
-	err = db.QueryRow(db.Rebind(`SELECT
+	err = db.QueryRow(`SELECT
 		COALESCE(SUM(CASE WHEN requests>0 THEN requests ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN tokens>0 THEN tokens ELSE 0 END),0)
-		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<?`), id, start, end).
+		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<?`, id, start, end).
 		Scan(&requests, &tokens)
 	return requests, tokens, err
 }
@@ -195,7 +194,7 @@ func reserveManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota
 
 	if db.Dialect == store.DialectPostgres {
 		var locked int64
-		if err := tx.QueryRowx(tx.Rebind(`SELECT id FROM downstream_api_keys WHERE id=? FOR UPDATE`), id).Scan(&locked); err != nil {
+		if err := tx.QueryRowx(`SELECT id FROM downstream_api_keys WHERE id=? FOR UPDATE`, id).Scan(&locked); err != nil {
 			slog.Warn("quota reservation: failed to lock API key", "keyId", id, "error", err)
 			return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 		}
@@ -216,7 +215,7 @@ func reserveManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota
 	nowMs := now.UnixMilli()
 	// Crash recovery: holds older than the TTL never settle. Removing them in
 	// the same transaction keeps the sum below authoritative.
-	if _, err := tx.Exec(tx.Rebind(`DELETE FROM downstream_quota_reservations WHERE key_id=? AND created_at<?`), id, nowMs-quotaReservationTTL.Milliseconds()); err != nil {
+	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE key_id=? AND created_at<?`, id, nowMs-quotaReservationTTL.Milliseconds()); err != nil {
 		slog.Warn("quota reservation: failed to expire stale reservations", "keyId", id, "error", err)
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
@@ -253,9 +252,9 @@ func reserveManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota
 		}
 		reservedTokenValue = estimatedTokens
 	}
-	if _, err := tx.Exec(tx.Rebind(`INSERT INTO downstream_quota_reservations
+	if _, err := tx.Exec(`INSERT INTO downstream_quota_reservations
 		(reservation_id,key_id,window_start,window_end,requests,tokens,cost,created_at)
-		VALUES (?,?,?,?,?,?,?,?)`), reservationID, id, start, end, 1, reservedTokenValue, nil, nowMs); err != nil {
+		VALUES (?,?,?,?,?,?,?,?)`, reservationID, id, start, end, 1, reservedTokenValue, nil, nowMs); err != nil {
 		slog.Warn("quota reservation: failed to insert reservation", "keyId", id, "error", err)
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
@@ -338,10 +337,10 @@ func settleManagedKeyQuotaUsage(db *store.DB, keyID int64, reservationID, eventK
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(tx.Rebind(`DELETE FROM downstream_quota_reservations WHERE reservation_id=? AND key_id=?`), reservationID, keyID); err != nil {
+	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE reservation_id=? AND key_id=?`, reservationID, keyID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(tx.Rebind(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`), keyID, eventKey, occurredAt, tokens, cost); err != nil {
+	if _, err := tx.Exec(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`, keyID, eventKey, occurredAt, tokens, cost); err != nil {
 		return err
 	}
 	return tx.Commit()

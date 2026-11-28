@@ -23,7 +23,7 @@ func SetDefaultToken(db *store.DB, tokenID int64) (bool, error) {
 	}()
 
 	var token store.AccountToken
-	if err := tx.Get(&token, tx.Rebind("SELECT * FROM account_tokens WHERE id = ?"), tokenID); err != nil {
+	if err := tx.Get(&token, "SELECT * FROM account_tokens WHERE id = ?", tokenID); err != nil {
 		return false, err
 	}
 	if !IsUsableAccountToken(&token) {
@@ -44,17 +44,17 @@ func SetDefaultToken(db *store.DB, tokenID int64) (bool, error) {
 
 func setDefaultTokenTx(tx accountQueryExecer, accountID int64, token *store.AccountToken, now string) error {
 	// Clear all defaults for this account
-	if _, err := tx.Exec(tx.Rebind("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ?"), false, now, accountID); err != nil {
+	if _, err := tx.Exec("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ?", false, now, accountID); err != nil {
 		return err
 	}
 
 	// Set this token as default
-	if _, err := tx.Exec(tx.Rebind("UPDATE account_tokens SET is_default = ?, enabled = ?, updated_at = ? WHERE id = ?"), true, true, now, token.ID); err != nil {
+	if _, err := tx.Exec("UPDATE account_tokens SET is_default = ?, enabled = ?, updated_at = ? WHERE id = ?", true, true, now, token.ID); err != nil {
 		return err
 	}
 
 	// Update account api_token
-	if _, err := tx.Exec(tx.Rebind("UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ?"), token.Token, now, accountID); err != nil {
+	if _, err := tx.Exec("UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ?", token.Token, now, accountID); err != nil {
 		return err
 	}
 	return nil
@@ -75,7 +75,7 @@ func RepairDefaultToken(db *store.DB, accountID int64) (*store.AccountToken, err
 	}()
 
 	var tokens []store.AccountToken
-	if err := tx.Select(&tokens, tx.Rebind("SELECT * FROM account_tokens WHERE account_id = ?"), accountID); err != nil {
+	if err := tx.Select(&tokens, "SELECT * FROM account_tokens WHERE account_id = ?", accountID); err != nil {
 		return nil, err
 	}
 
@@ -91,7 +91,7 @@ func RepairDefaultToken(db *store.DB, accountID int64) (*store.AccountToken, err
 
 	if len(usable) == 0 {
 		// Clear api_token
-		if _, err := tx.Exec(tx.Rebind("UPDATE accounts SET api_token = NULL, updated_at = ? WHERE id = ?"), now, accountID); err != nil {
+		if _, err := tx.Exec("UPDATE accounts SET api_token = NULL, updated_at = ? WHERE id = ?", now, accountID); err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -148,7 +148,7 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 	}()
 
 	var tokens []store.AccountToken
-	if err := tx.Select(&tokens, tx.Rebind("SELECT * FROM account_tokens WHERE account_id = ?"), accountID); err != nil {
+	if err := tx.Select(&tokens, "SELECT * FROM account_tokens WHERE account_id = ?", accountID); err != nil {
 		return 0, err
 	}
 
@@ -177,8 +177,8 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 		}
 
 		result, err := tx.Exec(
-			tx.Rebind(`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			accountID, tokenName, normalized, tokenGroup, TokenValueStatusReady, src, enabled, true, now, now,
 		)
 		if err != nil {
@@ -187,19 +187,19 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 		id, err := result.LastInsertId()
 		if err != nil {
 			// Fallback for Postgres which doesn't support LastInsertId.
-			if err := tx.Get(&id, tx.Rebind("SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1"), accountID, normalized); err != nil {
+			if err := tx.Get(&id, "SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1", accountID, normalized); err != nil {
 				return 0, err
 			}
 		}
 		targetID := id
 
 		// Clear other defaults
-		if _, err := tx.Exec(tx.Rebind("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ? AND id != ?"), false, now, accountID, targetID); err != nil {
+		if _, err := tx.Exec("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ? AND id != ?", false, now, accountID, targetID); err != nil {
 			return 0, err
 		}
 
 		// Update account api_token
-		if _, err := tx.Exec(tx.Rebind("UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ?"), normalized, now, accountID); err != nil {
+		if _, err := tx.Exec("UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ?", normalized, now, accountID); err != nil {
 			return 0, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -231,8 +231,8 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 		src = "manual"
 	}
 	_, err = tx.Exec(
-		tx.Rebind(`UPDATE account_tokens SET name = ?, token_group = ?, value_status = ?, source = ?, enabled = ?, is_default = ?, updated_at = ?
-		 WHERE id = ?`),
+		`UPDATE account_tokens SET name = ?, token_group = ?, value_status = ?, source = ?, enabled = ?, is_default = ?, updated_at = ?
+		 WHERE id = ?`,
 		updateName, updateGroup, TokenValueStatusReady, src, target.Enabled, true, now, target.ID,
 	)
 	if err != nil {
@@ -240,12 +240,12 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 	}
 
 	// Clear other defaults
-	if _, err := tx.Exec(tx.Rebind("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ? AND id != ?"), false, now, accountID, target.ID); err != nil {
+	if _, err := tx.Exec("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ? AND id != ?", false, now, accountID, target.ID); err != nil {
 		return 0, err
 	}
 
 	// Update account api_token
-	if _, err := tx.Exec(tx.Rebind("UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ?"), normalized, now, accountID); err != nil {
+	if _, err := tx.Exec("UPDATE accounts SET api_token = ?, updated_at = ? WHERE id = ?", normalized, now, accountID); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -126,7 +126,7 @@ func (h *accountsHandler) manualModels(w http.ResponseWriter, r *http.Request) {
 		// targets the model_availability_account_model_unique constraint. Manual
 		// models set is_manual = true on both insert and conflict update so the
 		// operator-pinned flag is always reasserted (matches the old behavior).
-		if _, err := tx.Exec(tx.Rebind(`
+		if _, err := tx.Exec(`
 			INSERT INTO model_availability (account_id, model_name, available, is_manual, latency_ms, checked_at)
 			VALUES (?, ?, ?, ?, NULL, ?)
 			ON CONFLICT (account_id, model_name) DO UPDATE SET
@@ -134,7 +134,7 @@ func (h *accountsHandler) manualModels(w http.ResponseWriter, r *http.Request) {
 				is_manual = EXCLUDED.is_manual,
 				latency_ms = NULL,
 				checked_at = EXCLUDED.checked_at
-		`), id, m, true, true, now); err != nil {
+		`, id, m, true, true, now); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to upsert manual model"})
 			return
 		}
@@ -146,9 +146,7 @@ func (h *accountsHandler) manualModels(w http.ResponseWriter, r *http.Request) {
 	// silent no-op reflected in the reported removed count.
 	var removed int64
 	for _, m := range remove {
-		res, err := tx.Exec(tx.Rebind(
-			"DELETE FROM model_availability WHERE account_id = ? AND model_name = ? AND is_manual = ?",
-		), id, m, true)
+		res, err := tx.Exec("DELETE FROM model_availability WHERE account_id = ? AND model_name = ? AND is_manual = ?", id, m, true)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove manual model"})
 			return

@@ -15,22 +15,11 @@ type AccountWithSite struct {
 	Site    store.Site    `db:"sites"`
 }
 
-// accountQueryExecer is the minimal executor surface shared by *store.DB, *sqlx.DB
-// and *sqlx.Tx, sufficient for the account read/write helpers below.
+// accountQueryExecer is shared by the pool and the row-locking transaction.
 type accountQueryExecer interface {
 	Get(dest interface{}, query string, args ...interface{}) error
 	Exec(query string, args ...interface{}) (sql.Result, error)
-	Rebind(query string) string
 	DriverName() string
-}
-
-// store.DB binds placeholders on execution. Raw sqlx pools and transactions
-// need their driver's placeholders before the query is executed.
-func rebindForExecutor(db interface{ Rebind(string) string }, query string) string {
-	if _, ok := db.(*store.DB); ok {
-		return query
-	}
-	return db.Rebind(query)
 }
 
 // GetAccountWithSiteByIDForUpdate reads the account joined with its site while
@@ -70,7 +59,7 @@ func getAccountWithSiteBy(q accountQueryExecer, id int64, forUpdate bool) (*Acco
 	}
 
 	var row AccountWithSite
-	if err := q.Get(&row, rebindForExecutor(q, query), id); err != nil {
+	if err := q.Get(&row, query, id); err != nil {
 		return nil, err
 	}
 	return &row, nil
@@ -120,6 +109,6 @@ func updateAccountFieldsOn(q accountQueryExecer, accountID int64, updates map[st
 	args = append(args, accountID)
 
 	query := fmt.Sprintf("UPDATE accounts SET %s WHERE id = ?", strings.Join(setClauses, ", "))
-	_, err := q.Exec(rebindForExecutor(q, query), args...)
+	_, err := q.Exec(query, args...)
 	return err
 }

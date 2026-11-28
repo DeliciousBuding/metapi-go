@@ -47,7 +47,7 @@ func PruneArchivedVersion(ctx context.Context, db *store.DB, key, fingerprint st
 	if !program.Manifest().DurableTaskCapture() {
 		return ErrVersionNotPrunable
 	}
-	if _, err = tx.ExecContext(ctx, tx.Rebind(`DELETE FROM channel_plugin_versions WHERE plugin_key=? AND fingerprint=?`), key, fingerprint); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM channel_plugin_versions WHERE plugin_key=? AND fingerprint=?`, key, fingerprint); err != nil {
 		return err
 	}
 	return tx.Commit()

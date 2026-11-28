@@ -46,32 +46,12 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 		writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid site status. Expected active or disabled.")
 		return
 	}
-	if body.UseSystemProxy != nil {
-		if !boolPtrValid(body.UseSystemProxy) {
-			writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid useSystemProxy value. Expected boolean.")
-			return
-		}
-	}
-	if body.ProxyURL != nil {
-		normalizedProxyURL, valid := normalizeProxyURLInput(body.ProxyURL)
-		if !valid {
-			writeErrorWithRequest(w, r, http.StatusBadRequest, invalidProxyURLMessage)
-			return
-		}
-		// A per-site proxy silently redirects stored upstream credentials, so
-		// setting one requires the master token; clearing it does not.
-		if requireProxyURLReauth(w, r, normalizedProxyURL) {
-			return
-		}
-		body.ProxyURL = &normalizedProxyURL
+	proxyURL, ok := siteProxyURL(w, r, body.ProxyURL)
+	if !ok {
+		return
 	}
 	if body.ExternalCheckinURL != nil && *body.ExternalCheckinURL != "" && !service.IsValidHTTPURL(*body.ExternalCheckinURL) {
 		writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid externalCheckinUrl. Expected a valid http(s) URL.")
-		return
-	}
-	normalizedPinned := body.IsPinned
-	if body.IsPinned != nil && !boolPtrValid(body.IsPinned) {
-		writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid isPinned value. Expected boolean.")
 		return
 	}
 	normalizedSortOrder := service.NormalizeSortOrder(body.SortOrder)
@@ -150,10 +130,12 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	siteData := map[string]any{
 		"name":                               body.Name,
+		"proxyUrl":                           proxyURL,
+		"useSystemProxy":                     coalescePtr(body.UseSystemProxy, false),
 		"url":                                canonicalURL,
 		"platform":                           platform,
 		"status":                             coalesce(normalizedStatus, "active"),
-		"isPinned":                           coalescePtr(normalizedPinned, false),
+		"isPinned":                           coalescePtr(body.IsPinned, false),
 		"globalWeight":                       coalescePtr(normalizedWeight, 1.0),
 		"maxConcurrency":                     coalescePtr(body.MaxConcurrency, 0),
 		"postRefreshProbeEnabled":            false,
@@ -162,16 +144,6 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 		"postRefreshProbeLatencyThresholdMs": 0,
 	}
 
-	if body.ProxyURL != nil {
-		siteData["proxyUrl"] = service.NormalizeNullable(body.ProxyURL)
-	} else {
-		siteData["proxyUrl"] = nil
-	}
-	if body.UseSystemProxy != nil {
-		siteData["useSystemProxy"] = *body.UseSystemProxy
-	} else {
-		siteData["useSystemProxy"] = false
-	}
 	if body.CustomHeaders != nil {
 		siteData["customHeaders"] = *body.CustomHeaders
 	} else {
@@ -187,24 +159,8 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 	} else {
 		siteData["externalCheckinUrl"] = nil
 	}
-	// Per-site nullable overrides (resin / uTLS): explicit true/false stores
-	// the override, explicit null clears it back to inheriting the global
-	// flag, and an absent key leaves the column NULL (inherit) — matching
-	// the tri-state the frontend form sends.
-	if body.ResinEnabled.Present {
-		if body.ResinEnabled.Null {
-			siteData["resinEnabled"] = nil
-		} else {
-			siteData["resinEnabled"] = body.ResinEnabled.Value
-		}
-	}
-	if body.UseUTLS.Present {
-		if body.UseUTLS.Null {
-			siteData["useUtls"] = nil
-		} else {
-			siteData["useUtls"] = body.UseUTLS.Value
-		}
-	}
+	body.ResinEnabled.SetIfPresent(siteData, "resinEnabled")
+	body.UseUTLS.SetIfPresent(siteData, "useUtls")
 
 	// Convert apiEndpoints
 	if eps != nil {
@@ -243,8 +199,4 @@ func (h *sitesHandler) createSite(w http.ResponseWriter, r *http.Request) {
 	service.InvalidateSiteCaches()
 	routing.InvalidateCache()
 	writeJSON(w, http.StatusOK, result)
-}
-
-func boolPtrValid(b *bool) bool {
-	return b != nil
 }

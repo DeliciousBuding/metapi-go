@@ -242,7 +242,7 @@ func persistQuotaSnapshot(db *store.DB, accountID int64, snapshot *OauthQuotaSna
 	const maxAttempts = 3
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		var account store.Account
-		if err := db.Get(&account, db.Rebind("SELECT * FROM accounts WHERE id = ?"), accountID); err != nil {
+		if err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
 			return
 		}
 		extraConfig := mergeAccountOAuthSubfield(account.ExtraConfig, "quota", quotaMap)
@@ -252,9 +252,9 @@ func persistQuotaSnapshot(db *store.DB, accountID int64, snapshot *OauthQuotaSna
 			err error
 		)
 		if account.ExtraConfig == nil {
-			res, err = db.Exec(db.Rebind("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ? AND extra_config IS NULL"), extraConfig, now, accountID)
+			res, err = db.Exec("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ? AND extra_config IS NULL", extraConfig, now, accountID)
 		} else {
-			res, err = db.Exec(db.Rebind("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ? AND extra_config = ?"), extraConfig, now, accountID, *account.ExtraConfig)
+			res, err = db.Exec("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ? AND extra_config = ?", extraConfig, now, accountID, *account.ExtraConfig)
 		}
 		if err != nil {
 			slog.Warn("oauth quota persist failed", "error", err, "account_id", accountID)

@@ -5,15 +5,14 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // UpsertSiteAPIEndpoints replaces all apiEndpoints for a site within a transaction.
-func UpsertSiteAPIEndpoints(tx *sqlx.Tx, siteID int64, endpoints []store.SiteAPIEndpoint) error {
+func UpsertSiteAPIEndpoints(tx *store.Tx, siteID int64, endpoints []store.SiteAPIEndpoint) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	// Delete existing endpoints
-	_, err := tx.Exec(tx.Rebind("DELETE FROM site_api_endpoints WHERE site_id = ?"), siteID)
+	_, err := tx.Exec("DELETE FROM site_api_endpoints WHERE site_id = ?", siteID)
 	if err != nil {
 		return fmt.Errorf("delete site_api_endpoints: %w", err)
 	}
@@ -37,8 +36,8 @@ func UpsertSiteAPIEndpoints(tx *sqlx.Tx, siteID int64, endpoints []store.SiteAPI
 			sortOrder = int64(i)
 		}
 		_, err := tx.Exec(
-			tx.Rebind(`INSERT INTO site_api_endpoints (site_id, url, enabled, sort_order, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?)`),
+			`INSERT INTO site_api_endpoints (site_id, url, enabled, sort_order, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
 			siteID, normalizedURL, enabled, sortOrder, now, now,
 		)
 		if err != nil {
@@ -55,20 +54,15 @@ func LoadSiteAPIEndpoints(db *store.DB, siteIDs []int64) (map[int64][]store.Site
 		return result, nil
 	}
 
-	query, args, err := sqlx.In(
+	var rows []store.SiteAPIEndpoint
+	if err := db.SelectIn(&rows,
 		`SELECT id, site_id, url, enabled, sort_order, cooldown_until,
 		        last_selected_at, last_failed_at, last_failure_reason, created_at, updated_at
 		 FROM site_api_endpoints
 		 WHERE site_id IN (?)
 		 ORDER BY site_id, sort_order, id`,
 		siteIDs,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	var rows []store.SiteAPIEndpoint
-	if err := db.Select(&rows, query, args...); err != nil {
+	); err != nil {
 		return nil, err
 	}
 

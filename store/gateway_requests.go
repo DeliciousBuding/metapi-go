@@ -79,10 +79,10 @@ func InsertGatewayRequests(ctx context.Context, db *DB, entries []GatewayRequest
 		values = append(values, "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 		args = append(args, row...)
 	}
-	_, err := db.ExecContext(ctx, db.Rebind(`INSERT INTO gateway_requests
+	_, err := db.ExecContext(ctx, `INSERT INTO gateway_requests
 		(id,external_request_id,downstream_path,transport,model_requested,downstream_api_key_id,
 		terminal_status,attempt_count,reason_code,http_status,output_started,first_byte_latency_ms,first_output_latency_ms,
-		latency_ms,started_at,ended_at,owner_user_id,user_group_id) VALUES `+strings.Join(values, ",")+` ON CONFLICT (id) DO NOTHING`), args...)
+		latency_ms,started_at,ended_at,owner_user_id,user_group_id) VALUES `+strings.Join(values, ",")+` ON CONFLICT (id) DO NOTHING`, args...)
 	return err
 }
 
@@ -127,10 +127,10 @@ func PruneProxyRequestLogs(db *DB, cutoff string) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.Exec(db.Rebind(`DELETE FROM proxy_logs WHERE
+	result, err := tx.Exec(`DELETE FROM proxy_logs WHERE
 		(created_at < ? AND NOT EXISTS (SELECT 1 FROM gateway_requests gr WHERE gr.id = proxy_logs.gateway_request_id))
 		OR gateway_request_id IN
-		(SELECT id FROM gateway_requests WHERE ended_at < ?)`), cutoff, requestCutoff)
+		(SELECT id FROM gateway_requests WHERE ended_at < ?)`, cutoff, requestCutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -138,7 +138,7 @@ func PruneProxyRequestLogs(db *DB, cutoff string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	result, err = tx.Exec(db.Rebind(`DELETE FROM gateway_requests WHERE ended_at < ?`), requestCutoff)
+	result, err = tx.Exec(`DELETE FROM gateway_requests WHERE ended_at < ?`, requestCutoff)
 	if err != nil {
 		return 0, err
 	}

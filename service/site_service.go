@@ -59,7 +59,7 @@ func CreateSite(db *store.DB, siteData map[string]any) (int64, error) {
 
 	// Load existing max sort order
 	var maxSort int64
-	tx.Get(&maxSort, tx.Rebind("SELECT COALESCE(MAX(sort_order), -1) FROM sites"))
+	tx.Get(&maxSort, "SELECT COALESCE(MAX(sort_order), -1) FROM sites")
 
 	sortOrder := maxSort + 1
 	if so, ok := siteData["sortOrder"].(int64); ok {
@@ -128,13 +128,13 @@ func CreateSite(db *store.DB, siteData map[string]any) (int64, error) {
 	// proxyUrl / customHeaders) so a missing key or JSON null stores NULL.
 	var siteID int64
 	err = tx.QueryRowx(
-		tx.Rebind(`INSERT INTO sites (name, url, platform, proxy_url, use_system_proxy, custom_headers,
+		`INSERT INTO sites (name, url, platform, proxy_url, use_system_proxy, custom_headers,
 		 custom_headers_override_request_headers,
 		 external_checkin_url, status, is_pinned, sort_order, global_weight, max_concurrency,
 		 post_refresh_probe_enabled, post_refresh_probe_model, post_refresh_probe_scope,
 		 post_refresh_probe_latency_threshold_ms, browser_ua, cf_clearance, resin_enabled, use_utls, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 RETURNING id`),
+		 RETURNING id`,
 		name, urlStr, platform,
 		siteData["proxyUrl"], useSystemProxy, siteData["customHeaders"],
 		customHeadersOverrideRequestHeaders,
@@ -194,7 +194,7 @@ func UpdateSite(db *store.DB, siteID int64, updates map[string]any) error {
 	args = append(args, siteID)
 
 	query := fmt.Sprintf("UPDATE sites SET %s WHERE id = ?", strings.Join(setClauses, ", "))
-	if _, err := tx.Exec(tx.Rebind(query), args...); err != nil {
+	if _, err := tx.Exec(query, args...); err != nil {
 		return err
 	}
 

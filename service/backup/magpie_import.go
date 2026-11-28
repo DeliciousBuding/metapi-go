@@ -10,7 +10,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ErrMagpieReplacementRequired is returned when a re-import would remove rows
@@ -73,7 +72,7 @@ func PreviewMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string)
 			return nil, err
 		}
 		defer tx.Rollback()
-		owned, err := mappedSourceIDs(tx, db, originKey)
+		owned, err := mappedSourceIDs(tx, originKey)
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +117,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		return nil, err
 	}
 	keep := magpiePlanSourceIDs(plan)
-	owned, err := mappedSourceIDs(tx, db, originKey)
+	owned, err := mappedSourceIDs(tx, originKey)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +142,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 	counts := map[string]int64{}
 	channelIDs := map[int64]int64{}
 	for _, provider := range plan.providers {
-		id, err := upsertMapped(db, tx, originKey, "upstream_channels", provider.SourceID, "upstream_channels",
+		id, err := upsertMapped(tx, originKey, "upstream_channels", provider.SourceID, "upstream_channels",
 			[]string{"name", "dialect", "provider", "enabled", "base_url", "endpoint_config", "openai_chat_completion_path", "openai_response_path", "anthropic_message_path", "proxy", "channel_proxy", "custom_header", "param_override", "match_regex"},
 			[]any{provider.Name, "generic", "magpie", provider.Enabled, strings.TrimRight(provider.BaseURL, "/"), provider.Endpoints, "/v1/chat/completions", "/v1/responses", "/v1/messages", provider.UseProxy, provider.ChannelProxy, provider.CustomHeader, "", ""})
 		if err != nil {
@@ -158,7 +157,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		if channelID == 0 {
 			return nil, errors.New("Magpie credential references a channel that was not compiled")
 		}
-		id, err := upsertMapped(db, tx, originKey, "upstream_credentials", credential.SourceID, "upstream_credentials",
+		id, err := upsertMapped(tx, originKey, "upstream_credentials", credential.SourceID, "upstream_credentials",
 			[]string{"channel_id", "name", "secret", "kind", "oauth_state", "enabled"},
 			[]any{channelIDs[channelID], credential.Name, credential.Secret, store.DirectCredentialAPIKey, store.DirectOAuthState{}, credential.Enabled})
 		if err != nil {
@@ -173,7 +172,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		if channelID == 0 {
 			return nil, errors.New("Magpie model references a channel that was not compiled")
 		}
-		id, err := upsertMapped(db, tx, originKey, "upstream_models", model.SourceID, "upstream_models",
+		id, err := upsertMapped(tx, originKey, "upstream_models", model.SourceID, "upstream_models",
 			[]string{"channel_id", "name", "enabled"}, []any{channelIDs[channelID], model.Name, model.Enabled})
 		if err != nil {
 			return nil, err
@@ -189,7 +188,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		if modelIDs[modelSource] == 0 || credentialIDs[credentialSource] == 0 {
 			return nil, errors.New("Magpie grant references a model or credential that was not compiled")
 		}
-		id, err := upsertMapped(db, tx, originKey, "upstream_grants", grant.SourceID, "upstream_grants",
+		id, err := upsertMapped(tx, originKey, "upstream_grants", grant.SourceID, "upstream_grants",
 			[]string{"model_id", "credential_id", "protocols", "enabled"},
 			[]any{modelIDs[modelSource], credentialIDs[credentialSource], grant.Protocols, grant.Enabled})
 		if err != nil {
@@ -199,7 +198,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		counts["grants"]++
 	}
 	for index, route := range plan.routes {
-		routeID, err := upsertImportedRoute(db, tx, importedRoute{
+		routeID, err := upsertImportedRoute(tx, importedRoute{
 			Origin: originKey, SourceID: route.SourceID, Pattern: route.Pattern,
 			DisplayName: route.DisplayName, Strategy: route.Strategy, Enabled: route.Enabled,
 			SortOrder: index, Context: route.Context,
@@ -207,13 +206,13 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		if err != nil {
 			return nil, err
 		}
-		groupID, err := upsertMapped(db, tx, originKey, "upstream_groups", route.Group.SourceID, "upstream_groups",
+		groupID, err := upsertMapped(tx, originKey, "upstream_groups", route.Group.SourceID, "upstream_groups",
 			[]string{"name", "mode", "active_item_id", "relay_config", "enabled"},
 			[]any{route.Group.Name, route.Group.Mode, int64(0), "{}", route.Group.Enabled})
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(db.Rebind(`INSERT INTO upstream_route_groups (route_id, group_id) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET group_id=excluded.group_id`), routeID, groupID); err != nil {
+		if _, err := tx.Exec(`INSERT INTO upstream_route_groups (route_id, group_id) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET group_id=excluded.group_id`, routeID, groupID); err != nil {
 			return nil, fmt.Errorf("link imported Magpie group to route: %w", err)
 		}
 		counts["routes"]++
@@ -224,7 +223,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 			if grantID == 0 {
 				return nil, errors.New("Magpie group item references a grant that was not compiled")
 			}
-			itemID, err := upsertMapped(db, tx, originKey, "upstream_group_items", item.SourceID, "upstream_group_items",
+			itemID, err := upsertMapped(tx, originKey, "upstream_group_items", item.SourceID, "upstream_group_items",
 				[]string{"group_id", "grant_id", "priority", "weight", "protocol_order"},
 				[]any{groupID, grantID, int64(item.Priority), int64(item.Weight), store.DirectProtocolOrder{}})
 			if err != nil {
@@ -238,13 +237,13 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 			if active == 0 {
 				return nil, errors.New("Magpie manual group active item was not compiled")
 			}
-			if _, err := tx.Exec(db.Rebind(`UPDATE upstream_groups SET active_item_id=? WHERE id=?`), active, groupID); err != nil {
+			if _, err := tx.Exec(`UPDATE upstream_groups SET active_item_id=? WHERE id=?`, active, groupID); err != nil {
 				return nil, fmt.Errorf("set imported Magpie group active item: %w", err)
 			}
 		}
 	}
 	for _, key := range plan.keys {
-		if err := importMagpieAccessKey(db, tx, originKey, key); err != nil {
+		if err := importMagpieAccessKey(tx, originKey, key); err != nil {
 			return nil, err
 		}
 		counts["gatewayKeys"]++
@@ -271,29 +270,29 @@ func sourceProviderForModel(plan *magpiePlan, providerID string) int64 {
 	return sourceProviderForCredential(plan, providerID)
 }
 
-func importMagpieAccessKey(db *store.DB, tx *sqlx.Tx, origin string, key magpiePlanKey) error {
+func importMagpieAccessKey(tx *store.Tx, origin string, key magpiePlanKey) error {
 	policy := key.Policy
 	encoded, err := json.Marshal(policy)
 	if err != nil {
 		return errors.New("cannot encode imported Magpie key policy")
 	}
 	var id, collision int64
-	err = tx.Get(&id, db.Rebind(`SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type='downstream_api_keys' AND source_id=?`), origin, key.SourceID)
+	err = tx.Get(&id, `SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type='downstream_api_keys' AND source_id=?`, origin, key.SourceID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return errors.New("cannot read imported Magpie key identity")
 	}
-	if err = tx.Get(&collision, db.Rebind(`SELECT id FROM downstream_api_keys WHERE key=?`), key.Secret); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err = tx.Get(&collision, `SELECT id FROM downstream_api_keys WHERE key=?`, key.Secret); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return errors.New("cannot check imported Magpie key collision")
 	}
 	if collision != 0 && collision != id {
 		return errors.New("imported Magpie key collides with an existing key from another origin")
 	}
 	if id != 0 {
-		_, err = tx.Exec(db.Rebind(`UPDATE downstream_api_keys SET name=?,key=?,enabled=?,supported_models='["*"]',access_policy=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`), key.Name, key.Secret, key.Enabled, string(encoded), id)
+		_, err = tx.Exec(`UPDATE downstream_api_keys SET name=?,key=?,enabled=?,supported_models='["*"]',access_policy=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, key.Name, key.Secret, key.Enabled, string(encoded), id)
 	} else {
-		err = tx.QueryRowx(db.Rebind(`INSERT INTO downstream_api_keys (name,key,enabled,supported_models,access_policy,created_at,updated_at) VALUES (?,?,?,'["*"]',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`), key.Name, key.Secret, key.Enabled, string(encoded)).Scan(&id)
+		err = tx.QueryRowx(`INSERT INTO downstream_api_keys (name,key,enabled,supported_models,access_policy,created_at,updated_at) VALUES (?,?,?,'["*"]',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`, key.Name, key.Secret, key.Enabled, string(encoded)).Scan(&id)
 		if err == nil {
-			_, err = tx.Exec(db.Rebind(`INSERT INTO external_source_ids(origin_key,entity_type,source_id,target_id) VALUES (?,'downstream_api_keys',?,?)`), origin, key.SourceID, id)
+			_, err = tx.Exec(`INSERT INTO external_source_ids(origin_key,entity_type,source_id,target_id) VALUES (?,'downstream_api_keys',?,?)`, origin, key.SourceID, id)
 		}
 	}
 	if err != nil {

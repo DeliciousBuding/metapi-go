@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
@@ -101,15 +100,14 @@ func refreshLeasedAccount(ctx context.Context, db *store.DB, lease *store.Creden
 	verify := func(checkCtx context.Context) error {
 		return verifyAccountRefreshPublication(checkCtx, db, accountID, refreshed.AccessToken, oauth.Provider, accountKey, projectID, extraConfig)
 	}
-	err = publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, nextOauth.RefreshToken), "account", accountID, ErrAccountChangedDuringRefresh, func(tx *sql.Tx) error {
-		updated, err := tx.ExecContext(ctx, db.Rebind(
-			`UPDATE accounts SET access_token = ?, oauth_provider = ?, oauth_account_key = ?,
+	err = publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, nextOauth.RefreshToken), "account", accountID, ErrAccountChangedDuringRefresh, func(tx *store.Tx) error {
+		updated, err := tx.ExecContext(ctx, `UPDATE accounts SET access_token = ?, oauth_provider = ?, oauth_account_key = ?,
 		 oauth_project_id = ?, extra_config = ?, status = 'active', updated_at = ?
 		 WHERE id = ? AND access_token = ? AND status = ?
 		 AND COALESCE(oauth_provider,'') = COALESCE(?,'')
 		 AND COALESCE(oauth_account_key,'') = COALESCE(?,'')
 		 AND COALESCE(oauth_project_id,'') = COALESCE(?,'')
-		 AND COALESCE(extra_config,'') = COALESCE(?,'')`),
+		 AND COALESCE(extra_config,'') = COALESCE(?,'')`,
 			refreshed.AccessToken, oauth.Provider, accountKey, projectID,
 			extraConfig, now, accountID, account.AccessToken, account.Status,
 			account.OAuthProvider, account.OAuthAccountKey, account.OAuthProjectID, account.ExtraConfig,

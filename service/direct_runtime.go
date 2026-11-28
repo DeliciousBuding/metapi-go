@@ -41,15 +41,15 @@ func (s *ProxyRoutingStore) RecordDirectFailure(ctx context.Context, itemID int6
 		ID        int64 `db:"id"`
 		FailCount int64 `db:"fail_count"`
 	}
-	if err := tx.GetContext(ctx, &state, s.db.Rebind(`UPDATE upstream_grants SET fail_count=fail_count+1
-  WHERE id=(SELECT grant_id FROM upstream_group_items WHERE id=?) RETURNING id,fail_count`), itemID); err != nil {
+	if err := tx.GetContext(ctx, &state, `UPDATE upstream_grants SET fail_count=fail_count+1
+  WHERE id=(SELECT grant_id FROM upstream_group_items WHERE id=?) RETURNING id,fail_count`, itemID); err != nil {
 		return err
 	}
 	// Thirty-two Fibonacci steps already exceed the maximum allowed backoff;
 	// bounding the input avoids overflow after a long-lived upstream outage.
 	until := routing.ApplyFibonacciCooldown(min(state.FailCount, 32), time.Now().UnixMilli(), configuredMaxSec)
 	reason, _ := routing.ClassifyCooldownReason(failure, routing.CooldownTriggerTraffic)
-	if _, err = tx.ExecContext(ctx, s.db.Rebind(`UPDATE upstream_grants SET cooldown_until=?,cooldown_reason_code=?,last_fail_at=? WHERE id=?`), until, reason, time.Now().UTC().Format(time.RFC3339), state.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE upstream_grants SET cooldown_until=?,cooldown_reason_code=?,last_fail_at=? WHERE id=?`, until, reason, time.Now().UTC().Format(time.RFC3339), state.ID); err != nil {
 		return err
 	}
 	return tx.Commit()

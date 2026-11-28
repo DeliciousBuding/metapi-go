@@ -63,21 +63,19 @@ func revertPersistedOauthAccount(db *store.DB, accountID int64, created bool, sn
 
 	var res sql.Result
 	if expectedExtraConfig == nil {
-		res, err = tx.Exec(tx.Rebind(
-			`UPDATE accounts SET site_id = ?, username = ?, access_token = ?, api_token = ?,
+		res, err = tx.Exec(`UPDATE accounts SET site_id = ?, username = ?, access_token = ?, api_token = ?,
 			 checkin_enabled = ?, status = ?, oauth_provider = ?, oauth_account_key = ?,
 			 oauth_project_id = ?, extra_config = ?, updated_at = ?
-			 WHERE id = ? AND access_token = ? AND extra_config IS NULL`),
+			 WHERE id = ? AND access_token = ? AND extra_config IS NULL`,
 			prev.SiteID, prev.Username, prev.AccessToken, prev.APIToken,
 			prev.CheckinEnabled, prev.Status, prev.OAuthProvider, prev.OAuthAccountKey,
 			prev.OAuthProjectID, prev.ExtraConfig, now, accountID, expectedAccessToken,
 		)
 	} else {
-		res, err = tx.Exec(tx.Rebind(
-			`UPDATE accounts SET site_id = ?, username = ?, access_token = ?, api_token = ?,
+		res, err = tx.Exec(`UPDATE accounts SET site_id = ?, username = ?, access_token = ?, api_token = ?,
 			 checkin_enabled = ?, status = ?, oauth_provider = ?, oauth_account_key = ?,
 			 oauth_project_id = ?, extra_config = ?, updated_at = ?
-			 WHERE id = ? AND access_token = ? AND extra_config = ?`),
+			 WHERE id = ? AND access_token = ? AND extra_config = ?`,
 			prev.SiteID, prev.Username, prev.AccessToken, prev.APIToken,
 			prev.CheckinEnabled, prev.Status, prev.OAuthProvider, prev.OAuthAccountKey,
 			prev.OAuthProjectID, prev.ExtraConfig, now, accountID, expectedAccessToken, *expectedExtraConfig,
@@ -95,7 +93,7 @@ func revertPersistedOauthAccount(db *store.DB, accountID int64, created bool, sn
 	}
 
 	// Restore model availability: delete current, re-insert previous.
-	_, err = tx.Exec(tx.Rebind("DELETE FROM model_availability WHERE account_id = ?"), accountID)
+	_, err = tx.Exec("DELETE FROM model_availability WHERE account_id = ?", accountID)
 	if err != nil {
 		return fmt.Errorf("rollback model_availability delete failed: %w", err)
 	}
@@ -113,7 +111,7 @@ func revertPersistedOauthAccount(db *store.DB, accountID int64, created bool, sn
 		if len(cols) > 0 {
 			query := fmt.Sprintf("INSERT INTO model_availability (%s) VALUES (%s)",
 				strings.Join(cols, ", "), strings.Join(placeholders, ", "))
-			_, err := tx.Exec(tx.Rebind(query), vals...)
+			_, err := tx.Exec(query, vals...)
 			if err != nil {
 				slog.Warn("rollback model_availability re-insert failed", "error", err)
 			}

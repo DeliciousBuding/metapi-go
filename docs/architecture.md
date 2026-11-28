@@ -57,7 +57,7 @@ is right and this page is stale.
 | Package | Decision it owns | Must NOT import |
 |:--------|:-----------------|:----------------|
 | `config` | Env parsing, defaults, clamping, validation. Nothing else reads `os.Getenv` for a documented knob. | (leaf) |
-| `store` | Persistence and dialect differences (SQLite / PostgreSQL), placeholder rebinding. | `handler`, `proxy`, `routing`, `service`, `scheduler`, `router`, `auth`, unapproved `internal/*` |
+| `store` | Persistence and dialect differences (SQLite / PostgreSQL), `DB` and `Tx` bind `?` on execution. `Beginx` / `BeginTxx` return `*store.Tx`; `*In` methods expand slices first. | `handler`, `proxy`, `routing`, `service`, `scheduler`, `router`, `auth`, unapproved `internal/*` |
 | `platform` | One adapter per upstream provider family; the leaf that actually talks to upstreams. | `store`, `handler`, `proxy`, `router`, `scheduler` (`config` and `proxy/profiles` are allowed) |
 | `transform` | Wire-format conversion between protocols (native OpenAI ⇄ Gemini, no intermediate canonical form). | `handler`, `store`, `proxy`, `routing`, `service`, `auth` |
 | `routing` | Which channel/account serves a request: selection, cooldown, runtime breaker. | `proxy`, `handler` |

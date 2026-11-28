@@ -160,7 +160,7 @@ func activatePersistedOAuthAccount(ctx context.Context, db *store.DB, input Acti
 
 		// Get next sort order.
 		var maxSortOrder int64
-		if err := db.Get(&maxSortOrder, db.Rebind("SELECT COALESCE(MAX(sort_order), -1) FROM accounts")); err != nil {
+		if err := db.Get(&maxSortOrder, "SELECT COALESCE(MAX(sort_order), -1) FROM accounts"); err != nil {
 			slog.Warn("oauth: failed to query max sort_order for accounts, defaulting to 1", "error", err)
 		}
 		sortOrder := maxSortOrder + 1
@@ -196,11 +196,11 @@ func activatePersistedOAuthAccount(ctx context.Context, db *store.DB, input Acti
 		// If existing and we just updated: activate the account now that model refresh succeeded.
 		if !created && input.PersistedStatus == "" {
 			if writtenExtraConfig == nil {
-				if _, err := db.Exec(db.Rebind("UPDATE accounts SET status = 'active', updated_at = ? WHERE id = ? AND access_token = ? AND extra_config IS NULL"), now, accountID, writtenAccessToken); err != nil {
+				if _, err := db.Exec("UPDATE accounts SET status = 'active', updated_at = ? WHERE id = ? AND access_token = ? AND extra_config IS NULL", now, accountID, writtenAccessToken); err != nil {
 					slog.Warn("oauth status activation failed", "error", err, "account_id", accountID)
 				}
 			} else {
-				if _, err := db.Exec(db.Rebind("UPDATE accounts SET status = 'active', updated_at = ? WHERE id = ? AND access_token = ? AND extra_config = ?"), now, accountID, writtenAccessToken, *writtenExtraConfig); err != nil {
+				if _, err := db.Exec("UPDATE accounts SET status = 'active', updated_at = ? WHERE id = ? AND access_token = ? AND extra_config = ?", now, accountID, writtenAccessToken, *writtenExtraConfig); err != nil {
 					slog.Warn("oauth status activation failed", "error", err, "account_id", accountID)
 				}
 			}
@@ -241,7 +241,7 @@ func ensureOAuthProviderSite(db *store.DB, def *OAuthProviderDefinition) (*store
 
 	// Get next sort order.
 	var maxSortOrder int64
-	if err := db.Get(&maxSortOrder, db.Rebind("SELECT COALESCE(MAX(sort_order), -1) FROM sites")); err != nil {
+	if err := db.Get(&maxSortOrder, "SELECT COALESCE(MAX(sort_order), -1) FROM sites"); err != nil {
 		slog.Warn("oauth: failed to query max sort_order for sites, defaulting to 1", "error", err)
 	}
 	sortOrder := maxSortOrder + 1

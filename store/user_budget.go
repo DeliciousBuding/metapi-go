@@ -63,7 +63,7 @@ func (s *GatewayUserStore) ListUserBudgetHolds(ctx context.Context, userID int64
 		return nil, ErrGatewayUserInvalid
 	}
 	rows := []UserBudgetHold{}
-	err := s.db.SelectContext(ctx, &rows, s.db.Rebind(`SELECT request_id,state,reserved_units*1.0/1000000 AS reserved,total_tokens,created_at,multiplier_units*1.0/1000000 AS multiplier FROM gateway_user_budget_ledger WHERE user_id=? AND state IN ('pending','unknown') ORDER BY created_at DESC,request_id DESC LIMIT 100 OFFSET ?`), userID, offset)
+	err := s.db.SelectContext(ctx, &rows, `SELECT request_id,state,reserved_units*1.0/1000000 AS reserved,total_tokens,created_at,multiplier_units*1.0/1000000 AS multiplier FROM gateway_user_budget_ledger WHERE user_id=? AND state IN ('pending','unknown') ORDER BY created_at DESC,request_id DESC LIMIT 100 OFFSET ?`, userID, offset)
 	return rows, err
 }
 
@@ -106,12 +106,12 @@ func (s *GatewayUserStore) GetUserBudget(ctx context.Context, userID int64) (Use
 		return UserBudget{}, err
 	}
 	var row userBudgetRow
-	err := s.db.GetContext(ctx, &row, s.db.Rebind(`SELECT COALESCE(b.limit_units,0) AS limit_units,COALESCE(b.used_units,0) AS used_units,COALESCE(b.reserved_units,0) AS reserved_units,COALESCE(b.unlimited,FALSE) AS unlimited FROM gateway_users u LEFT JOIN gateway_user_budgets b ON b.user_id=u.id WHERE u.id=?`), userID)
+	err := s.db.GetContext(ctx, &row, `SELECT COALESCE(b.limit_units,0) AS limit_units,COALESCE(b.used_units,0) AS used_units,COALESCE(b.reserved_units,0) AS reserved_units,COALESCE(b.unlimited,FALSE) AS unlimited FROM gateway_users u LEFT JOIN gateway_user_budgets b ON b.user_id=u.id WHERE u.id=?`, userID)
 	if err != nil {
 		return UserBudget{}, err
 	}
 	out := row.dto()
-	err = s.db.GetContext(ctx, &out.UnknownRequests, s.db.Rebind(`SELECT COUNT(*) FROM gateway_user_budget_ledger WHERE user_id=? AND state='unknown'`), userID)
+	err = s.db.GetContext(ctx, &out.UnknownRequests, `SELECT COUNT(*) FROM gateway_user_budget_ledger WHERE user_id=? AND state='unknown'`, userID)
 	out.Frozen = out.UnknownRequests > 0
 	return out, err
 }
@@ -125,7 +125,7 @@ func (s *GatewayUserStore) SetUserBudget(ctx context.Context, userID int64, limi
 		return UserBudget{}, err
 	}
 	// Updating the limit never resets used or in-flight holds, including debt.
-	result, err := s.db.ExecContext(ctx, s.db.Rebind(`INSERT INTO gateway_user_budgets(user_id,limit_units,unlimited) SELECT id,?,? FROM gateway_users WHERE id=? ON CONFLICT(user_id) DO UPDATE SET limit_units=excluded.limit_units,unlimited=excluded.unlimited`), units, unlimited, userID)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO gateway_user_budgets(user_id,limit_units,unlimited) SELECT id,?,? FROM gateway_users WHERE id=? ON CONFLICT(user_id) DO UPDATE SET limit_units=excluded.limit_units,unlimited=excluded.unlimited`, units, unlimited, userID)
 	if err = gatewayUserChanged(result, err); err != nil {
 		return UserBudget{}, err
 	}
@@ -136,7 +136,7 @@ func (s *GatewayUserStore) GetUserGroupPricing(ctx context.Context, groupID int6
 		return UserGroupPricing{}, err
 	}
 	var units int64
-	err := s.db.GetContext(ctx, &units, s.db.Rebind(`SELECT COALESCE(p.multiplier_units,1000000) FROM gateway_user_groups g LEFT JOIN gateway_user_group_pricing p ON p.group_id=g.id WHERE g.id=?`), groupID)
+	err := s.db.GetContext(ctx, &units, `SELECT COALESCE(p.multiplier_units,1000000) FROM gateway_user_groups g LEFT JOIN gateway_user_group_pricing p ON p.group_id=g.id WHERE g.id=?`, groupID)
 	return UserGroupPricing{float64(units) / 1e6}, err
 }
 func (s *GatewayUserStore) SetUserGroupPricing(ctx context.Context, groupID int64, multiplier float64) (UserGroupPricing, error) {
@@ -147,7 +147,7 @@ func (s *GatewayUserStore) SetUserGroupPricing(ctx context.Context, groupID int6
 	if err = s.available(); err != nil {
 		return UserGroupPricing{}, err
 	}
-	result, err := s.db.ExecContext(ctx, s.db.Rebind(`INSERT INTO gateway_user_group_pricing(group_id,multiplier_units) SELECT id,? FROM gateway_user_groups WHERE id=? ON CONFLICT(group_id) DO UPDATE SET multiplier_units=excluded.multiplier_units`), units, groupID)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO gateway_user_group_pricing(group_id,multiplier_units) SELECT id,? FROM gateway_user_groups WHERE id=? ON CONFLICT(group_id) DO UPDATE SET multiplier_units=excluded.multiplier_units`, units, groupID)
 	if err = gatewayUserChanged(result, err); err != nil {
 		return UserGroupPricing{}, err
 	}
@@ -174,12 +174,12 @@ func (s *GatewayUserStore) ReserveUserBudget(ctx context.Context, requestID stri
 	defer tx.Rollback()
 	// First statement is a write: serialize both SQLite writers and PG row
 	// lockers before reading balance, preventing stale check-then-increment.
-	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO gateway_user_budgets(user_id) VALUES(?) ON CONFLICT(user_id) DO UPDATE SET user_id=excluded.user_id`), userID)
+	_, err = tx.ExecContext(ctx, `INSERT INTO gateway_user_budgets(user_id) VALUES(?) ON CONFLICT(user_id) DO UPDATE SET user_id=excluded.user_id`, userID)
 	if err != nil {
 		return UserBudgetReservation{}, err
 	}
 	var existing UserBudgetReservation
-	err = tx.GetContext(ctx, &existing, tx.Rebind(userBudgetLedgerSelect), requestID)
+	err = tx.GetContext(ctx, &existing, userBudgetLedgerSelect, requestID)
 	if err == nil {
 		if existing.UserID != userID || existing.GroupID != expectedGroupID || existing.State != "pending" {
 			return UserBudgetReservation{}, ErrUserBudgetConflict
@@ -190,7 +190,7 @@ func (s *GatewayUserStore) ReserveUserBudget(ctx context.Context, requestID stri
 		return UserBudgetReservation{}, err
 	}
 	var groupID int64
-	err = tx.GetContext(ctx, &groupID, tx.Rebind(`SELECT u.group_id FROM gateway_users u JOIN gateway_user_groups g ON g.id=u.group_id WHERE u.id=? AND u.enabled=TRUE AND g.enabled=TRUE`), userID)
+	err = tx.GetContext(ctx, &groupID, `SELECT u.group_id FROM gateway_users u JOIN gateway_user_groups g ON g.id=u.group_id WHERE u.id=? AND u.enabled=TRUE AND g.enabled=TRUE`, userID)
 	if err != nil {
 		return UserBudgetReservation{}, err
 	}
@@ -198,19 +198,19 @@ func (s *GatewayUserStore) ReserveUserBudget(ctx context.Context, requestID stri
 		return UserBudgetReservation{}, ErrUserBudgetConflict
 	}
 	var unresolved int
-	if err = tx.GetContext(ctx, &unresolved, tx.Rebind(`SELECT COUNT(*) FROM gateway_user_budget_ledger WHERE user_id=? AND state='unknown'`), userID); err != nil {
+	if err = tx.GetContext(ctx, &unresolved, `SELECT COUNT(*) FROM gateway_user_budget_ledger WHERE user_id=? AND state='unknown'`, userID); err != nil {
 		return UserBudgetReservation{}, err
 	}
 	if unresolved > 0 {
 		return UserBudgetReservation{}, ErrUserBudgetUnknown
 	}
 	var row userBudgetRow
-	if err = tx.GetContext(ctx, &row, tx.Rebind(`SELECT limit_units,used_units,reserved_units,unlimited FROM gateway_user_budgets WHERE user_id=?`), userID); err != nil {
+	if err = tx.GetContext(ctx, &row, `SELECT limit_units,used_units,reserved_units,unlimited FROM gateway_user_budgets WHERE user_id=?`, userID); err != nil {
 		return UserBudgetReservation{}, err
 	}
 	multiplier := userBudgetScale
 	var stored int64
-	err = tx.GetContext(ctx, &stored, tx.Rebind(`SELECT multiplier_units FROM gateway_user_group_pricing WHERE group_id=?`), groupID)
+	err = tx.GetContext(ctx, &stored, `SELECT multiplier_units FROM gateway_user_group_pricing WHERE group_id=?`, groupID)
 	if err == nil {
 		multiplier = stored
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -226,10 +226,10 @@ func (s *GatewayUserStore) ReserveUserBudget(ctx context.Context, requestID stri
 	if row.Reserved > maxUserBudgetUnits-hold {
 		return UserBudgetReservation{}, ErrUserBudgetExceeded
 	}
-	if _, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE gateway_user_budgets SET reserved_units=reserved_units+? WHERE user_id=?`), hold, userID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE gateway_user_budgets SET reserved_units=reserved_units+? WHERE user_id=?`, hold, userID); err != nil {
 		return UserBudgetReservation{}, err
 	}
-	if _, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO gateway_user_budget_ledger(request_id,user_id,group_id,multiplier_units,reserved_units,state,created_at) VALUES(?,?,?,?,?,'pending',?)`), requestID, userID, groupID, multiplier, hold, gatewayUserNow()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO gateway_user_budget_ledger(request_id,user_id,group_id,multiplier_units,reserved_units,state,created_at) VALUES(?,?,?,?,?,'pending',?)`, requestID, userID, groupID, multiplier, hold, gatewayUserNow()); err != nil {
 		return UserBudgetReservation{}, err
 	}
 	return UserBudgetReservation{RequestID: requestID, UserID: userID, GroupID: groupID, MultiplierUnits: multiplier, ReservedUnits: hold, State: "pending"}, tx.Commit()
@@ -261,7 +261,7 @@ func (s *GatewayUserStore) settleUserBudget(ctx context.Context, requestID strin
 		return err
 	}
 	var userID int64
-	if err := s.db.GetContext(ctx, &userID, s.db.Rebind(`SELECT user_id FROM gateway_user_budget_ledger WHERE request_id=?`), requestID); err != nil {
+	if err := s.db.GetContext(ctx, &userID, `SELECT user_id FROM gateway_user_budget_ledger WHERE request_id=?`, requestID); err != nil {
 		return err
 	}
 	if reconcileUserID != 0 && reconcileUserID != userID {
@@ -272,11 +272,11 @@ func (s *GatewayUserStore) settleUserBudget(ctx context.Context, requestID strin
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE gateway_user_budgets SET user_id=user_id WHERE user_id=?`), userID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE gateway_user_budgets SET user_id=user_id WHERE user_id=?`, userID); err != nil {
 		return err
 	}
 	var hold UserBudgetReservation
-	if err = tx.GetContext(ctx, &hold, tx.Rebind(userBudgetLedgerSelect), requestID); err != nil {
+	if err = tx.GetContext(ctx, &hold, userBudgetLedgerSelect, requestID); err != nil {
 		return err
 	}
 	if hold.State != "pending" && !(reconcileUserID != 0 && hold.State == "unknown") {
@@ -302,19 +302,19 @@ func (s *GatewayUserStore) settleUserBudget(ctx context.Context, requestID strin
 		}
 	}
 	if state == "unknown" {
-		_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE gateway_user_budget_ledger SET state='unknown',settled_at=? WHERE request_id=?`), gatewayUserNow(), requestID)
+		_, err = tx.ExecContext(ctx, `UPDATE gateway_user_budget_ledger SET state='unknown',settled_at=? WHERE request_id=?`, gatewayUserNow(), requestID)
 	} else {
 		var used int64
-		if err = tx.GetContext(ctx, &used, tx.Rebind(`SELECT used_units FROM gateway_user_budgets WHERE user_id=?`), userID); err != nil {
+		if err = tx.GetContext(ctx, &used, `SELECT used_units FROM gateway_user_budgets WHERE user_id=?`, userID); err != nil {
 			return err
 		}
 		if used > maxUserBudgetUnits-charge {
 			return ErrUserBudgetUnknown
 		}
-		if _, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE gateway_user_budgets SET used_units=used_units+?,reserved_units=reserved_units-? WHERE user_id=?`), charge, hold.ReservedUnits, userID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE gateway_user_budgets SET used_units=used_units+?,reserved_units=reserved_units-? WHERE user_id=?`, charge, hold.ReservedUnits, userID); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE gateway_user_budget_ledger SET state=?,charged_units=?,total_tokens=?,settled_at=? WHERE request_id=?`), state, charge, tokens, gatewayUserNow(), requestID)
+		_, err = tx.ExecContext(ctx, `UPDATE gateway_user_budget_ledger SET state=?,charged_units=?,total_tokens=?,settled_at=? WHERE request_id=?`, state, charge, tokens, gatewayUserNow(), requestID)
 	}
 	if err != nil {
 		return err

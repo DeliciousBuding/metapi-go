@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func PreviewDeletion(ctx context.Context, db *store.DB, kind Kind, id int64) (*DeletionPreview, error) {
@@ -56,7 +55,7 @@ func Delete(ctx context.Context, db *store.DB, kind Kind, id int64, options Dele
 
 // PlanDeletionTx follows relationships regardless of origin. An imported parent
 // may have native children, and a grant may serve members in another origin.
-func PlanDeletionTx(ctx context.Context, tx *sqlx.Tx, roots []Reference) (*DeletionPlan, error) {
+func PlanDeletionTx(ctx context.Context, tx *store.Tx, roots []Reference) (*DeletionPlan, error) {
 	p := &DeletionPlan{ids: map[Kind]map[int64]bool{}, nodes: map[Kind][]lifecycleNode{}, Preview: DeletionPreview{Kind: "source", Counts: map[string]int{}, AffectedRouteIDs: []int64{}}}
 	queries := map[Kind]string{
 		KindChannel:    `SELECT id,origin_key,0 AS parent,0 AS other FROM upstream_channels`,
@@ -143,7 +142,7 @@ func PlanDeletionTx(ctx context.Context, tx *sqlx.Tx, roots []Reference) (*Delet
 
 // ValidateSourceReferencesTx checks root ownership before replacement. Descendant
 // origins are intentionally unrestricted, but must be present in its preview.
-func ValidateSourceReferencesTx(ctx context.Context, tx *sqlx.Tx, origin string, roots []Reference) error {
+func ValidateSourceReferencesTx(ctx context.Context, tx *store.Tx, origin string, roots []Reference) error {
 	for _, root := range roots {
 		var count int
 		query := ""
@@ -160,7 +159,7 @@ func ValidateSourceReferencesTx(ctx context.Context, tx *sqlx.Tx, origin string,
 		if query == "" {
 			return ErrNotFound
 		}
-		if err := tx.GetContext(ctx, &count, tx.Rebind(query), root.ID, origin); err != nil {
+		if err := tx.GetContext(ctx, &count, query, root.ID, origin); err != nil {
 			return err
 		}
 		if count != 1 {
@@ -170,17 +169,13 @@ func ValidateSourceReferencesTx(ctx context.Context, tx *sqlx.Tx, origin string,
 	return nil
 }
 
-func deleteIDs(ctx context.Context, tx *sqlx.Tx, table string, ids []int64) error {
+func deleteIDs(ctx context.Context, tx *store.Tx, table string, ids []int64) error {
 	for start := 0; start < len(ids); start += 400 {
 		end := start + 400
 		if end > len(ids) {
 			end = len(ids)
 		}
-		query, args, err := sqlx.In("DELETE FROM "+table+" WHERE id IN (?)", ids[start:end])
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, tx.Rebind(query), args...); err != nil {
+		if _, err := tx.ExecContextIn(ctx, "DELETE FROM "+table+" WHERE id IN (?)", ids[start:end]); err != nil {
 			return err
 		}
 	}
@@ -189,9 +184,9 @@ func deleteIDs(ctx context.Context, tx *sqlx.Tx, table string, ids []int64) erro
 
 // ApplyDeletionTx is the sole graph deletion owner used by API deletion and
 // source replacement. The caller owns locking, confirmation and commit.
-func ApplyDeletionTx(ctx context.Context, tx *sqlx.Tx, p *DeletionPlan) ([]int64, error) {
+func ApplyDeletionTx(ctx context.Context, tx *store.Tx, p *DeletionPlan) ([]int64, error) {
 	for _, g := range p.activeGroups {
-		if _, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_groups SET active_item_id=0 WHERE id=? AND active_item_id=?`), g.ID, g.Parent); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE upstream_groups SET active_item_id=0 WHERE id=? AND active_item_id=?`, g.ID, g.Parent); err != nil {
 			return nil, err
 		}
 	}
@@ -211,7 +206,7 @@ func ApplyDeletionTx(ctx context.Context, tx *sqlx.Tx, p *DeletionPlan) ([]int64
 		}
 	}
 	for _, mapping := range p.mappings {
-		if _, err := tx.ExecContext(ctx, tx.Rebind(`DELETE FROM external_source_ids WHERE origin_key=? AND entity_type=? AND source_id=? AND target_id=?`), mapping.Origin, mapping.Entity, mapping.SourceID, mapping.TargetID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM external_source_ids WHERE origin_key=? AND entity_type=? AND source_id=? AND target_id=?`, mapping.Origin, mapping.Entity, mapping.SourceID, mapping.TargetID); err != nil {
 			return nil, err
 		}
 	}

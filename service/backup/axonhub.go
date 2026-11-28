@@ -13,15 +13,15 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-// rowQueryer reads rows through either a *store.DB or a *sqlx.Tx.
+// rowQueryer reads rows through either a *store.DB or a *store.Tx.
 type rowQueryer interface {
 	Queryx(query string, args ...any) (*sqlx.Rows, error)
 }
 
 // mappedSourceIDs returns, per entity type, the source ids a previous
 // import of this origin owns.
-func mappedSourceIDs(q rowQueryer, db *store.DB, originKey string) (map[string]map[int64]int64, error) {
-	rows, err := q.Queryx(db.Rebind(`SELECT entity_type, source_id, target_id FROM external_source_ids WHERE origin_key = ?`), originKey)
+func mappedSourceIDs(q rowQueryer, originKey string) (map[string]map[int64]int64, error) {
+	rows, err := q.Queryx(`SELECT entity_type, source_id, target_id FROM external_source_ids WHERE origin_key = ?`, originKey)
 	if err != nil {
 		return nil, err
 	}
@@ -138,9 +138,9 @@ type importedRoute struct {
 
 // upsertImportedRoute claims the source model id as an exact Metapi route. A
 // route already owned by a different origin is refused instead of stolen.
-func upsertImportedRoute(db *store.DB, tx *sqlx.Tx, route importedRoute) (int64, error) {
+func upsertImportedRoute(tx *store.Tx, route importedRoute) (int64, error) {
 	var routeID int64
-	err := tx.Get(&routeID, db.Rebind(`SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type=? AND source_id=?`), route.Origin, "token_routes", route.SourceID)
+	err := tx.Get(&routeID, `SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type=? AND source_id=?`, route.Origin, "token_routes", route.SourceID)
 	if err == nil {
 		if err = upstream.ValidateSourceReferencesTx(context.Background(), tx, route.Origin, []upstream.Reference{{Kind: upstream.KindRoute, ID: routeID}}); err != nil {
 			return 0, fmt.Errorf("%w: %v", ErrImportedEntityConflict, err)
@@ -152,7 +152,7 @@ func upsertImportedRoute(db *store.DB, tx *sqlx.Tx, route importedRoute) (int64,
 			values = append(values, route.DisplayName, route.Context, route.SortOrder)
 		}
 		values = append(values, routeID)
-		result, updateErr := tx.Exec(db.Rebind(`UPDATE token_routes SET `+strings.Join(columns, ", ")+`, updated_at=CURRENT_TIMESTAMP WHERE id=?`), values...)
+		result, updateErr := tx.Exec(`UPDATE token_routes SET `+strings.Join(columns, ", ")+`, updated_at=CURRENT_TIMESTAMP WHERE id=?`, values...)
 		if updateErr != nil {
 			return 0, updateErr
 		}
@@ -169,17 +169,17 @@ func upsertImportedRoute(db *store.DB, tx *sqlx.Tx, route importedRoute) (int64,
 		return 0, fmt.Errorf("lookup imported model route mapping: %w", err)
 	}
 	var conflicts int
-	if err = tx.Get(&conflicts, db.Rebind(`SELECT COUNT(*) FROM token_routes WHERE model_pattern=?`), route.Pattern); err != nil {
+	if err = tx.Get(&conflicts, `SELECT COUNT(*) FROM token_routes WHERE model_pattern=?`, route.Pattern); err != nil {
 		return 0, err
 	}
 	if conflicts > 0 {
 		return 0, fmt.Errorf("model route %q already exists and cannot be claimed by an imported source", sanitizeIdentifier(route.Pattern))
 	}
-	if err = tx.Get(&routeID, db.Rebind(`INSERT INTO token_routes (model_pattern,display_name,route_mode,routing_strategy,trace_sticky_mode,context_length,sort_order,enabled,created_at,updated_at) VALUES (?,?,'pattern',?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`),
+	if err = tx.Get(&routeID, `INSERT INTO token_routes (model_pattern,display_name,route_mode,routing_strategy,trace_sticky_mode,context_length,sort_order,enabled,created_at,updated_at) VALUES (?,?,'pattern',?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`,
 		route.Pattern, route.DisplayName, route.Strategy, route.TraceStickyMode, route.Context, route.SortOrder, route.Enabled); err != nil {
 		return 0, fmt.Errorf("create imported model route: %w", err)
 	}
-	if _, err = tx.Exec(db.Rebind(`INSERT INTO external_source_ids (origin_key,entity_type,source_id,target_id) VALUES (?,?,?,?)`), route.Origin, "token_routes", route.SourceID, routeID); err != nil {
+	if _, err = tx.Exec(`INSERT INTO external_source_ids (origin_key,entity_type,source_id,target_id) VALUES (?,?,?,?)`, route.Origin, "token_routes", route.SourceID, routeID); err != nil {
 		return 0, fmt.Errorf("save imported model route mapping: %w", err)
 	}
 	return routeID, nil

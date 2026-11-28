@@ -39,11 +39,11 @@ func persistAccountModelAvailability(db *store.DB, accountID int64, models []str
 	// Preserve manual rows; mark non-manual previous rows unavailable then upsert.
 	// `NOT is_manual` is dialect-safe: PostgreSQL BOOLEAN and SQLite INTEGER 0/1
 	// both evaluate NULL->NULL (excluded) and false/0->true in WHERE.
-	if _, err := tx.Exec(tx.Rebind(`
+	if _, err := tx.Exec(`
 		UPDATE model_availability
 		SET available = ?, checked_at = ?
 		WHERE account_id = ? AND NOT is_manual
-	`), false, now, accountID); err != nil {
+	`, false, now, accountID); err != nil {
 		return err
 	}
 
@@ -54,14 +54,14 @@ func persistAccountModelAvailability(db *store.DB, accountID int64, models []str
 		// is_manual column is deliberately NOT updated on conflict so the
 		// auto-refresh path preserves operator-set manual rows (mirroring the
 		// old UPDATE which only touched available/latency_ms/checked_at).
-		if _, err := tx.Exec(tx.Rebind(`
+		if _, err := tx.Exec(`
 			INSERT INTO model_availability (account_id, model_name, available, is_manual, latency_ms, checked_at)
 			VALUES (?, ?, ?, ?, NULL, ?)
 			ON CONFLICT (account_id, model_name) DO UPDATE SET
 				available = EXCLUDED.available,
 				latency_ms = NULL,
 				checked_at = EXCLUDED.checked_at
-		`), accountID, model, true, false, now); err != nil {
+		`, accountID, model, true, false, now); err != nil {
 			return err
 		}
 	}
@@ -114,25 +114,25 @@ func persistTokenModelAvailability(db *store.DB, tokenID int64, models []string,
 	// current set — mirrors the account-level "mark non-manual unavailable"
 	// pattern. token_model_availability has no is_manual column, so we clear
 	// everything and re-enable the freshly observed models.
-	if _, err := tx.Exec(tx.Rebind(`
+	if _, err := tx.Exec(`
 		UPDATE token_model_availability
 		SET available = ?, checked_at = ?
 		WHERE token_id = ?
-	`), false, now, tokenID); err != nil {
+	`, false, now, tokenID); err != nil {
 		return err
 	}
 
 	for _, model := range models {
 		var existingID int64
-		err := tx.Get(&existingID, tx.Rebind(`
+		err := tx.Get(&existingID, `
 			SELECT id FROM token_model_availability WHERE token_id = ? AND model_name = ?
-		`), tokenID, model)
+		`, tokenID, model)
 		if err == nil {
-			if _, err := tx.Exec(tx.Rebind(`
+			if _, err := tx.Exec(`
 				UPDATE token_model_availability
 				SET available = ?, latency_ms = NULL, checked_at = ?
 				WHERE id = ?
-			`), true, now, existingID); err != nil {
+			`, true, now, existingID); err != nil {
 				return err
 			}
 			continue
@@ -140,16 +140,16 @@ func persistTokenModelAvailability(db *store.DB, tokenID int64, models []string,
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if _, err := tx.Exec(tx.Rebind(`
+		if _, err := tx.Exec(`
 			INSERT INTO token_model_availability (token_id, model_name, available, latency_ms, checked_at)
 			VALUES (?, ?, ?, NULL, ?)
-		`), tokenID, model, true, now); err != nil {
+		`, tokenID, model, true, now); err != nil {
 			// Unique constraint violation: fall back to UPDATE.
-			if _, err2 := tx.Exec(tx.Rebind(`
+			if _, err2 := tx.Exec(`
 				UPDATE token_model_availability
 				SET available = ?, latency_ms = NULL, checked_at = ?
 				WHERE token_id = ? AND model_name = ?
-			`), true, now, tokenID, model); err2 != nil {
+			`, true, now, tokenID, model); err2 != nil {
 				return err
 			}
 		}

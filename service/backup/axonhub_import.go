@@ -50,7 +50,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 	if err = upstream.LockLifecycleTx(context.Background(), tx); err != nil {
 		return nil, err
 	}
-	owned, err := mappedSourceIDs(tx, db, originKey)
+	owned, err := mappedSourceIDs(tx, originKey)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 	counts := map[string]int64{}
 	channelIDs := map[int]int64{}
 	for _, channel := range plan.channels {
-		id, err := upsertMapped(db, tx, originKey, "upstream_channels", int64(channel.SourceID), "upstream_channels",
+		id, err := upsertMapped(tx, originKey, "upstream_channels", int64(channel.SourceID), "upstream_channels",
 			[]string{"name", "dialect", "provider", "enabled", "base_url", "endpoint_config", "openai_chat_completion_path", "openai_response_path", "anthropic_message_path", "proxy", "channel_proxy", "custom_header", "param_override", "request_config", "match_regex", "rate_limit", "stream_policy"},
 			[]any{channel.Name, "generic", channel.Provider, channel.Enabled, strings.TrimRight(strings.TrimRight(channel.BaseURL, "#"), "/"), channel.Endpoints, channel.ChatPath, channel.ResponsesPath, channel.MessagesPath, false, channel.ChannelProxy, "[]", channel.ParamOverride, channel.RequestConfig, "", channel.RateLimit, channel.StreamPolicy})
 		if err != nil {
@@ -93,7 +93,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 			columns = append(columns, "gcp_service_account")
 			values = append(values, credential.GCPMaterial)
 		}
-		id, err := upsertMapped(db, tx, originKey, "upstream_credentials", sourceID, "upstream_credentials", columns, values)
+		id, err := upsertMapped(tx, originKey, "upstream_credentials", sourceID, "upstream_credentials", columns, values)
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +103,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 	modelIDs := map[int64]int64{}
 	for _, model := range plan.models {
 		sourceID := axonHubModelSourceID(model)
-		id, err := upsertMapped(db, tx, originKey, "upstream_models", sourceID, "upstream_models",
+		id, err := upsertMapped(tx, originKey, "upstream_models", sourceID, "upstream_models",
 			[]string{"channel_id", "name", "enabled"},
 			[]any{channelIDs[model.ChannelSourceID], model.Name, model.Enabled})
 		if err != nil {
@@ -117,7 +117,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 		sourceID := axonHubGrantSourceID(grant)
 		modelSourceID := axonHubModelSourceID(axonHubPlanModel{ChannelSourceID: grant.ChannelSourceID, Name: grant.ModelName})
 		credentialSourceID := sourceTupleID("credential", strconv.Itoa(grant.ChannelSourceID), grant.CredentialName)
-		id, err := upsertMapped(db, tx, originKey, "upstream_grants", sourceID, "upstream_grants",
+		id, err := upsertMapped(tx, originKey, "upstream_grants", sourceID, "upstream_grants",
 			[]string{"model_id", "credential_id", "protocols", "enabled"},
 			[]any{modelIDs[modelSourceID], credentialIDs[credentialSourceID], grant.Protocols, grant.Enabled})
 		if err != nil {
@@ -128,14 +128,14 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 	}
 	for _, route := range plan.routes {
 		groupSourceID := axonHubGroupSourceID(route)
-		groupID, err := upsertMapped(db, tx, originKey, "upstream_groups", groupSourceID, "upstream_groups",
+		groupID, err := upsertMapped(tx, originKey, "upstream_groups", groupSourceID, "upstream_groups",
 			[]string{"name", "mode", "active_item_id", "relay_config", "enabled"},
 			[]any{route.GroupKey, "failover", int64(0), "{}", true})
 		if err != nil {
 			return nil, err
 		}
 		counts["groups"]++
-		routeID, err := upsertImportedRoute(db, tx, importedRoute{
+		routeID, err := upsertImportedRoute(tx, importedRoute{
 			Origin: originKey, SourceID: int64(route.SourceModelID), Pattern: route.Pattern,
 			Strategy: route.Strategy, Enabled: route.Enabled, KeepPresentation: true,
 			TraceStickyMode: route.TraceStickyMode,
@@ -143,7 +143,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(db.Rebind(`INSERT INTO upstream_route_groups (route_id, group_id) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET group_id=excluded.group_id`), routeID, groupID); err != nil {
+		if _, err := tx.Exec(`INSERT INTO upstream_route_groups (route_id, group_id) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET group_id=excluded.group_id`, routeID, groupID); err != nil {
 			return nil, fmt.Errorf("link imported group to model route: %w", err)
 		}
 		counts["routes"]++
@@ -152,7 +152,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 			if grantIDs[grantSourceID] == 0 {
 				return nil, fmt.Errorf("AxonHub route item references a grant that was not compiled")
 			}
-			if _, err := upsertMapped(db, tx, originKey, "upstream_group_items", axonHubItemSourceID(route, item), "upstream_group_items",
+			if _, err := upsertMapped(tx, originKey, "upstream_group_items", axonHubItemSourceID(route, item), "upstream_group_items",
 				[]string{"group_id", "grant_id", "priority", "weight", "protocol_order", "association_conditions"},
 				[]any{groupID, grantIDs[grantSourceID], int64(item.Priority), int64(1), item.ProtocolOrder, item.AssociationConditions}); err != nil {
 				return nil, err
@@ -160,7 +160,7 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 			counts["groupItems"]++
 		}
 	}
-	if err := importAxonHubAccess(db, tx, originKey, plan, channelIDs, counts); err != nil {
+	if err := importAxonHubAccess(tx, originKey, plan, channelIDs, counts); err != nil {
 		return nil, err
 	}
 	for label, count := range removals {

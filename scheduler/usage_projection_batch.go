@@ -226,19 +226,19 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 			updated_at = excluded.updated_at`
 
 	for k, d := range dayDeltas {
-		if _, err := tx.Exec(tx.Rebind(siteDaySQL),
+		if _, err := tx.Exec(siteDaySQL,
 			k.day, k.siteID, d.calls, d.successes, d.failures, d.tokens, d.summarySpend, d.siteSpend, d.latencyMs, d.latencyCount, now, now); err != nil {
 			return 0, fmt.Errorf("failed to upsert site_day_usage: %w", err)
 		}
 	}
 	for k, d := range hourDeltas {
-		if _, err := tx.Exec(tx.Rebind(siteHourSQL),
+		if _, err := tx.Exec(siteHourSQL,
 			k.hour, k.siteID, d.calls, d.successes, d.failures, d.tokens, d.summarySpend, d.siteSpend, d.latencyMs, d.latencyCount, now, now); err != nil {
 			return 0, fmt.Errorf("failed to upsert site_hour_usage: %w", err)
 		}
 	}
 	for k, d := range modelDeltas {
-		if _, err := tx.Exec(tx.Rebind(modelDaySQL),
+		if _, err := tx.Exec(modelDaySQL,
 			k.day, k.siteID, k.model, d.calls, d.successes, d.failures, d.tokens, d.modelSpend, d.latencyMs, d.latencyCount, now, now); err != nil {
 			return 0, fmt.Errorf("failed to upsert model_day_usage: %w", err)
 		}
@@ -252,9 +252,9 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 		if rows[len(rows)-1].createdAt != nil && strings.TrimSpace(*rows[len(rows)-1].createdAt) != "" {
 			lastCreatedAt = strings.TrimSpace(*rows[len(rows)-1].createdAt)
 		}
-		checkpointResult, err := tx.Exec(tx.Rebind(`UPDATE analytics_projection_checkpoints
+		checkpointResult, err := tx.Exec(`UPDATE analytics_projection_checkpoints
 			SET last_proxy_log_id = ?, watermark_created_at = ?, last_projected_at = ?, last_successful_at = ?, updated_at = ?
-			WHERE projector_key = ?`),
+			WHERE projector_key = ?`,
 			lastID, lastCreatedAt, now, now, now, usageProjectorKey)
 		if err != nil {
 			return 0, fmt.Errorf("failed to update projection checkpoint: %w", err)

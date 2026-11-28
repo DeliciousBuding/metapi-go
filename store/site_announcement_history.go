@@ -7,8 +7,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/jmoiron/sqlx"
 )
 
 func buildSiteAnnouncementHistoryDDL(d string) string {
@@ -25,12 +23,12 @@ func buildSiteAnnouncementHistoryDDL(d string) string {
 
 // SaveSiteAnnouncementRevision preserves the previous version in the same
 // transaction that replaces its current content.
-func SaveSiteAnnouncementRevision(tx *sqlx.Tx, announcement SiteAnnouncement) error {
+func SaveSiteAnnouncementRevision(tx *Tx, announcement SiteAnnouncement) error {
 	snapshot, err := json.Marshal(announcement)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(tx.Rebind(`INSERT INTO site_announcement_history (announcement_id, snapshot) VALUES (?, ?)`), announcement.ID, string(snapshot))
+	_, err = tx.Exec(`INSERT INTO site_announcement_history (announcement_id, snapshot) VALUES (?, ?)`, announcement.ID, string(snapshot))
 	return err
 }
 
@@ -90,14 +88,14 @@ func migrateSiteAnnouncementTimeline(db *DB) error {
 					return fmt.Errorf("preserve announcement %d: %w", old.ID, err)
 				}
 			}
-			if _, err := tx.Exec(tx.Rebind(`UPDATE events SET related_id = ? WHERE related_type = 'site_announcement' AND related_id = ?`), current.ID, old.ID); err != nil {
+			if _, err := tx.Exec(`UPDATE events SET related_id = ? WHERE related_type = 'site_announcement' AND related_id = ?`, current.ID, old.ID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(tx.Rebind(`DELETE FROM site_announcements WHERE id = ?`), old.ID); err != nil {
+			if _, err := tx.Exec(`DELETE FROM site_announcements WHERE id = ?`, old.ID); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec(tx.Rebind(`UPDATE site_announcements SET source_key = 'notice' WHERE id = ?`), current.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE site_announcements SET source_key = 'notice' WHERE id = ?`, current.ID); err != nil {
 			return err
 		}
 	}

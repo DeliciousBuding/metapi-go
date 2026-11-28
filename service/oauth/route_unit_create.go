@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -93,14 +92,14 @@ func CreateOauthRouteUnit(db *store.DB, input CreateRouteUnitInput) (*CreateRout
 	}
 
 	// Create in transaction.
-	tx, err := db.Begin()
+	tx, err := db.Beginx()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	now := time.Now().Format(time.RFC3339)
-	unitID, err := execRouteUnitInsertID(db, tx,
+	unitID, err := execRouteUnitInsertID(tx,
 		`INSERT INTO oauth_route_units (site_id, provider, name, strategy, enabled, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		expectedSiteID, expectedProvider, name, string(strategy), true, now, now)
@@ -109,9 +108,8 @@ func CreateOauthRouteUnit(db *store.DB, input CreateRouteUnitInput) (*CreateRout
 	}
 
 	for i, accountID := range accountIDs {
-		_, err := tx.Exec(db.Rebind(
-			`INSERT INTO oauth_route_unit_members (unit_id, account_id, sort_order, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?)`),
+		_, err := tx.Exec(`INSERT INTO oauth_route_unit_members (unit_id, account_id, sort_order, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?)`,
 			unitID, accountID, i, now, now)
 		if err != nil {
 			return nil, fmt.Errorf("oauth route unit accounts already grouped")
@@ -166,16 +164,16 @@ func uniquePositiveIDs(ids []int64) []int64 {
 	return result
 }
 
-func execRouteUnitInsertID(db *store.DB, tx *sql.Tx, query string, args ...any) (int64, error) {
-	if db.Dialect == store.DialectPostgres {
+func execRouteUnitInsertID(tx *store.Tx, query string, args ...any) (int64, error) {
+	if tx.DriverName() == "pgx" {
 		var id int64
-		if err := tx.QueryRow(db.Rebind(query+" RETURNING id"), args...).Scan(&id); err != nil {
+		if err := tx.QueryRow(query+" RETURNING id", args...).Scan(&id); err != nil {
 			return 0, err
 		}
 		return id, nil
 	}
 
-	result, err := tx.Exec(db.Rebind(query), args...)
+	result, err := tx.Exec(query, args...)
 	if err != nil {
 		return 0, err
 	}

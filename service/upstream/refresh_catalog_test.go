@@ -13,7 +13,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // Catalog refresh contract (route-decision E batch): discovery diff with
@@ -87,7 +86,7 @@ func TestProviderCatalogUsesHooksAndAuthoritativePagination(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := upstream.Write(t.Context(), db, func(tx *sqlx.Tx) error {
+				if err := upstream.Write(t.Context(), db, func(tx *store.Tx) error {
 					_, err := upstream.InsertNative(t.Context(), tx, "credentials", id, "Default", "synthetic-catalog", true, store.DirectCredentialAPIKey, store.DirectOAuthState{})
 					return err
 				}); err != nil {

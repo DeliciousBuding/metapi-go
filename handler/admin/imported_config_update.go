@@ -46,7 +46,7 @@ func (h *importedUpstreamHandler) update(w http.ResponseWriter, r *http.Request)
 		query += " FOR UPDATE"
 	}
 	var row importedChannelConfig
-	if err = tx.GetContext(r.Context(), &row, tx.Rebind(query), id); err != nil {
+	if err = tx.GetContext(r.Context(), &row, query, id); err != nil {
 		importedReadError(w, err)
 		return
 	}
@@ -134,7 +134,7 @@ func (h *importedUpstreamHandler) update(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		var masks []int
-		if err = tx.SelectContext(r.Context(), &masks, tx.Rebind(`SELECT protocols FROM upstream_grants g JOIN upstream_models m ON m.id=g.model_id WHERE m.channel_id=?`), id); err != nil {
+		if err = tx.SelectContext(r.Context(), &masks, `SELECT protocols FROM upstream_grants g JOIN upstream_models m ON m.id=g.model_id WHERE m.channel_id=?`, id); err != nil {
 			importedReadError(w, err)
 			return
 		}
@@ -159,7 +159,7 @@ func (h *importedUpstreamHandler) update(w http.ResponseWriter, r *http.Request)
 			}
 		}
 		var anonymousMasks []int
-		if err = tx.SelectContext(r.Context(), &anonymousMasks, tx.Rebind(`SELECT g.protocols FROM upstream_grants g JOIN upstream_credentials k ON k.id=g.credential_id WHERE k.channel_id=? AND k.kind=?`), id, store.DirectCredentialNone); err != nil {
+		if err = tx.SelectContext(r.Context(), &anonymousMasks, `SELECT g.protocols FROM upstream_grants g JOIN upstream_credentials k ON k.id=g.credential_id WHERE k.channel_id=? AND k.kind=?`, id, store.DirectCredentialNone); err != nil {
 			importedReadError(w, err)
 			return
 		}
@@ -171,7 +171,7 @@ func (h *importedUpstreamHandler) update(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	args = append(args, id)
-	if _, err = tx.ExecContext(r.Context(), tx.Rebind(`UPDATE upstream_channels SET `+strings.Join(set, ",")+` WHERE id=?`), args...); err != nil {
+	if _, err = tx.ExecContext(r.Context(), `UPDATE upstream_channels SET `+strings.Join(set, ",")+` WHERE id=?`, args...); err != nil {
 		importedWriteError(w, err)
 		return
 	}

@@ -22,7 +22,6 @@ func (m *Manager) ResolveTaskDriver(ctx context.Context, binding store.DirectPro
 
 // TaskCaptureTx writes a pending task on the same transaction as its driver archive.
 type TaskCaptureTx interface {
-	Rebind(query string) string
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
@@ -163,7 +162,7 @@ func (m *Manager) captureTaskInvocation(ctx context.Context, key string, invocat
 			return DriverInvocation{}, ErrUnavailable
 		}
 		var upstreamID, identity string
-		err = tx.QueryRowxContext(ctx, tx.Rebind(`SELECT upstream_video_id,direct_identity FROM proxy_video_tasks WHERE public_id=?`), id).Scan(&upstreamID, &identity)
+		err = tx.QueryRowxContext(ctx, `SELECT upstream_video_id,direct_identity FROM proxy_video_tasks WHERE public_id=?`, id).Scan(&upstreamID, &identity)
 		var reference struct {
 			Version     int    `json:"version"`
 			Key         string `json:"driverKey"`

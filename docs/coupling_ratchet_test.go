@@ -17,7 +17,7 @@ import (
 // build artifacts, local worktrees and vendored code.
 //   - Direct github.com/jmoiron/sqlx imports are forbidden across every layer
 //     outside store/, internal/pgtest/, and the few service packages that still
-//     use sqlx.Tx / sqlx.In / sqlx.Rows directly.
+//     use sqlx.Rows for map scans.
 //   - Raw *sqlx.DB type references are forbidden in all production Go files
 //     outside store/ and internal/pgtest/ (including exported store/ functions,
 //     which must take *store.DB).

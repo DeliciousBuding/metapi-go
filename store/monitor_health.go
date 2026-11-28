@@ -1,21 +1,15 @@
 package store
 
-import "github.com/jmoiron/sqlx"
-
 func (db *DB) SiteNames(ids []int64) (map[int64]string, error) {
 	names := make(map[int64]string, len(ids))
 	if len(ids) == 0 {
 		return names, nil
 	}
-	query, args, err := sqlx.In(`SELECT id, COALESCE(name,'') AS name FROM sites WHERE id IN (?)`, ids)
-	if err != nil {
-		return nil, err
-	}
 	var rows []struct {
 		ID   int64
 		Name string
 	}
-	if err := db.Select(&rows, query, args...); err != nil {
+	if err := db.SelectIn(&rows, `SELECT id, COALESCE(name,'') AS name FROM sites WHERE id IN (?)`, ids); err != nil {
 		return nil, err
 	}
 	for _, row := range rows {

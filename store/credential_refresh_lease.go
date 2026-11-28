@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/jmoiron/sqlx"
 )
 
 var ErrCredentialRefreshLeaseLost = errors.New("credential refresh lease lost")
@@ -83,7 +81,7 @@ func acquireCredentialRefreshLeaseKey(ctx context.Context, db *DB, key string) (
 
 // BeginFencedTx locks the still-owned lease row until the credential CAS commits
 // or rolls back. A late owner cannot publish after expiry or takeover.
-func (l *CredentialRefreshLease) BeginFencedTx(ctx context.Context) (*sqlx.Tx, error) {
+func (l *CredentialRefreshLease) BeginFencedTx(ctx context.Context) (*Tx, error) {
 	tx, err := l.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, ErrCredentialRefreshLeaseLost
@@ -97,9 +95,9 @@ func (l *CredentialRefreshLease) BeginFencedTx(ctx context.Context) (*sqlx.Tx, e
 
 // FenceTx lets one publication transaction fence both the record and family
 // owners without nesting transactions or holding a database lock over I/O.
-func (l *CredentialRefreshLease) FenceTx(ctx context.Context, tx *sqlx.Tx) error {
+func (l *CredentialRefreshLease) FenceTx(ctx context.Context, tx *Tx) error {
 	query := `UPDATE credential_refresh_leases SET owner=owner WHERE lease_key=? AND owner=? AND expires_at>` + l.databaseNow
-	result, err := tx.ExecContext(ctx, l.db.Rebind(query), l.key, l.owner)
+	result, err := tx.ExecContext(ctx, query, l.key, l.owner)
 	if err != nil {
 		return ErrCredentialRefreshLeaseLost
 	}

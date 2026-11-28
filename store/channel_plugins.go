@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
-	"github.com/jmoiron/sqlx"
 )
 
 var ErrChannelPluginConflict = errors.New("channel_plugin_revision_conflict")
@@ -31,31 +29,34 @@ func buildChannelPluginsDDL(d string) string {
 
 // RowGetter reads one row through either the connection pool or an active transaction.
 type RowGetter interface {
-	Rebind(string) string
 	GetContext(context.Context, any, string, ...any) error
 }
 
 func LoadChannelPlugin(ctx context.Context, db RowGetter, key string) (ChannelPlugin, error) {
 	var out ChannelPlugin
-	err := db.GetContext(ctx, &out, db.Rebind(`SELECT plugin_key,source,manifest,revision,enabled FROM channel_plugins WHERE plugin_key=?`), key)
+	err := db.GetContext(ctx, &out, `SELECT plugin_key,source,manifest,revision,enabled FROM channel_plugins WHERE plugin_key=?`, key)
 	return out, err
 }
 
-func ListChannelPlugins(ctx context.Context, db sqlx.ExtContext) ([]ChannelPlugin, error) {
+func ListChannelPlugins(ctx context.Context, db *DB) ([]ChannelPlugin, error) {
 	out := []ChannelPlugin{}
-	err := sqlx.SelectContext(ctx, db, &out, `SELECT plugin_key,manifest,revision,enabled FROM channel_plugins ORDER BY plugin_key`)
+	err := db.SelectContext(ctx, &out, `SELECT plugin_key,manifest,revision,enabled FROM channel_plugins ORDER BY plugin_key`)
 	return out, err
+}
+
+type contextExecer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
 // CAS also governs enabled changes. An administrator editing an old detail
 // cannot accidentally re-enable or overwrite a newly upgraded program.
-func SaveChannelPlugin(ctx context.Context, db sqlx.ExtContext, key, source, manifest string, enabled bool, expected int64) (ChannelPlugin, error) {
+func SaveChannelPlugin(ctx context.Context, db contextExecer, key, source, manifest string, enabled bool, expected int64) (ChannelPlugin, error) {
 	var result sql.Result
 	var err error
 	if expected == 0 {
-		result, err = db.ExecContext(ctx, db.Rebind(`INSERT INTO channel_plugins(plugin_key,source,manifest,revision,enabled) VALUES(?,?,?,1,?) ON CONFLICT(plugin_key) DO NOTHING`), key, source, manifest, enabled)
+		result, err = db.ExecContext(ctx, `INSERT INTO channel_plugins(plugin_key,source,manifest,revision,enabled) VALUES(?,?,?,1,?) ON CONFLICT(plugin_key) DO NOTHING`, key, source, manifest, enabled)
 	} else {
-		result, err = db.ExecContext(ctx, db.Rebind(`UPDATE channel_plugins SET source=?,manifest=?,enabled=?,revision=revision+1 WHERE plugin_key=? AND revision=?`), source, manifest, enabled, key, expected)
+		result, err = db.ExecContext(ctx, `UPDATE channel_plugins SET source=?,manifest=?,enabled=?,revision=revision+1 WHERE plugin_key=? AND revision=?`, source, manifest, enabled, key, expected)
 	}
 	if err != nil {
 		return ChannelPlugin{}, err
@@ -70,8 +71,8 @@ func SaveChannelPlugin(ctx context.Context, db sqlx.ExtContext, key, source, man
 	return ChannelPlugin{Key: key, Source: source, Manifest: manifest, Enabled: enabled, Revision: expected + 1}, nil
 }
 
-func DeleteChannelPlugin(ctx context.Context, db sqlx.ExtContext, key string, expected int64) error {
-	result, err := db.ExecContext(ctx, db.Rebind(`DELETE FROM channel_plugins WHERE plugin_key=? AND revision=? AND enabled=?`), key, expected, false)
+func DeleteChannelPlugin(ctx context.Context, db contextExecer, key string, expected int64) error {
+	result, err := db.ExecContext(ctx, `DELETE FROM channel_plugins WHERE plugin_key=? AND revision=? AND enabled=?`, key, expected, false)
 	if err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func DeleteChannelPlugin(ctx context.Context, db sqlx.ExtContext, key string, ex
 
 // Registry changes exclude concurrent channel writes while checking saved
 // bindings. This is a DB lock, so multiple gateway processes share it too.
-func LockChannelPluginBindings(ctx context.Context, tx *sqlx.Tx) error {
+func LockChannelPluginBindings(ctx context.Context, tx *Tx) error {
 	query := `UPDATE upstream_channels SET id=id WHERE 1=0`
 	if tx.DriverName() == "pgx" || tx.DriverName() == "postgres" {
 		query = `LOCK TABLE upstream_channels,channel_plugins IN SHARE ROW EXCLUSIVE MODE`
