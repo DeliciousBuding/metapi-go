@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+var globalDashboardCache = &ttlSnapshotCache[[]byte]{
+	ttl:   10 * time.Second,
+	clone: bytes.Clone,
+	valid: func(data []byte) bool { return len(data) > 0 },
+}
+
 type dashboardMetrics struct {
 	fields map[string]any
 	failed []string
