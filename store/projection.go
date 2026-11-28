@@ -1,10 +1,8 @@
 package store
 
-import "github.com/jmoiron/sqlx"
-
 // SelectMaps preserves driver values and column labels in heterogeneous projections.
-func SelectMaps(db *sqlx.DB, query string, args ...any) ([]map[string]any, error) {
-	rows, err := db.Queryx(db.Rebind(query), args...)
+func SelectMaps(db *DB, query string, args ...any) ([]map[string]any, error) {
+	rows, err := db.Queryx(query, args...)
 	if err != nil {
 		return nil, err
 	}

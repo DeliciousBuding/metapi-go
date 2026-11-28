@@ -114,7 +114,7 @@ func (h *upstreamCatalogHandler) models(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	out, err := upstream.ListModels(r.Context(), h.db.DB, id)
+	out, err := upstream.ListModels(r.Context(), h.db, id)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -130,7 +130,7 @@ func (h *upstreamCatalogHandler) createModels(w http.ResponseWriter, r *http.Req
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.CreateModels(r.Context(), h.db.DB, id, in)
+	out, err := upstream.CreateModels(r.Context(), h.db, id, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -201,7 +201,7 @@ func (h *upstreamCatalogHandler) updateModel(w http.ResponseWriter, r *http.Requ
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.UpdateModel(r.Context(), h.db.DB, id, in)
+	out, err := upstream.UpdateModel(r.Context(), h.db, id, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -213,7 +213,7 @@ func (h *upstreamCatalogHandler) createGrant(w http.ResponseWriter, r *http.Requ
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.CreateGrant(r.Context(), h.db.DB, in)
+	out, err := upstream.CreateGrant(r.Context(), h.db, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -229,7 +229,7 @@ func (h *upstreamCatalogHandler) updateGrant(w http.ResponseWriter, r *http.Requ
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.UpdateGrant(r.Context(), h.db.DB, id, in)
+	out, err := upstream.UpdateGrant(r.Context(), h.db, id, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -237,7 +237,7 @@ func (h *upstreamCatalogHandler) updateGrant(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, 200, out)
 }
 func (h *upstreamCatalogHandler) groups(w http.ResponseWriter, r *http.Request) {
-	out, err := upstream.ListGroups(r.Context(), h.db.DB)
+	out, err := upstream.ListGroups(r.Context(), h.db)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -249,7 +249,7 @@ func (h *upstreamCatalogHandler) createGroup(w http.ResponseWriter, r *http.Requ
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.CreateGroup(r.Context(), h.db.DB, in)
+	out, err := upstream.CreateGroup(r.Context(), h.db, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -265,7 +265,7 @@ func (h *upstreamCatalogHandler) updateGroup(w http.ResponseWriter, r *http.Requ
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.UpdateGroup(r.Context(), h.db.DB, id, in)
+	out, err := upstream.UpdateGroup(r.Context(), h.db, id, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -281,7 +281,7 @@ func (h *upstreamCatalogHandler) createMember(w http.ResponseWriter, r *http.Req
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := upstream.CreateMember(r.Context(), h.db.DB, id, in)
+	out, err := upstream.CreateMember(r.Context(), h.db, id, in)
 	if err != nil {
 		catalogError(w, err)
 		return

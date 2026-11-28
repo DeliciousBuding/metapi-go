@@ -77,7 +77,7 @@ func RefreshAccountModels(ctx context.Context, db *store.DB, accountID int64, al
 		}
 	}
 
-	row, err := GetAccountWithSiteByID(db.DB, accountID)
+	row, err := GetAccountWithSiteByID(db, accountID)
 	if err != nil || row == nil {
 		return AccountModelRefreshResult{
 			ErrorCode:    "not_found",

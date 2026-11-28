@@ -29,7 +29,7 @@ func CreateDirectCredential(ctx context.Context, db *store.DB, channelID int64, 
 		return DirectCredentialSummary{}, ErrInvalidDirectCredential
 	}
 	out := DirectCredentialSummary{Name: in.Name, Enabled: in.Enabled, Ownership: "native"}
-	err := upstream.Write(ctx, db.DB, func(tx *sqlx.Tx) error {
+	err := upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
 		var channel struct {
 			Provider  string                `db:"provider"`
 			Endpoints store.DirectEndpoints `db:"endpoint_config"`

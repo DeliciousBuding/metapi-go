@@ -31,20 +31,20 @@ func TestCredentialRefreshLeaseFencesTakeoverAndCancellation(t *testing.T) {
 			if err := AutoMigrate(db); err != nil {
 				t.Fatal(err)
 			}
-			first, err := AcquireCredentialRefreshLease(context.Background(), db.DB, "direct", 1)
+			first, err := AcquireCredentialRefreshLease(context.Background(), db, "direct", 1)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer first.Release()
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
-			if _, err := AcquireCredentialRefreshLease(ctx, db.DB, "direct", 1); !errors.Is(err, context.Canceled) {
+			if _, err := AcquireCredentialRefreshLease(ctx, db, "direct", 1); !errors.Is(err, context.Canceled) {
 				t.Fatalf("canceled waiter did not preserve context cancellation: %v", err)
 			}
 			if _, err := db.Exec(`UPDATE credential_refresh_leases SET expires_at=0 WHERE lease_key='direct:1'`); err != nil {
 				t.Fatal(err)
 			}
-			second, err := AcquireCredentialRefreshLease(context.Background(), db.DB, "direct", 1)
+			second, err := AcquireCredentialRefreshLease(context.Background(), db, "direct", 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestCredentialRefreshLeaseFencesTakeoverAndCancellation(t *testing.T) {
 			}
 			_ = tx.Rollback()
 			for _, invalid := range []string{"", "future", "direct:1"} {
-				if _, err := AcquireCredentialRefreshLease(context.Background(), db.DB, invalid, 1); err == nil {
+				if _, err := AcquireCredentialRefreshLease(context.Background(), db, invalid, 1); err == nil {
 					t.Fatal("invalid lease namespace accepted")
 				}
 			}
@@ -92,7 +92,7 @@ func TestCredentialRefreshLeaseReleaseReportsStorageFailure(t *testing.T) {
 	if _, err := db.Exec(buildCredentialRefreshLeasesDDL(DialectSQLite)); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := AcquireCredentialRefreshLease(context.Background(), db.DB, "account", 1)
+	lease, err := AcquireCredentialRefreshLease(context.Background(), db, "account", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

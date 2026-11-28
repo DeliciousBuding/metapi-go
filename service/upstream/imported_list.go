@@ -20,7 +20,7 @@ func DisplayURL(value string) string {
 
 // ListImported projects channel configuration and effective membership without credentials.
 func ListImported(db *store.DB) ([]map[string]any, []map[string]any, error) {
-	channels, err := store.SelectMaps(db.DB, `SELECT c.id, c.name, c.origin_key AS "originKey", c.dialect, c.provider, c.base_url AS "baseUrl", c.enabled,
+	channels, err := store.SelectMaps(db, `SELECT c.id, c.name, c.origin_key AS "originKey", c.dialect, c.provider, c.base_url AS "baseUrl", c.enabled,
   c.openai_chat_completion_path AS "openaiChatCompletionPath", c.openai_response_path AS "openaiResponsePath", c.anthropic_message_path AS "anthropicMessagePath", c.endpoint_config AS "endpointConfig", c.rate_limit AS "rateLimit", c.stream_policy AS "streamPolicy",
   (SELECT COUNT(*) FROM upstream_credentials k WHERE k.channel_id=c.id) AS "credentialCount",
   (SELECT COUNT(*) FROM upstream_models m WHERE m.channel_id=c.id) AS "modelCount"
@@ -28,7 +28,7 @@ func ListImported(db *store.DB) ([]map[string]any, []map[string]any, error) {
 	if err != nil {
 		return nil, nil, &Error{Status: 500, Message: "Failed to load imported upstreams"}
 	}
-	members, err := store.SelectMaps(db.DB, `SELECT i.id, i.group_id AS "groupId", i.priority, i.weight, i.protocol_order AS "protocolOrder", i.association_conditions AS "associationConditions", g.name AS "groupName",
+	members, err := store.SelectMaps(db, `SELECT i.id, i.group_id AS "groupId", i.priority, i.weight, i.protocol_order AS "protocolOrder", i.association_conditions AS "associationConditions", g.name AS "groupName",
   g.mode, g.active_item_id AS "activeItemId", rg.route_id AS "routeId", m.channel_id AS "channelId", m.name AS "modelName",
 	  k.id AS "credentialId", k.name AS "credentialName", k.kind AS "credentialKind", k.enabled AS "credentialEnabled", grt.protocols,
     grt.id AS "grantId", grt.enabled AS "grantEnabled", m.enabled AS "modelEnabled", g.enabled AS "groupEnabled",

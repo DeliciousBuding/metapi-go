@@ -48,7 +48,7 @@ type Group struct {
 const groupSelect = `SELECT g.id,g.name,g.mode,g.enabled,g.active_item_id,g.origin_key,COALESCE(rg.route_id,0) AS route_id,COALESCE(r.model_pattern,'') AS model_pattern,COALESCE(r.display_name,'') AS display_name FROM upstream_groups g LEFT JOIN upstream_route_groups rg ON rg.group_id=g.id LEFT JOIN token_routes r ON r.id=rg.route_id`
 const memberSelect = `SELECT i.id,i.group_id,i.grant_id,i.priority,i.weight,i.protocol_order,i.association_conditions,i.origin_key,m.name AS model_name,k.name AS credential_name,m.channel_id FROM upstream_group_items i JOIN upstream_grants g ON g.id=i.grant_id JOIN upstream_models m ON m.id=g.model_id JOIN upstream_credentials k ON k.id=g.credential_id`
 
-func ListGroups(ctx context.Context, db *sqlx.DB) ([]Group, error) {
+func ListGroups(ctx context.Context, db *store.DB) ([]Group, error) {
 	out := []Group{}
 	members := []Member{}
 	if err := db.SelectContext(ctx, &out, groupSelect+` ORDER BY g.name,g.id`); err != nil {
@@ -95,7 +95,7 @@ type GroupUpdate struct {
 	ActiveMemberID *int64  `json:"activeMemberId"`
 }
 
-func CreateGroup(ctx context.Context, db *sqlx.DB, in GroupCreate) (Group, error) {
+func CreateGroup(ctx context.Context, db *store.DB, in GroupCreate) (Group, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Route.ModelPattern = strings.TrimSpace(in.Route.ModelPattern)
 	in.Route.DisplayName = strings.TrimSpace(in.Route.DisplayName)
@@ -173,7 +173,7 @@ func CreateGroup(ctx context.Context, db *sqlx.DB, in GroupCreate) (Group, error
 	return out, err
 }
 
-func UpdateGroup(ctx context.Context, db *sqlx.DB, id int64, in GroupUpdate) (Group, error) {
+func UpdateGroup(ctx context.Context, db *store.DB, id int64, in GroupUpdate) (Group, error) {
 	if in.Name == nil && in.Mode == nil && in.Enabled == nil && in.ActiveMemberID == nil {
 		return Group{}, invalid("Empty group update")
 	}
@@ -260,7 +260,7 @@ func createMember(ctx context.Context, tx *sqlx.Tx, groupID int64, in MemberCrea
 	return out, err
 }
 
-func CreateMember(ctx context.Context, db *sqlx.DB, groupID int64, in MemberCreate) (Member, error) {
+func CreateMember(ctx context.Context, db *store.DB, groupID int64, in MemberCreate) (Member, error) {
 	var out Member
 	err := Write(ctx, db, func(tx *sqlx.Tx) error {
 		var exists int

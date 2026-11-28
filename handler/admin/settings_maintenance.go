@@ -130,7 +130,7 @@ func (h *maintenanceHandler) factoryReset(w http.ResponseWriter, r *http.Request
 	// admin_audit_logs, model_probe_results and the rest is the intended
 	// semantics of restoring a clean install; store.FactoryReset owns the
 	// FK-safe order, the sequence restart and the per-table counts.
-	deleted, err := store.FactoryReset(h.db.DB)
+	deleted, err := store.FactoryReset(h.db)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("factory reset failed: %v", err))
 		return

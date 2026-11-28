@@ -56,7 +56,7 @@ type RuntimeHealthInput struct {
 func SetAccountRuntimeHealth(db accountQueryExecer, accountID int64, entry RuntimeHealthEntry) error {
 	// Fetch current extraConfig
 	var extraConfig *string
-	err := db.Get(&extraConfig, db.Rebind("SELECT extra_config FROM accounts WHERE id = ?"), accountID)
+	err := db.Get(&extraConfig, rebindForExecutor(db, "SELECT extra_config FROM accounts WHERE id = ?"), accountID)
 	if err != nil {
 		return err
 	}
@@ -78,10 +78,10 @@ func SetAccountRuntimeHealth(db accountQueryExecer, accountID int64, entry Runti
 	})
 	if newConfig == nil {
 		// Keep empty config as null
-		_, err = db.Exec(db.Rebind("UPDATE accounts SET extra_config = NULL, updated_at = ? WHERE id = ?"),
+		_, err = db.Exec(rebindForExecutor(db, "UPDATE accounts SET extra_config = NULL, updated_at = ? WHERE id = ?"),
 			time.Now().UTC().Format(time.RFC3339), accountID)
 	} else {
-		_, err = db.Exec(db.Rebind("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ?"),
+		_, err = db.Exec(rebindForExecutor(db, "UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ?"),
 			*newConfig, time.Now().UTC().Format(time.RFC3339), accountID)
 	}
 	return err

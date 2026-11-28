@@ -122,7 +122,7 @@ func acquireRefreshFamily(ctx context.Context, db *store.DB, provider, clientID,
 		// consuming itself. Channel settings cannot opt OAuth RTs into this.
 		mode = store.CredentialRefreshReusable
 	}
-	family, err := store.AcquireCredentialRefreshFamily(ctx, db.DB, scope, store.OAuthRefreshFingerprint(scope, token), mode)
+	family, err := store.AcquireCredentialRefreshFamily(ctx, db, scope, store.OAuthRefreshFingerprint(scope, token), mode)
 	if errors.Is(err, store.ErrRefreshUncertain) {
 		return nil, ErrOAuthRefreshUncertain
 	}

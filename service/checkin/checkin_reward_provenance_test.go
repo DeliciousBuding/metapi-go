@@ -120,7 +120,7 @@ func TestCheckinAccount_RewardProvenance(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{ScheduleMode: "manual"})
+			result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{ScheduleMode: "manual"})
 			if !result.Success || result.Status != CheckinSuccess || result.Skipped {
 				t.Fatalf("CheckinAccount = %+v; want success, never SKIP", result)
 			}

@@ -217,7 +217,7 @@ func (h *accountsHandler) createSingleAccount(ctx context.Context, body payloads
 		apiTokenPtr = &t
 	}
 
-	sortOrder, _ := service.GetNextAccountSortOrder(h.db.DB)
+	sortOrder, _ := service.GetNextAccountSortOrder(h.db)
 	status := "active"
 	isPinned := false
 

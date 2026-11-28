@@ -117,7 +117,7 @@ func refreshManagedAccount(ctx context.Context, db *store.DB, account store.Acco
 	if def.RefreshAccessToken == nil {
 		return refreshResult{AccountID: accountID, Err: fmt.Errorf("oauth provider cannot refresh")}
 	}
-	lease, err := store.AcquireCredentialRefreshLease(ctx, db.DB, "account", accountID)
+	lease, err := store.AcquireCredentialRefreshLease(ctx, db, "account", accountID)
 	if err != nil {
 		return refreshResult{AccountID: accountID, Err: err}
 	}

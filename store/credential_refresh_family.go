@@ -131,7 +131,7 @@ func validRefreshFingerprint(value string) bool {
 }
 
 type CredentialRefreshFamily struct {
-	db                 *sqlx.DB
+	db                 *DB
 	lease              *CredentialRefreshLease
 	ID                 string `db:"id"`
 	Provider           string `db:"provider"`
@@ -156,8 +156,8 @@ const (
 	CredentialRefreshReusable
 )
 
-func AcquireCredentialRefreshFamily(ctx context.Context, db *sqlx.DB, provider, fingerprint string, mode CredentialRefreshMode) (*CredentialRefreshFamily, error) {
-	if db == nil || provider == "" || !validRefreshFingerprint(fingerprint) || mode != CredentialRefreshConsumable && mode != CredentialRefreshReusable {
+func AcquireCredentialRefreshFamily(ctx context.Context, db *DB, provider, fingerprint string, mode CredentialRefreshMode) (*CredentialRefreshFamily, error) {
+	if db == nil || db.DB == nil || provider == "" || !validRefreshFingerprint(fingerprint) || mode != CredentialRefreshConsumable && mode != CredentialRefreshReusable {
 		return nil, ErrRefreshFamilyChanged
 	}
 	tx, err := db.BeginTxx(ctx, nil)
@@ -191,8 +191,8 @@ func AcquireCredentialRefreshFamily(ctx context.Context, db *sqlx.DB, provider, 
 		return nil, err
 	}
 	f := &CredentialRefreshFamily{db: db, lease: lease, Fingerprint: fingerprint}
-	if err := db.GetContext(ctx, f, db.Rebind(`SELECT f.id,f.provider,f.current_fingerprint,f.generation,f.state,f.attempt_id,f.result_scope,f.result_id,a.retired
-		FROM credential_refresh_families f JOIN credential_refresh_aliases a ON a.family_id=f.id WHERE a.fingerprint=?`), fingerprint); err != nil ||
+	if err := db.GetContext(ctx, f, `SELECT f.id,f.provider,f.current_fingerprint,f.generation,f.state,f.attempt_id,f.result_scope,f.result_id,a.retired
+		FROM credential_refresh_families f JOIN credential_refresh_aliases a ON a.family_id=f.id WHERE a.fingerprint=?`, fingerprint); err != nil ||
 		f.Provider != provider || !validRefreshFingerprint(f.CurrentFingerprint) {
 		_ = lease.Release()
 		return nil, ErrRefreshFamilyChanged
@@ -332,8 +332,8 @@ func (f *CredentialRefreshFamily) PublicationMatches(ctx context.Context, nextFi
 		generation++
 	}
 	var count int
-	err := f.db.GetContext(ctx, &count, f.db.Rebind(`SELECT COUNT(*) FROM credential_refresh_families
-		WHERE id=? AND state='active' AND generation=? AND current_fingerprint=? AND attempt_id=? AND result_scope=? AND result_id=?`),
+	err := f.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM credential_refresh_families
+		WHERE id=? AND state='active' AND generation=? AND current_fingerprint=? AND attempt_id=? AND result_scope=? AND result_id=?`,
 		f.ID, generation, nextFingerprint, f.lease.owner, scope, id)
 	if err != nil {
 		return false, ErrRefreshFamilyChanged

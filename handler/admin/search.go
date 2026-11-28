@@ -113,8 +113,8 @@ func (h *searchHandler) search(w http.ResponseWriter, r *http.Request) {
 	// form is rebuilt in Go by redactSearchAccountSecrets().
 	accounts, err := queryRowsErr(h.db,
 		`SELECT `+accountPublicSelectColumns+`, `+
-			store.CredentialFragmentsSelect(h.db.DB, "a.access_token", "access_token")+`, `+
-			store.CredentialFragmentsSelect(h.db.DB, "a.api_token", "api_token")+`,
+			store.CredentialFragmentsSelect(h.db, "a.access_token", "access_token")+`, `+
+			store.CredentialFragmentsSelect(h.db, "a.api_token", "api_token")+`,
 			s.name as site_name, s.platform as site_platform
 		 FROM accounts a INNER JOIN sites s ON a.site_id = s.id
 		 WHERE LOWER(a.username) LIKE ? OR LOWER(s.name) LIKE ? OR LOWER(s.platform) LIKE ?
@@ -128,7 +128,7 @@ func (h *searchHandler) search(w http.ResponseWriter, r *http.Request) {
 	// Search account tokens. Same fragment pattern for at.token.
 	accountTokens, err := queryRowsErr(h.db,
 		`SELECT `+accountTokenPublicSelectColumns+`, `+
-			store.CredentialFragmentsSelect(h.db.DB, "at.token", "token")+`,
+			store.CredentialFragmentsSelect(h.db, "at.token", "token")+`,
 			a.username as account_username, s.name as site_name
 		 FROM account_tokens at
 		 INNER JOIN accounts a ON at.account_id = a.id

@@ -48,6 +48,13 @@ func TestListAccounts_PaginationPostgres(t *testing.T) {
 		t.Fatalf("pg accounts page 2 = total %d items %d page %d, want >=3/>=1/2",
 			pageTwo.Total, len(pageTwo.Items), pageTwo.Page)
 	}
+	// The search, both expanded IN lists, and LIMIT/OFFSET share a parameter sequence.
+	filteredURL := "/api/accounts?page=2&pageSize=2&q=" + prefix + "&status=disabled,active&site=" +
+		strconv.FormatInt(siteID+1, 10) + "," + strconv.FormatInt(siteID, 10)
+	filtered := decodePagedEnvelope(t, doGet(t, r, filteredURL))
+	if filtered.Total != 3 || len(filtered.Items) != 1 || filtered.Items[0]["username"] != prefix+"-2" {
+		t.Fatalf("filtered pg accounts page 2: total %d, items %d, want 3 and the third account", filtered.Total, len(filtered.Items))
+	}
 }
 
 // TestListChannels_PaginationPostgres guards the page-gated channels endpoint

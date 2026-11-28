@@ -91,7 +91,7 @@ func (h *accountsHandler) updateAccount(w http.ResponseWriter, r *http.Request) 
 
 	// When status is forced to expired, align stored runtime health with  auth class.
 	if status, ok := updates["status"].(string); ok && status == "expired" {
-		_ = service.SetAccountRuntimeHealth(h.db.DB, id, service.RuntimeHealthEntry{
+		_ = service.SetAccountRuntimeHealth(h.db, id, service.RuntimeHealthEntry{
 			State:  service.HealthUnhealthy,
 			Reason: "connection credential expired; update the credential",
 			Source: service.HealthSourceAuth,
@@ -102,7 +102,7 @@ func (h *accountsHandler) updateAccount(w http.ResponseWriter, r *http.Request) 
 	if recovery {
 		modelRefresh = accountModelRefresher(r.Context(), h.db, id, true)
 		if modelRefreshSucceeded(modelRefresh) {
-			if err := service.UpdateAccountFields(h.db.DB, id, map[string]any{"status": "active"}); err != nil {
+			if err := service.UpdateAccountFields(h.db, id, map[string]any{"status": "active"}); err != nil {
 				slog.Error("Failed to reactivate account after model refresh", "err", err, "account_id", id)
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "model refresh succeeded but account activation failed"})
 				return
@@ -113,13 +113,13 @@ func (h *accountsHandler) updateAccount(w http.ResponseWriter, r *http.Request) 
 			// Keep expired; never claim active on failed model refresh.
 			msg := modelRefreshErrorMessage(modelRefresh)
 			slog.Warn("expired API-key recovery model refresh failed", "account_id", id, "message", msg)
-			if err := service.UpdateAccountFields(h.db.DB, id, map[string]any{"status": "expired"}); err != nil {
+			if err := service.UpdateAccountFields(h.db, id, map[string]any{"status": "expired"}); err != nil {
 				slog.Warn("failed to preserve expired status after recovery failure", "account_id", id, "err", err)
 			}
 		}
 	}
 
-	updatedRow, err := service.GetAccountWithSiteByID(h.db.DB, id)
+	updatedRow, err := service.GetAccountWithSiteByID(h.db, id)
 	if err != nil {
 		slog.Error("Failed to load updated account", "err", err, "account_id", id)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Failed to load updated account", "errorCode": "resourceLoadFailed"})

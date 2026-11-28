@@ -10,9 +10,9 @@ import (
 )
 
 // GetAccountByID fetches an account by its ID.
-func GetAccountByID(db *sqlx.DB, id int64) (*store.Account, error) {
+func GetAccountByID(db *store.DB, id int64) (*store.Account, error) {
 	var account store.Account
-	err := db.Get(&account, db.Rebind("SELECT * FROM accounts WHERE id = ?"), id)
+	err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -25,15 +25,15 @@ func GetAccountWithSiteByID(db accountQueryExecer, id int64) (*AccountWithSite, 
 }
 
 // DeleteAccount deletes an account by ID.
-func DeleteAccount(db *sqlx.DB, id int64) error {
-	_, err := db.Exec(db.Rebind("DELETE FROM accounts WHERE id = ?"), id)
+func DeleteAccount(db *store.DB, id int64) error {
+	_, err := db.Exec("DELETE FROM accounts WHERE id = ?", id)
 	return err
 }
 
 // GetNextAccountSortOrder returns the next sortOrder value for new accounts.
-func GetNextAccountSortOrder(db *sqlx.DB) (int64, error) {
+func GetNextAccountSortOrder(db *store.DB) (int64, error) {
 	var maxOrder int64
-	err := db.Get(&maxOrder, db.Rebind("SELECT COALESCE(MAX(sort_order), -1) FROM accounts"))
+	err := db.Get(&maxOrder, "SELECT COALESCE(MAX(sort_order), -1) FROM accounts")
 	if err != nil {
 		return 0, err
 	}
@@ -41,7 +41,7 @@ func GetNextAccountSortOrder(db *sqlx.DB) (int64, error) {
 }
 
 // InsertAccount inserts a new account and returns the ID.
-func InsertAccount(db *sqlx.DB, account map[string]any) (int64, error) {
+func InsertAccount(db *store.DB, account map[string]any) (int64, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	sortOrder := account["sortOrder"].(int64)
@@ -57,12 +57,12 @@ func InsertAccount(db *sqlx.DB, account map[string]any) (int64, error) {
 
 	var id int64
 	err := db.QueryRowx(
-		db.Rebind(`INSERT INTO accounts (site_id, username, access_token, api_token, balance, balance_used, quota,
+		`INSERT INTO accounts (site_id, username, access_token, api_token, balance, balance_used, quota,
 		 unit_cost, value_score, status, is_pinned, sort_order, checkin_enabled,
 		 last_checkin_at, last_balance_refresh, oauth_provider, oauth_account_key,
 		 oauth_project_id, extra_config, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 RETURNING id`),
+		 RETURNING id`,
 		account["siteId"], account["username"], account["accessToken"],
 		account["apiToken"], account["balance"], account["balanceUsed"],
 		account["quota"], account["unitCost"], account["valueScore"],
@@ -92,7 +92,7 @@ func UpdateAccountFieldsTx(tx *sqlx.Tx, accountID int64, updates map[string]any)
 // ListAccountsWithSites returns all accounts joined with their sites.
 // Each account is enriched with nested site, capabilities, credentialMode, and
 // effective runtimeHealth (expired status never reports healthy).
-func ListAccountsWithSites(db *sqlx.DB) ([]map[string]any, error) {
+func ListAccountsWithSites(db *store.DB) ([]map[string]any, error) {
 	rows, err := db.Queryx(
 		`SELECT a.*, s.id as site_id_val, s.name as site_name, s.url as site_url,
 		        s.platform as site_platform, s.status as site_status
@@ -130,15 +130,15 @@ type AccountListFilter struct {
 // with a slice of the unpaginated snapshot. Used by GET /api/accounts?page=...
 // to bound the admin list response when the fleet grows (defensive pagination,
 // same envelope as /api/channels and /api/checkin/logs).
-func ListAccountsWithSitesPaginated(db *sqlx.DB, limit, offset int, filter AccountListFilter) ([]map[string]any, int64, error) {
+func ListAccountsWithSitesPaginated(db *store.DB, limit, offset int, filter AccountListFilter) ([]map[string]any, int64, error) {
 	where, args := buildAccountListFilter(filter)
 
-	rows, err := db.Queryx(db.Rebind(
+	rows, err := db.Queryx(
 		`SELECT a.*, s.id as site_id_val, s.name as site_name, s.url as site_url,
 		        s.platform as site_platform, s.status as site_status
 		 FROM accounts a INNER JOIN sites s ON a.site_id = s.id`+where+`
 		 ORDER BY a.sort_order, a.id
-		 LIMIT ? OFFSET ?`), append(args, limit, offset)...)
+		 LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -147,8 +147,8 @@ func ListAccountsWithSitesPaginated(db *sqlx.DB, limit, offset int, filter Accou
 	result, scanErr := scanAccountOverviewRows(rows)
 
 	var total int64
-	if err := db.Get(&total, db.Rebind(
-		`SELECT COUNT(*) FROM accounts a INNER JOIN sites s ON a.site_id = s.id`+where), args...); err != nil {
+	if err := db.Get(&total,
+		`SELECT COUNT(*) FROM accounts a INNER JOIN sites s ON a.site_id = s.id`+where, args...); err != nil {
 		return result, 0, err
 	}
 	return result, total, scanErr

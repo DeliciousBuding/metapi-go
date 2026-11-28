@@ -70,7 +70,7 @@ func (h *accountsHandler) listAccounts(w http.ResponseWriter, r *http.Request) {
 // "no metrics" and is logged — the account list itself must not fail because
 // an auxiliary aggregation query broke.
 func (h *accountsHandler) computeAccountsSnapshot() ([]byte, error) {
-	accounts, err := service.ListAccountsWithSites(h.db.DB)
+	accounts, err := service.ListAccountsWithSites(h.db)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (h *accountsHandler) listAccountsPaginated(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	accounts, total, err := service.ListAccountsWithSitesPaginated(h.db.DB, pageSize, offset, filter)
+	accounts, total, err := service.ListAccountsWithSitesPaginated(h.db, pageSize, offset, filter)
 	if err != nil {
 		slog.Error("Failed to load paginated accounts", "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to load accounts", "errorCode": "resourceLoadFailed"})

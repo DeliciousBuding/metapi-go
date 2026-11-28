@@ -6,10 +6,11 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/jmoiron/sqlx"
 )
 
-func PreviewDeletion(ctx context.Context, db *sqlx.DB, kind Kind, id int64) (*DeletionPreview, error) {
+func PreviewDeletion(ctx context.Context, db *store.DB, kind Kind, id int64) (*DeletionPreview, error) {
 	tx, err := db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -22,7 +23,7 @@ func PreviewDeletion(ctx context.Context, db *sqlx.DB, kind Kind, id int64) (*De
 	return &plan.Preview, nil
 }
 
-func Delete(ctx context.Context, db *sqlx.DB, kind Kind, id int64, options DeleteOptions) (*DeletionResult, error) {
+func Delete(ctx context.Context, db *store.DB, kind Kind, id int64, options DeleteOptions) (*DeletionResult, error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, err

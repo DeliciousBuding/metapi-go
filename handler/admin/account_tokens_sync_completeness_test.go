@@ -103,7 +103,7 @@ func TestAccountTokenSyncIncompleteNewAPIListingDoesNotPersistOrChangeDefault(t 
 				t.Fatalf("insert default token: %v", err)
 			}
 
-			row, err := service.GetAccountWithSiteByID(db.DB, accountID)
+			row, err := service.GetAccountWithSiteByID(db, accountID)
 			if err != nil {
 				t.Fatalf("GetAccountWithSiteByID: %v", err)
 			}

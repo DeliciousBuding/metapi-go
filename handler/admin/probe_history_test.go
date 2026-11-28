@@ -251,7 +251,7 @@ func TestProbeHistory_RejectsUnknownEntityColumn(t *testing.T) {
 	}
 	defer db.Close()
 
-	if _, err := store.RecentProbeHistory(db.DB, "account_id; DROP TABLE accounts", 5); err == nil {
+	if _, err := store.RecentProbeHistory(db, "account_id; DROP TABLE accounts", 5); err == nil {
 		t.Fatal("expected error for unsupported entity column")
 	}
 }

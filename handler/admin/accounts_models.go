@@ -18,7 +18,7 @@ func (h *accountsHandler) getAccountModels(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	row, err := service.GetAccountWithSiteByID(h.db.DB, id)
+	row, err := service.GetAccountWithSiteByID(h.db, id)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "account not found"})
 		return

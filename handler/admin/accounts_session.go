@@ -101,7 +101,7 @@ func (h *accountsHandler) rebindSession(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	row, err := service.GetAccountWithSiteByID(h.db.DB, accountID)
+	row, err := service.GetAccountWithSiteByID(h.db, accountID)
 	if err != nil {
 		writeErrorCodeWithRequest(w, r, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 		return

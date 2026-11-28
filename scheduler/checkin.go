@@ -36,7 +36,7 @@ func (s *CheckinScheduler) runCronJob() {
 	jobCtx, cancel := context.WithTimeout(s.ctx, checkinJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		results := checkin.CheckinAllContext(jobCtx, s.cfg, dbw.DB, nil, "cron")
+		results := checkin.CheckinAllContext(jobCtx, s.cfg, dbw, nil, "cron")
 		ok, bad := countResults(results)
 		slog.Info("checkin: cron job done", "success", ok, "failed", bad)
 	})

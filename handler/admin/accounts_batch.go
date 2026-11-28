@@ -20,7 +20,7 @@ func (h *accountsHandler) deleteAccount(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if err := service.DeleteAccount(h.db.DB, id); err != nil {
+	if err := service.DeleteAccount(h.db, id); err != nil {
 		slog.Error("Failed to delete account", "err", err, "account_id", id)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Failed to delete account"})
 		return

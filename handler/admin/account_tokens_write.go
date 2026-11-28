@@ -45,7 +45,7 @@ func (h *accountTokensHandler) batchTokens(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 
-		owner, ownerErr := service.GetAccountByID(h.db.DB, existing.AccountID)
+		owner, ownerErr := service.GetAccountByID(h.db, existing.AccountID)
 		if ownerErr != nil {
 			failedItems = append(failedItems, map[string]any{"id": id, "message": "Account not found"})
 			continue
@@ -113,7 +113,7 @@ func (h *accountTokensHandler) updateToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	owner, err := service.GetAccountWithSiteByID(h.db.DB, existing.AccountID)
+	owner, err := service.GetAccountWithSiteByID(h.db, existing.AccountID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
 		return
@@ -234,7 +234,7 @@ func (h *accountTokensHandler) deleteToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	owner, err := service.GetAccountByID(h.db.DB, token.AccountID)
+	owner, err := service.GetAccountByID(h.db, token.AccountID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeTokenNotFound, "token not found")
 		return
@@ -265,7 +265,7 @@ func (h *accountTokensHandler) deleteTokenWithUpstream(ctx context.Context, toke
 	// delete cannot match a real upstream key and is intentionally skipped.
 	shouldSkipUpstream := service.IsMaskedPendingAccountToken(token) || IsMaskedTokenValue(token.Token)
 
-	row, err := service.GetAccountWithSiteByID(h.db.DB, token.AccountID)
+	row, err := service.GetAccountWithSiteByID(h.db, token.AccountID)
 	if err != nil {
 		return service.DeleteTokenByID(h.db, token.ID)
 	}

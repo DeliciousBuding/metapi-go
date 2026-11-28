@@ -67,7 +67,7 @@ func (db *DB) CheckinLogs(f CheckinLogFilter, limit, offset int) ([]map[string]a
 	const joined = ` FROM checkin_logs cl
  JOIN accounts a ON cl.account_id = a.id
  JOIN sites s ON a.site_id = s.id`
-	rows, err := SelectMaps(db.DB, `SELECT cl.id, cl.account_id, cl.status, cl.message, cl.reward, cl.created_at, cl.failure_reason,
+	rows, err := SelectMaps(db, `SELECT cl.id, cl.account_id, cl.status, cl.message, cl.reward, cl.created_at, cl.failure_reason,
  a.username AS account_username, s.name AS site_name, s.url AS site_url`+joined+where+` ORDER BY cl.created_at DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err

@@ -14,23 +14,63 @@ import (
 )
 
 // Scan repository Go sources across build tags, excluding tests, fixtures,
-// build artifacts, local worktrees and vendored code. Direct sqlx imports
-// are restricted in handlers; store.GetDB references are forbidden everywhere.
-// legacyHandlerSQLXFiles freezes handler/... production files that directly
-// import github.com/jmoiron/sqlx.
-var legacyHandlerSQLXFiles = map[string]bool{}
+// build artifacts, local worktrees and vendored code.
+//   - Direct github.com/jmoiron/sqlx imports are forbidden across every layer
+//     outside store/, internal/pgtest/, and the few service packages that still
+//     use sqlx.Tx / sqlx.In / sqlx.Rows directly.
+//   - Raw *sqlx.DB type references are forbidden in all production Go files
+//     outside store/ and internal/pgtest/ (including exported store/ functions,
+//     which must take *store.DB).
+//   - store.GetDB references are forbidden in all production Go files everywhere.
+
+// noSQLXImportSubtrees enumerates top-level or subpackage subtrees whose
+// production Go files must never import github.com/jmoiron/sqlx directly.
+var noSQLXImportSubtrees = []string{
+	"app",
+	"auth",
+	"cmd",
+	"config",
+	"handler",
+	"platform",
+	"proxy",
+	"router",
+	"routing",
+	"scheduler",
+	"transform",
+	"service/alert",
+	"service/balance",
+	"service/catalogsync",
+	"service/channelplugins",
+	"service/checkin",
+	"service/daily",
+	"service/events",
+	"service/settingsmigration",
+}
+
+func isForbiddenSQLXImportPkg(pkg string) bool {
+	for _, prefix := range noSQLXImportSubtrees {
+		if pkgInSubtree(pkg, prefix) {
+			return true
+		}
+	}
+	return false
+}
 
 type couplingScan struct {
-	scannedByGroup map[string]int
-	handlerSQLX    map[string]bool
-	storeGetDB     map[string]int
+	scannedByGroup  map[string]int
+	forbiddenSQLX   map[string]bool
+	rawSQLXDBRefs   map[string]int
+	storeExportedDB map[string][]string
+	storeGetDB      map[string]int
 }
 
 func scanCouplingRatchets(root string) (couplingScan, error) {
 	res := couplingScan{
-		scannedByGroup: map[string]int{},
-		handlerSQLX:    map[string]bool{},
-		storeGetDB:     map[string]int{},
+		scannedByGroup:  map[string]int{},
+		forbiddenSQLX:   map[string]bool{},
+		rawSQLXDBRefs:   map[string]int{},
+		storeExportedDB: map[string][]string{},
+		storeGetDB:      map[string]int{},
 	}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -71,14 +111,29 @@ func scanCouplingRatchets(root string) (couplingScan, error) {
 		relFile := filepath.ToSlash(relFilePath)
 
 		storeAliases := map[string]bool{}
+		sqlxAliases := map[string]bool{}
 		unqualifiedGetDB := pkg == "store"
+		unqualifiedSQLX := false
 		for _, imp := range file.Imports {
 			ipath, uerr := strconv.Unquote(imp.Path.Value)
 			if uerr != nil {
 				return fmt.Errorf("unquote import in %s: %w", path, uerr)
 			}
-			if pkgInSubtree(pkg, "handler") && ipath == "github.com/jmoiron/sqlx" {
-				res.handlerSQLX[relFile] = true
+			if ipath == "github.com/jmoiron/sqlx" {
+				if isForbiddenSQLXImportPkg(pkg) {
+					res.forbiddenSQLX[relFile] = true
+				}
+				if imp.Name != nil {
+					switch imp.Name.Name {
+					case "_":
+					case ".":
+						unqualifiedSQLX = true
+					default:
+						sqlxAliases[imp.Name.Name] = true
+					}
+				} else {
+					sqlxAliases["sqlx"] = true
+				}
 			}
 			if ipath == modulePath+"/store" {
 				if imp.Name != nil {
@@ -96,6 +151,17 @@ func scanCouplingRatchets(root string) (couplingScan, error) {
 			}
 		}
 
+		if (len(sqlxAliases) > 0 || unqualifiedSQLX) && !pkgInSubtree(pkg, "store") && !pkgInSubtree(pkg, "internal/pgtest") {
+			if count := countRawSQLXDBRefs(file, sqlxAliases, unqualifiedSQLX); count > 0 {
+				res.rawSQLXDBRefs[relFile] = count
+			}
+		}
+		if (len(sqlxAliases) > 0 || unqualifiedSQLX) && pkgInSubtree(pkg, "store") {
+			if funcs := findStoreExportedSQLXDBParams(file, sqlxAliases, unqualifiedSQLX); len(funcs) > 0 {
+				res.storeExportedDB[relFile] = funcs
+			}
+		}
+
 		if len(storeAliases) > 0 || unqualifiedGetDB {
 			if count := countStoreGetDBRefs(file, storeAliases, unqualifiedGetDB, pkg == "store"); count > 0 {
 				res.storeGetDB[relFile] = count
@@ -104,6 +170,64 @@ func scanCouplingRatchets(root string) (couplingScan, error) {
 		return nil
 	})
 	return res, err
+}
+
+// countRawSQLXDBRefs counts references to sqlx.DB (typically *sqlx.DB) in a file
+// that imports github.com/jmoiron/sqlx.
+func countRawSQLXDBRefs(file *ast.File, sqlxAliases map[string]bool, unqualifiedSQLX bool) int {
+	count := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.SelectorExpr:
+			if ident, ok := node.X.(*ast.Ident); ok && node.Sel.Name == "DB" && sqlxAliases[ident.Name] {
+				count++
+			}
+		case *ast.StarExpr:
+			if unqualifiedSQLX {
+				if ident, ok := node.X.(*ast.Ident); ok && ident.Name == "DB" {
+					count++
+				}
+			}
+		}
+		return true
+	})
+	return count
+}
+
+// findStoreExportedSQLXDBParams returns exported package-level functions in
+// store/ whose parameter list accepts *sqlx.DB instead of *store.DB.
+func findStoreExportedSQLXDBParams(file *ast.File, sqlxAliases map[string]bool, unqualifiedSQLX bool) []string {
+	var hits []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) || fn.Type == nil || fn.Type.Params == nil {
+			continue
+		}
+		found := false
+		ast.Inspect(fn.Type.Params, func(n ast.Node) bool {
+			if found {
+				return false
+			}
+			switch node := n.(type) {
+			case *ast.SelectorExpr:
+				if ident, ok := node.X.(*ast.Ident); ok && node.Sel.Name == "DB" && sqlxAliases[ident.Name] {
+					found = true
+				}
+			case *ast.StarExpr:
+				if unqualifiedSQLX {
+					if ident, ok := node.X.(*ast.Ident); ok && ident.Name == "DB" {
+						found = true
+					}
+				}
+			}
+			return !found
+		})
+		if found {
+			hits = append(hits, fn.Name.Name)
+		}
+	}
+	sort.Strings(hits)
+	return hits
 }
 
 // countStoreGetDBRefs counts references to store.GetDB (calls or function
@@ -456,22 +580,6 @@ func countStoreGetDBRefs(file *ast.File, storeAliases map[string]bool, unqualifi
 	return count
 }
 
-func diffBoolRatchet(observed, allowed map[string]bool) (added, stale []string) {
-	for f := range observed {
-		if !allowed[f] {
-			added = append(added, f)
-		}
-	}
-	for f := range allowed {
-		if !observed[f] {
-			stale = append(stale, f)
-		}
-	}
-	sort.Strings(added)
-	sort.Strings(stale)
-	return added, stale
-}
-
 func TestCouplingRatchets(t *testing.T) {
 	root := repoRoot(t)
 	scan, err := scanCouplingRatchets(root)
@@ -488,14 +596,35 @@ func TestCouplingRatchets(t *testing.T) {
 		t.Fatalf("gate would pass vacuously: no production Go files scanned for %v", missing)
 	}
 
-	if added, stale := diffBoolRatchet(scan.handlerSQLX, legacyHandlerSQLXFiles); len(added) > 0 || len(stale) > 0 {
-		if len(added) > 0 {
-			t.Errorf("handler direct sqlx import ratchet tripped (%d new file(s)):\n  %s\nMove SQL queries into store/ or service/ instead of adding sqlx imports under handler/.",
-				len(added), strings.Join(added, "\n  "))
+	if len(scan.forbiddenSQLX) > 0 {
+		var files []string
+		for f := range scan.forbiddenSQLX {
+			files = append(files, f)
 		}
-		if len(stale) > 0 {
-			t.Errorf("handler direct sqlx import ratchet has stale entries (%d file(s)) — remove them to lock in the improvement:\n  %s",
-				len(stale), strings.Join(stale, "\n  "))
+		sort.Strings(files)
+		t.Errorf("direct sqlx import forbidden in non-tx layers (%d file(s)):\n  %s\nUse *store.DB methods instead of importing github.com/jmoiron/sqlx directly.",
+			len(files), strings.Join(files, "\n  "))
+	}
+
+	if len(scan.rawSQLXDBRefs) > 0 {
+		var files []string
+		for f := range scan.rawSQLXDBRefs {
+			files = append(files, f)
+		}
+		sort.Strings(files)
+		for _, f := range files {
+			t.Errorf("%s: found %d production reference(s) to sqlx.DB outside store/; accept *store.DB instead", f, scan.rawSQLXDBRefs[f])
+		}
+	}
+
+	if len(scan.storeExportedDB) > 0 {
+		var files []string
+		for f := range scan.storeExportedDB {
+			files = append(files, f)
+		}
+		sort.Strings(files)
+		for _, f := range files {
+			t.Errorf("%s: exported store helper(s) accept *sqlx.DB (%s); accept *store.DB instead", f, strings.Join(scan.storeExportedDB[f], ", "))
 		}
 	}
 
@@ -518,6 +647,19 @@ var _ *sqlx.DB
 		"handler/proxy/raw_sqlx.go": "package proxyhandler\nimport _ `github.com/jmoiron/sqlx`\n",
 		"handler/admin/clean.go": `package admin
 func ok() {}
+`,
+		"scheduler/bad_sqlx.go": `package scheduler
+import "github.com/jmoiron/sqlx"
+var _ *sqlx.Tx
+`,
+		"service/checkin/bad_sqlx.go": `package checkin
+import "github.com/jmoiron/sqlx"
+var _ *sqlx.Tx
+`,
+		"service/upstream/raw_db.go": `package upstream
+import sq "github.com/jmoiron/sqlx"
+func Bad(db *sq.DB) {}
+func Good(tx *sq.Tx) {}
 `,
 		"service/alias_and_funcval.go": `package service
 import dbstore "github.com/deliciousbuding/metapi-go/store"
@@ -568,6 +710,16 @@ func LoadSomething() { _ = GetDB() }
 		"store/bootstrap_def.go": `package store
 func GetDB() *DB { return nil }
 `,
+		"store/exported_sqlx.go": `package store
+import "github.com/jmoiron/sqlx"
+func BadHelper(db *sqlx.DB) {}
+func internalHelper(db *sqlx.DB) {}
+func GoodHelper(db *DB) {}
+`,
+		"internal/pgtest/fixture.go": `package pgtest
+import "github.com/jmoiron/sqlx"
+func Open() *sqlx.DB { return nil }
+`,
 		"service/testdata/ignored.go": `package testdata
 import "github.com/deliciousbuding/metapi-go/store"
 func f() { _ = store.GetDB() }
@@ -587,11 +739,28 @@ func f() { _ = store.GetDB() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scan.scannedByGroup["handler"] != 3 || scan.scannedByGroup["service"] != 4 || scan.scannedByGroup["store"] != 2 {
+	if scan.scannedByGroup["handler"] != 3 || scan.scannedByGroup["service"] != 6 || scan.scannedByGroup["store"] != 3 || scan.scannedByGroup["scheduler"] != 1 {
 		t.Fatalf("unexpected scannedByGroup: %v", scan.scannedByGroup)
 	}
-	if !scan.handlerSQLX["handler/admin/bad_sqlx.go"] || !scan.handlerSQLX["handler/proxy/raw_sqlx.go"] || scan.handlerSQLX["handler/admin/clean.go"] {
-		t.Fatalf("unexpected handlerSQLX: %v", scan.handlerSQLX)
+	for _, bad := range []string{"handler/admin/bad_sqlx.go", "handler/proxy/raw_sqlx.go", "scheduler/bad_sqlx.go", "service/checkin/bad_sqlx.go"} {
+		if !scan.forbiddenSQLX[bad] {
+			t.Fatalf("expected forbiddenSQLX to flag %s, got: %v", bad, scan.forbiddenSQLX)
+		}
+	}
+	if scan.forbiddenSQLX["handler/admin/clean.go"] || scan.forbiddenSQLX["service/upstream/raw_db.go"] {
+		t.Fatalf("unexpected false positive in forbiddenSQLX: %v", scan.forbiddenSQLX)
+	}
+	if got := scan.rawSQLXDBRefs["service/upstream/raw_db.go"]; got != 1 {
+		t.Fatalf("rawSQLXDBRefs[service/upstream/raw_db.go] = %d, want 1", got)
+	}
+	if got := scan.rawSQLXDBRefs["handler/admin/bad_sqlx.go"]; got != 1 {
+		t.Fatalf("rawSQLXDBRefs[handler/admin/bad_sqlx.go] = %d, want 1", got)
+	}
+	if _, ok := scan.rawSQLXDBRefs["internal/pgtest/fixture.go"]; ok {
+		t.Fatalf("internal/pgtest must be excluded from rawSQLXDBRefs: %v", scan.rawSQLXDBRefs)
+	}
+	if got := scan.storeExportedDB["store/exported_sqlx.go"]; len(got) != 1 || got[0] != "BadHelper" {
+		t.Fatalf("storeExportedDB[store/exported_sqlx.go] = %v, want [BadHelper]", got)
 	}
 	if got := scan.storeGetDB["service/alias_and_funcval.go"]; got != 3 {
 		t.Fatalf("alias_and_funcval count = %d, want 3 (var + range LHS + direct call)", got)
