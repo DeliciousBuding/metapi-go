@@ -7,7 +7,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // TokenDefaultSwitch records one convergence SyncTokensFromUpstream had to
@@ -41,12 +40,12 @@ type TokenSyncResult struct {
 // When an existing ready token matches by key, local enabled (and non-empty
 // operator-set name) are preserved; upstream enable flags do not clobber
 // operator disable/enable choices (upstream / ).
-func SyncTokensFromUpstream(db *sqlx.DB, accountID int64, listing UpstreamTokenListing) (*TokenSyncResult, error) {
+func SyncTokensFromUpstream(db *store.DB, accountID int64, listing UpstreamTokenListing) (*TokenSyncResult, error) {
 	upstreamTokens := listing.Tokens
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	var existing []store.AccountToken
-	if err := db.Select(&existing, db.Rebind("SELECT * FROM account_tokens WHERE account_id = ?"), accountID); err != nil {
+	if err := db.Select(&existing, "SELECT * FROM account_tokens WHERE account_id = ?", accountID); err != nil {
 		return nil, err
 	}
 
@@ -104,8 +103,8 @@ func SyncTokensFromUpstream(db *sqlx.DB, accountID int64, listing UpstreamTokenL
 			preservedEnabled := byToken.Enabled
 			preservedValueStatus := ResolveAccountTokenValueStatus(byToken)
 			if _, err := db.Exec(
-				db.Rebind(`UPDATE account_tokens SET name = ?, token_group = ?, value_status = ?, source = ?, enabled = ?, updated_at = ?
-				 WHERE id = ?`),
+				`UPDATE account_tokens SET name = ?, token_group = ?, value_status = ?, source = ?, enabled = ?, updated_at = ?
+				 WHERE id = ?`,
 				preservedName, tokenGroup, preservedValueStatus, "sync", preservedEnabled, now, byToken.ID,
 			); err != nil {
 				return nil, err
@@ -127,8 +126,8 @@ func SyncTokensFromUpstream(db *sqlx.DB, accountID int64, listing UpstreamTokenL
 			nextEnabled = false
 		}
 		insertRes, err := db.Exec(
-			db.Rebind(`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			accountID, tokenName, tokenValue, tokenGroup, nextValueStatus, "sync", nextEnabled, false, now, now,
 		)
 		if err != nil {
@@ -136,7 +135,7 @@ func SyncTokensFromUpstream(db *sqlx.DB, accountID int64, listing UpstreamTokenL
 		}
 		id, err := insertRes.LastInsertId()
 		if err != nil {
-			if err := db.Get(&id, db.Rebind("SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1"), accountID, tokenValue); err != nil {
+			if err := db.Get(&id, "SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1", accountID, tokenValue); err != nil {
 				return nil, err
 			}
 		}
@@ -214,7 +213,7 @@ func SyncTokensFromUpstream(db *sqlx.DB, accountID int64, listing UpstreamTokenL
 // and an absent default with no enabled replacement is left exactly as it was —
 // the relay failure stays loud instead of being traded for a silent guess.
 func convergeDefaultTokenOnUpstreamAbsence(
-	db *sqlx.DB,
+	db *store.DB,
 	accountID int64,
 	tokens []store.AccountToken,
 	upstream []UpstreamAPIToken,

@@ -126,7 +126,7 @@ func TestSetDefaultTokenRollsBackWhenAccountUpdateFails(t *testing.T) {
 		t.Fatalf("create trigger: %v", err)
 	}
 
-	ok, err := SetDefaultToken(db.DB, newTokenID)
+	ok, err := SetDefaultToken(db, newTokenID)
 	if err == nil {
 		t.Fatal("SetDefaultToken succeeded, want forced update error")
 	}
@@ -158,7 +158,7 @@ func TestEnsureDefaultTokenForAccountRollsBackWhenAccountUpdateFails(t *testing.
 		t.Fatalf("create trigger: %v", err)
 	}
 
-	id, err := EnsureDefaultTokenForAccount(db.DB, accountID, "new-token", "default", "manual", "default", true)
+	id, err := EnsureDefaultTokenForAccount(db, accountID, "new-token", "default", "manual", "default", true)
 	if err == nil {
 		t.Fatal("EnsureDefaultTokenForAccount succeeded, want forced update error")
 	}
@@ -183,7 +183,7 @@ func TestEnsureDefaultTokenForAccountPreservesNameAndEnabledOnRefresh(t *testing
 	accountID := createTestAccount(t, db, siteID, strPtr("preserve-user"), "session-token")
 	tokenID := createTestAccountTokenWithEnabled(t, db, accountID, "prod-key", "sk-existing-key", false, true)
 
-	id, err := EnsureDefaultTokenForAccount(db.DB, accountID, "sk-existing-key", "default", "manual", "default", true)
+	id, err := EnsureDefaultTokenForAccount(db, accountID, "sk-existing-key", "default", "manual", "default", true)
 	if err != nil {
 		t.Fatalf("EnsureDefaultTokenForAccount: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestSyncTokensFromUpstreamPreservesEnabledAndName(t *testing.T) {
 	disabledID := createTestAccountTokenWithEnabled(t, db, accountID, "ops-disabled", "sk-disabled-key", false, false)
 	defaultID := createTestAccountTokenWithEnabled(t, db, accountID, "ops-default", "sk-default-key", true, true)
 
-	syncResult, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing([]UpstreamAPIToken{
+	syncResult, err := SyncTokensFromUpstream(db, accountID, testTokenListing([]UpstreamAPIToken{
 		{Name: "upstream-renamed-disabled", Key: "sk-disabled-key", Enabled: true, TokenGroup: "default"},
 		{Name: "upstream-renamed-default", Key: "sk-default-key", Enabled: true, TokenGroup: "default"},
 		{Name: "brand-new", Key: "sk-new-key", Enabled: true, TokenGroup: "default"},

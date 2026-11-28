@@ -724,7 +724,7 @@ func TestTokens_UpdateResponseNeverRevealsCredential(t *testing.T) {
 			if got := result.Token["tokenMasked"]; got != service.MaskToken(tc.want, "new-api") {
 				t.Fatalf("tokenMasked = %v, want the normal masked projection", got)
 			}
-			stored, err := service.GetTokenByID(db.DB, id)
+			stored, err := service.GetTokenByID(db, id)
 			if err != nil || stored.Token != tc.want {
 				t.Fatalf("credential persistence changed: %v", err)
 			}

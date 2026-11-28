@@ -46,7 +46,7 @@ func executeAccountTokenSync(ctx context.Context, db *store.DB, cfg *config.Conf
 	if accessToken == "" {
 		if row.Account.APIToken != nil && strings.TrimSpace(*row.Account.APIToken) != "" {
 			if _, err := service.EnsureDefaultTokenForAccount(
-				db.DB,
+				db,
 				accountID,
 				strings.TrimSpace(*row.Account.APIToken),
 				"default",
@@ -107,7 +107,7 @@ func executeAccountTokenSync(ctx context.Context, db *store.DB, cfg *config.Conf
 		return base, nil
 	}
 
-	syncResult, syncErr := service.SyncTokensFromUpstream(db.DB, accountID, upstreamListing)
+	syncResult, syncErr := service.SyncTokensFromUpstream(db, accountID, upstreamListing)
 	if syncErr != nil {
 		_ = service.CreateEvent(db.DB, "token_sync", "account token sync failed", syncErr.Error(), "error", accountID, "account")
 		return nil, syncErr

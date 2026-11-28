@@ -52,7 +52,7 @@ func (h *accountTokensHandler) listTokens(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	tokens, err := service.ListTokensWithRelations(h.db.DB, accountID)
+	tokens, err := service.ListTokensWithRelations(h.db, accountID)
 	if err != nil {
 		slog.Error("Failed to load tokens", "err", err)
 		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "Failed to load tokens")
@@ -71,7 +71,7 @@ func (h *accountTokensHandler) setDefault(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	token, err := service.GetTokenByID(h.db.DB, tokenID)
+	token, err := service.GetTokenByID(h.db, tokenID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeTokenNotFound, "token not found")
 		return
@@ -95,7 +95,7 @@ func (h *accountTokensHandler) setDefault(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	defaultSet, err := service.SetDefaultToken(h.db.DB, tokenID)
+	defaultSet, err := service.SetDefaultToken(h.db, tokenID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to set default token")
 		return
@@ -113,7 +113,7 @@ func (h *accountTokensHandler) getTokenValue(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	token, err := service.GetTokenByID(h.db.DB, tokenID)
+	token, err := service.GetTokenByID(h.db, tokenID)
 	if err != nil {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeTokenNotFound, "token not found")
 		return
@@ -189,7 +189,7 @@ func (h *accountTokensHandler) getGroups(w http.ResponseWriter, r *http.Request)
 
 	groups, err := service.GetTokenGroups(
 		ctx,
-		h.db.DB,
+		h.db,
 		accountID,
 		adapter,
 		row.Site.URL,
@@ -228,7 +228,7 @@ func (h *accountTokensHandler) getAccountDefault(w http.ResponseWriter, r *http.
 		return
 	}
 
-	token, err := service.GetDefaultTokenForAccount(h.db.DB, accountID)
+	token, err := service.GetDefaultTokenForAccount(h.db, accountID)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "token": nil})
 		return

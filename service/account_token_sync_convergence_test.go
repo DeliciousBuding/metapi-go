@@ -30,7 +30,7 @@ func TestSyncTokensFromUpstreamSwitchesDefaultWhenStoredDefaultGoneUpstream(t *t
 		t.Fatalf("seed accounts.api_token: %v", err)
 	}
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing([]UpstreamAPIToken{
+	result, err := SyncTokensFromUpstream(db, accountID, testTokenListing([]UpstreamAPIToken{
 		{Name: "metapi-aged-2", Key: "sk-live-key", Enabled: true, TokenGroup: "default"},
 	}, false))
 	if err != nil {
@@ -85,7 +85,7 @@ func TestSyncTokensFromUpstreamLeavesDefaultAloneWhenStillListedUpstream(t *test
 	accountID := createTestAccount(t, db, siteID, strPtr("noop-user"), "dashboard-pat")
 	defaultID := createTestAccountToken(t, db, accountID, "kept", "sk-kept-key", true)
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing([]UpstreamAPIToken{
+	result, err := SyncTokensFromUpstream(db, accountID, testTokenListing([]UpstreamAPIToken{
 		{Name: "kept", Key: "sk-kept-key", Enabled: true, TokenGroup: "default"},
 		{Name: "second", Key: "sk-second-key", Enabled: true, TokenGroup: "default"},
 	}, false))
@@ -210,7 +210,7 @@ func TestSyncTokensFromUpstreamCompleteNewAPIListingAllowsDefaultSwitch(t *testi
 				t.Fatalf("tokens = %d, want %d", len(listing.Tokens), count)
 			}
 
-			result, err := SyncTokensFromUpstream(db.DB, accountID, listing)
+			result, err := SyncTokensFromUpstream(db, accountID, listing)
 			if err != nil {
 				t.Fatalf("SyncTokensFromUpstream: %v", err)
 			}
@@ -234,7 +234,7 @@ func TestSyncTokensFromUpstreamIncompleteListingKeepsDefault(t *testing.T) {
 				t.Fatalf("Complete = true for unknown adapter with %d tokens", count)
 			}
 
-			result, err := SyncTokensFromUpstream(db.DB, accountID, listing)
+			result, err := SyncTokensFromUpstream(db, accountID, listing)
 			if err != nil {
 				t.Fatalf("SyncTokensFromUpstream: %v", err)
 			}
@@ -288,7 +288,7 @@ func TestSyncTokensFromUpstreamSub2API101PartialListingKeepsDefault(t *testing.T
 		t.Fatalf("tokens = %d, want %d", len(listing.Tokens), platform.UpstreamTokenListPageLimit+1)
 	}
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, listing)
+	result, err := SyncTokensFromUpstream(db, accountID, listing)
 	if err != nil {
 		t.Fatalf("SyncTokensFromUpstream: %v", err)
 	}
@@ -355,7 +355,7 @@ func TestSyncTokensFromUpstreamLegacyFlatWrongCurrentPageKeepsDefault(t *testing
 		t.Fatalf("current/legacy calls = %d/%d, want 1/1", currentCalls.Load(), legacyCalls.Load())
 	}
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, listing)
+	result, err := SyncTokensFromUpstream(db, accountID, listing)
 	if err != nil {
 		t.Fatalf("SyncTokensFromUpstream: %v", err)
 	}
@@ -378,7 +378,7 @@ func TestSyncTokensFromUpstreamSkipsDefaultSwitchOnMaskedListing(t *testing.T) {
 	accountID := createTestAccount(t, db, siteID, strPtr("masked-user"), "dashboard-pat")
 	defaultID := createTestAccountToken(t, db, accountID, "hydrated", "sk-real-key-value", true)
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing([]UpstreamAPIToken{
+	result, err := SyncTokensFromUpstream(db, accountID, testTokenListing([]UpstreamAPIToken{
 		{Name: "hydrated", Key: "sk-r*********alue", Enabled: true, TokenGroup: "default"},
 	}, false))
 	if err != nil {
@@ -402,7 +402,7 @@ func TestSyncTokensFromUpstreamSkipsDefaultSwitchWhenReplacementIsOperatorDisabl
 	defaultID := createTestAccountToken(t, db, accountID, "revoked-default", "sk-revoked-key", true)
 	disabledID := createTestAccountTokenWithEnabled(t, db, accountID, "ops-disabled", "sk-live-key", false, false)
 
-	result, err := SyncTokensFromUpstream(db.DB, accountID, testTokenListing([]UpstreamAPIToken{
+	result, err := SyncTokensFromUpstream(db, accountID, testTokenListing([]UpstreamAPIToken{
 		{Name: "ops-disabled", Key: "sk-live-key", Enabled: true, TokenGroup: "default"},
 	}, false))
 	if err != nil {

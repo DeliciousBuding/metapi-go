@@ -112,11 +112,11 @@ func (h *accountTokensHandler) createToken(w http.ResponseWriter, r *http.Reques
 	var token *store.AccountToken
 	if syncResult != nil {
 		if defaultID, ok := syncResult["defaultTokenId"].(int64); ok {
-			token, _ = service.GetTokenByID(h.db.DB, defaultID)
+			token, _ = service.GetTokenByID(h.db, defaultID)
 		}
 	}
 	if token == nil {
-		token, _ = service.GetDefaultTokenForAccount(h.db.DB, row.Account.ID)
+		token, _ = service.GetDefaultTokenForAccount(h.db, row.Account.ID)
 	}
 	if token == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -205,7 +205,7 @@ func (h *accountTokensHandler) createLocalToken(body payloads.AccountTokenCreate
 
 	// Set as default if appropriate
 	if valueStatus == service.TokenValueStatusReady && (isDefault || (len(existingTokens) == 0 && enabled)) {
-		if ok, err := service.SetDefaultToken(h.db.DB, tokenID); err != nil {
+		if ok, err := service.SetDefaultToken(h.db, tokenID); err != nil {
 			cleanupInsertedToken()
 			return nil, fmt.Errorf("failed to set default token: %w", err)
 		} else if !ok {
@@ -213,7 +213,7 @@ func (h *accountTokensHandler) createLocalToken(body payloads.AccountTokenCreate
 			return nil, fmt.Errorf("failed to set default token")
 		}
 	} else if valueStatus == service.TokenValueStatusReady && !hasDefaultToken(existingTokens) && enabled {
-		if ok, err := service.SetDefaultToken(h.db.DB, tokenID); err != nil {
+		if ok, err := service.SetDefaultToken(h.db, tokenID); err != nil {
 			cleanupInsertedToken()
 			return nil, fmt.Errorf("failed to set default token: %w", err)
 		} else if !ok {

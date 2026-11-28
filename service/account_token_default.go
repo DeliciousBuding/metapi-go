@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // SetDefaultToken sets a token as the default for its account.
 // Mirrors TS setDefaultToken().
-func SetDefaultToken(db *sqlx.DB, tokenID int64) (bool, error) {
+func SetDefaultToken(db *store.DB, tokenID int64) (bool, error) {
 	tx, err := db.Beginx()
 	if err != nil {
 		return false, err
@@ -43,7 +42,7 @@ func SetDefaultToken(db *sqlx.DB, tokenID int64) (bool, error) {
 	return true, nil
 }
 
-func setDefaultTokenTx(tx *sqlx.Tx, accountID int64, token *store.AccountToken, now string) error {
+func setDefaultTokenTx(tx accountQueryExecer, accountID int64, token *store.AccountToken, now string) error {
 	// Clear all defaults for this account
 	if _, err := tx.Exec(tx.Rebind("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ?"), false, now, accountID); err != nil {
 		return err
@@ -63,7 +62,7 @@ func setDefaultTokenTx(tx *sqlx.Tx, accountID int64, token *store.AccountToken, 
 
 // RepairDefaultToken finds and sets a new default token for an account.
 // Mirrors TS repairDefaultToken().
-func RepairDefaultToken(db *sqlx.DB, accountID int64) (*store.AccountToken, error) {
+func RepairDefaultToken(db *store.DB, accountID int64) (*store.AccountToken, error) {
 	tx, err := db.Beginx()
 	if err != nil {
 		return nil, err
@@ -126,7 +125,7 @@ func RepairDefaultToken(db *sqlx.DB, accountID int64) (*store.AccountToken, erro
 // Mirrors TS ensureDefaultTokenForAccount(), with preserve semantics:
 // on an existing token match by value, operator-set name and enabled are kept
 // (callers often pass name="default"; that must not clobber a real key name).
-func EnsureDefaultTokenForAccount(db *sqlx.DB, accountID int64, tokenValue string, name, source, tokenGroup string, enabled bool) (int64, error) {
+func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue string, name, source, tokenGroup string, enabled bool) (int64, error) {
 	normalized := strings.TrimSpace(tokenValue)
 	if normalized == "" || IsMaskedTokenValue(normalized) {
 		return 0, nil
@@ -257,12 +256,12 @@ func EnsureDefaultTokenForAccount(db *sqlx.DB, accountID int64, tokenValue strin
 }
 
 // GetDefaultTokenForAccount returns the default token for an account.
-func GetDefaultTokenForAccount(db *sqlx.DB, accountID int64) (*store.AccountToken, error) {
+func GetDefaultTokenForAccount(db *store.DB, accountID int64) (*store.AccountToken, error) {
 	var token store.AccountToken
 	err := db.Get(&token,
-		db.Rebind(`SELECT t.* FROM account_tokens t
+		`SELECT t.* FROM account_tokens t
 		 INNER JOIN accounts a ON t.account_id = a.id
-		 WHERE t.account_id = ? AND t.is_default = TRUE`), accountID,
+		 WHERE t.account_id = ? AND t.is_default = TRUE`, accountID,
 	)
 	if err != nil {
 		return nil, err
