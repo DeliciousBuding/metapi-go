@@ -10,7 +10,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
 	proxyhandler "github.com/deliciousbuding/metapi-go/handler/proxy"
-	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -28,7 +27,6 @@ type geminiTraversalEnv struct {
 
 func newGeminiTraversalEnv(t *testing.T) *geminiTraversalEnv {
 	t.Helper()
-	_ = store.CloseDatabase()
 
 	env := &geminiTraversalEnv{
 		upstreamPaths: make(chan string, 16),
@@ -42,26 +40,23 @@ func newGeminiTraversalEnv(t *testing.T) *geminiTraversalEnv {
 	t.Cleanup(upstream.Close)
 
 	cfg := testProxyConfig(t)
+	db := openProxyTestDB(t, config.RuntimeSafe())
 	t.Cleanup(func() {
 		proxyhandler.SetUpstreamConfig(nil)
-		_ = store.CloseDatabase()
 	})
 	config.Set(cfg)
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
-	migrateTestDownstreamToken(t)
+	migrateTestDownstreamToken(t, db)
 	// Model requested in the body; the route pattern makes channel selection
 	// succeed independently of the (attacker-controlled) path shape.
-	seedProxyRoute(t, store.GetDB(), upstream.URL, "gemini-trav", "upstream-token")
+	seedProxyRoute(t, db, upstream.URL, "gemini-trav", "upstream-token")
 
-	if err := ConfigureProxyUpstream(cfg); err != nil {
+	if err := ConfigureProxyUpstream(db, cfg); err != nil {
 		t.Fatalf("ConfigureProxyUpstream: %v", err)
 	}
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterNonV1ProxyRoutes(r)
 	})
 	env.router = r

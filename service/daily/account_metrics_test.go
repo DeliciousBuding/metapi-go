@@ -108,7 +108,7 @@ func TestCollectPerAccountTodayMetrics(t *testing.T) {
 		t.Fatalf("insert unattributed proxy: %v", err)
 	}
 
-	metrics, err := CollectPerAccountTodayMetrics(db.DB, now)
+	metrics, err := CollectPerAccountTodayMetrics(db, now)
 	if err != nil {
 		t.Fatalf("collect per-account metrics: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestCollectPerAccountTodayMetricsRewardPartial(t *testing.T) {
 		t.Fatalf("insert unparsable checkin: %v", err)
 	}
 
-	metrics, err := CollectPerAccountTodayMetrics(db.DB, now)
+	metrics, err := CollectPerAccountTodayMetrics(db, now)
 	if err != nil {
 		t.Fatalf("collect per-account metrics: %v", err)
 	}

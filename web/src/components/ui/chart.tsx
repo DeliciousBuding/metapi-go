@@ -1,9 +1,12 @@
 // metapi-go/ui — chart (base-nova style, recharts). Based on shadcn/ui (MIT); adapted to metapi-go conventions.
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 import * as RechartsPrimitive from 'recharts'
 import type { TooltipValueType } from 'recharts'
 
+import { toBcp47 } from '@/i18n/languages'
 import { getCspNonce } from '@/lib/csp-nonce'
+import { formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 // Format: { THEME_NAME: CSS_SELECTOR }
@@ -110,6 +113,7 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
     // <meta name="csp-nonce"> (#1035); '' (no CSP / dev server) omits it.
     <style
       nonce={getCspNonce() || undefined}
+      // oxlint-disable-next-line react/no-danger -- static theme CSS variables scoped to chartId and gated by CSP style-src nonce
       dangerouslySetInnerHTML={{
         __html: Object.entries(THEMES)
           .map(
@@ -163,6 +167,8 @@ function ChartTooltipContent({
     'accessibilityLayer'
   >) {
   const { config } = useChart()
+  const { i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {
@@ -224,7 +230,7 @@ function ChartTooltipContent({
 
             return (
               <div
-                key={index}
+                key={`${key}-${String(item.dataKey ?? '')}-${String(item.name ?? '')}`}
                 className={cn(
                   '[&>svg]:text-muted-foreground flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5',
                   indicator === 'dot' && 'items-center'
@@ -273,7 +279,7 @@ function ChartTooltipContent({
                       {item.value != null && (
                         <span className='text-foreground font-mono font-medium tabular-nums'>
                           {typeof item.value === 'number'
-                            ? item.value.toLocaleString()
+                            ? formatInt(item.value, locale)
                             : String(item.value)}
                         </span>
                       )}
@@ -316,13 +322,13 @@ function ChartLegendContent({
     >
       {payload
         .filter((item) => item.type !== 'none')
-        .map((item, index) => {
+        .map((item) => {
           const key = `${nameKey ?? item.dataKey ?? 'value'}`
           const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
           return (
             <div
-              key={index}
+              key={`${key}-${String(item.value ?? '')}`}
               className={cn(
                 '[&>svg]:text-muted-foreground flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3'
               )}

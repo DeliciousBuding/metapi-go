@@ -1,11 +1,13 @@
 package proxyhandler
 
 import (
+	"bytes"
 	"encoding/json"
-	"math"
+	"io"
 	"strings"
 	"unicode"
 
+	"github.com/deliciousbuding/metapi-go/internal/toolusage"
 	"github.com/deliciousbuding/metapi-go/proxy"
 )
 
@@ -16,16 +18,21 @@ const (
 
 // ParsedUsage is a normalized token usage snapshot extracted from an upstream body/SSE.
 type ParsedUsage struct {
-	upstreamTaskID        string // original media identity only; never inferred from decoder output
-	invalidForUserBudget  bool
-	videoAccounting       *directVideoAccounting
-	UpstreamReportedModel *string
-	FirstOutputLatencyMs  *int64
-	PromptTokens          int64
-	CompletionTokens      int64
-	TotalTokens           int64
-	CacheReadTokens       int64
-	CacheCreationTokens   int64
+	upstreamTaskID         string // original media identity only; never inferred from decoder output
+	invalidForUserBudget   bool
+	videoAccounting        *directVideoAccounting
+	UpstreamReportedModel  *string
+	FirstOutputLatencyMs   *int64
+	PromptTokens           int64
+	CompletionTokens       int64
+	TotalTokens            int64
+	CacheReadTokens        int64
+	CacheCreationTokens    int64
+	CacheCreation5mTokens  int64
+	CacheCreation1hTokens  int64
+	CacheCreation12hTokens int64
+	ToolUsage              []toolusage.ToolUsageItem
+	geminiSeparateThoughts bool
 	// ReasoningTokens captures Gemini thoughtsTokenCount / OpenAI reasoning_tokens
 	// when reported separately. Not persisted as its own proxy_logs column; it is
 	// folded into CompletionTokens / TotalTokens when total is missing.
@@ -53,14 +60,24 @@ func (u ParsedUsage) ToUsageSummary() *proxy.UsageSummary {
 
 // Does not invent usage when upstream omitted token fields.
 func ParseUsageFromBody(body []byte) ParsedUsage {
+	var tracker toolusage.Tracker
+	out := parseUsageWithTracker(body, &tracker)
+	out.ToolUsage = tracker.Snapshot()
+	return out
+}
+
+func parseUsageWithTracker(body []byte, tracker *toolusage.Tracker) ParsedUsage {
 	body = trimJSONNoise(body)
 	if len(body) == 0 {
 		return ParsedUsage{Source: usageSourceUnknown}
 	}
-	var payload any
-	if err := json.Unmarshal(body, &payload); err != nil {
+	var payload map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if decoder.Decode(&payload) != nil || decoder.Decode(new(any)) != io.EOF {
 		return ParsedUsage{Source: usageSourceUnknown}
 	}
+	tracker.ObserveObject(payload)
 	out := extractUsageFromValue(payload)
 	out.UpstreamReportedModel = extractReportedModel(payload)
 	return out
@@ -68,9 +85,8 @@ func ParseUsageFromBody(body []byte) ParsedUsage {
 
 // Only protocol-owned model metadata is observed. Do not search tool results,
 // user content or errors, and never infer an upstream identity from our request.
-func extractReportedModel(payload any) *string {
-	obj, ok := payload.(map[string]any)
-	if !ok || obj["error"] != nil {
+func extractReportedModel(obj map[string]any) *string {
+	if obj["error"] != nil {
 		return nil
 	}
 	for _, field := range []string{"response", "message"} {
@@ -92,338 +108,6 @@ func reportedModelString(value any) *string {
 		return nil
 	}
 	return &model
-}
-
-// ParseUsageFromSSEEvents extracts the best-effort final usage from SSE data events.
-// Later events win when they carry usage so stream-end payloads (message_delta,
-// response.completed, final chat.completion.chunk) override partial early values.
-func ParseUsageFromSSEEvents(events []SseEvent) ParsedUsage {
-	var best ParsedUsage
-	best.Source = usageSourceUnknown
-	for _, ev := range events {
-		if ev.Data == "" || ev.Data == "[DONE]" {
-			continue
-		}
-		if !looksLikeJSONObject(ev.Data) {
-			continue
-		}
-		got := ParseUsageFromBody([]byte(ev.Data))
-		best = mergeUsagePreferLater(best, got)
-	}
-	return best
-}
-
-func mergeUsagePreferLater(prev, next ParsedUsage) ParsedUsage {
-	out := prev
-	out.invalidForUserBudget = prev.invalidForUserBudget || next.invalidForUserBudget
-	if next.UpstreamReportedModel != nil {
-		out.UpstreamReportedModel = next.UpstreamReportedModel
-	}
-	if !next.Found {
-		return out
-	}
-	out.Found = true
-	out.Source = usageSourceUpstream
-	// Prefer non-zero fields from the later event; retain earlier values when
-	// the later payload is partial (e.g. Anthropic message_delta output only).
-	if next.PromptTokens > 0 {
-		out.PromptTokens = next.PromptTokens
-	} else if !prev.Found {
-		out.PromptTokens = next.PromptTokens
-	}
-	if next.CompletionTokens > 0 {
-		out.CompletionTokens = next.CompletionTokens
-	} else if !prev.Found {
-		out.CompletionTokens = next.CompletionTokens
-	}
-	if next.CacheReadTokens > 0 {
-		out.CacheReadTokens = next.CacheReadTokens
-	} else if !prev.Found {
-		out.CacheReadTokens = next.CacheReadTokens
-	}
-	if next.CacheCreationTokens > 0 {
-		out.CacheCreationTokens = next.CacheCreationTokens
-	} else if !prev.Found {
-		out.CacheCreationTokens = next.CacheCreationTokens
-	}
-	if next.ReasoningTokens > 0 {
-		out.ReasoningTokens = next.ReasoningTokens
-	} else if !prev.Found {
-		out.ReasoningTokens = next.ReasoningTokens
-	}
-	// Recompute total from merged prompt+completion unless the later event
-	// provides an explicit total that covers both sides (total >= sum).
-	sum := out.PromptTokens + out.CompletionTokens
-	if next.TotalTokens > 0 && next.TotalTokens >= sum {
-		out.TotalTokens = next.TotalTokens
-	} else if sum > 0 {
-		out.TotalTokens = sum
-	} else if next.TotalTokens > 0 {
-		out.TotalTokens = next.TotalTokens
-	} else if !prev.Found {
-		out.TotalTokens = next.TotalTokens
-	}
-	return out
-}
-
-func extractUsageFromValue(v any) ParsedUsage {
-	out := ParsedUsage{Source: usageSourceUnknown}
-	obj, ok := v.(map[string]any)
-	if !ok {
-		return out
-	}
-
-	// Direct usage object (OpenAI / Anthropic / Responses).
-	applyUsageContainer(&out, obj, "usage")
-	// Gemini-style usageMetadata.
-	applyUsageContainer(&out, obj, "usageMetadata")
-	// Nested response.usage (OpenAI Responses API stream events).
-	if resp, ok := obj["response"].(map[string]any); ok {
-		applyUsageContainer(&out, resp, "usage")
-		// Antigravity wraps native Gemini usage in the response envelope.
-		applyUsageContainer(&out, resp, "usageMetadata")
-	}
-	// Nested message.usage (Anthropic message_start).
-	if msg, ok := obj["message"].(map[string]any); ok {
-		applyUsageContainer(&out, msg, "usage")
-	}
-
-	finalizeParsedUsage(&out)
-	return out
-}
-
-func applyUsageContainer(out *ParsedUsage, obj map[string]any, field string) {
-	value, present := obj[field]
-	if !present || value == nil {
-		return
-	} // OpenAI intermediate chunks have usage:null.
-	usage, ok := value.(map[string]any)
-	if !ok {
-		out.invalidForUserBudget = true
-		return
-	}
-	applyUsageMap(out, usage)
-}
-
-func applyUsageMap(out *ParsedUsage, usage map[string]any) {
-	if out == nil || usage == nil {
-		return
-	}
-	// Preserve the legacy protocol/accounting parser behavior for system Keys,
-	// but separately mark malformed counters for fail-closed user settlement.
-	if !validUserBudgetUsageMap(usage) {
-		out.invalidForUserBudget = true
-	}
-
-	// OpenAI chat.completions style
-	if n, ok := asInt64(usage["prompt_tokens"]); ok {
-		out.PromptTokens = n
-		out.Found = true
-	}
-	if n, ok := asInt64(usage["completion_tokens"]); ok {
-		out.CompletionTokens = n
-		out.Found = true
-	}
-	if n, ok := asInt64(usage["total_tokens"]); ok {
-		out.TotalTokens = n
-		out.Found = true
-	}
-
-	// Anthropic + OpenAI Responses style (input/output).
-	// Note: Anthropic input_tokens is the *non-cached* input portion; cache
-	// fields are exclusive and must be added for total prompt accounting.
-	// OpenAI Responses input_tokens already includes cached_tokens (subset).
-	if n, ok := asInt64(usage["input_tokens"]); ok {
-		out.PromptTokens = n
-		out.Found = true
-	}
-	if n, ok := asInt64(usage["output_tokens"]); ok {
-		out.CompletionTokens = n
-		out.Found = true
-	}
-
-	// Anthropic exclusive cache fields (not subsets of input_tokens).
-	sawAnthropicCacheKeys := false
-	if cacheRead, ok := asInt64(usage["cache_read_input_tokens"]); ok {
-		out.CacheReadTokens = cacheRead
-		out.Found = true
-		sawAnthropicCacheKeys = true
-	}
-	if cacheCreate, ok := asInt64(usage["cache_creation_input_tokens"]); ok {
-		out.CacheCreationTokens = cacheCreate
-		out.Found = true
-		sawAnthropicCacheKeys = true
-	}
-	if sawAnthropicCacheKeys {
-		// input_tokens (if present) is non-cached; expand prompt to include cache
-		// so total_tokens and billing breakdown billable-prompt math stay correct.
-		// When input_tokens was omitted (0) and only cache fields exist, this still
-		// yields prompt = cache_read + cache_creation.
-		out.PromptTokens = out.PromptTokens + out.CacheReadTokens + out.CacheCreationTokens
-	}
-
-	// OpenAI prompt_tokens_details.cached_tokens / input_tokens_details.cached_tokens
-	// are subsets of prompt/input tokens — record for cache pricing, do not add again.
-	// Media (): when top-level prompt/input is absent, sum text/image/audio
-	// detail leaves so images/audio endpoints that only emit details still count.
-	if details, ok := usage["prompt_tokens_details"].(map[string]any); ok {
-		if n, ok := asInt64(details["cached_tokens"]); ok {
-			out.CacheReadTokens = n
-			out.Found = true
-		}
-		applyOpenAIMediaDetailPrompt(out, details)
-	}
-	if details, ok := usage["input_tokens_details"].(map[string]any); ok {
-		if n, ok := asInt64(details["cached_tokens"]); ok {
-			out.CacheReadTokens = n
-			out.Found = true
-		}
-		applyOpenAIMediaDetailPrompt(out, details)
-	}
-
-	// OpenAI completion_tokens_details.reasoning_tokens is typically already inside
-	// completion_tokens / total_tokens. Record only; do not double-count when total present.
-	// Media: audio_tokens / image_tokens under completion/output details fill completion
-	// only when top-level completion/output is missing (no invent beyond reported leaves).
-	if details, ok := usage["completion_tokens_details"].(map[string]any); ok {
-		if n, ok := asInt64(details["reasoning_tokens"]); ok {
-			out.ReasoningTokens = n
-			out.Found = true
-		}
-		applyOpenAIMediaDetailCompletion(out, details)
-	}
-	if details, ok := usage["output_tokens_details"].(map[string]any); ok {
-		if n, ok := asInt64(details["reasoning_tokens"]); ok {
-			out.ReasoningTokens = n
-			out.Found = true
-		}
-		applyOpenAIMediaDetailCompletion(out, details)
-	}
-
-	// Gemini-style
-	if n, ok := asInt64(usage["promptTokenCount"]); ok {
-		out.PromptTokens = n
-		out.Found = true
-	}
-	if n, ok := asInt64(usage["candidatesTokenCount"]); ok {
-		out.CompletionTokens = n
-		out.Found = true
-	}
-	if n, ok := asInt64(usage["totalTokenCount"]); ok {
-		out.TotalTokens = n
-		out.Found = true
-	}
-	// thoughtsTokenCount is usually included in totalTokenCount when total is present.
-	// When total is omitted, fold thoughts into completion so stats do not under-count.
-	// Do not fold OpenAI reasoning_tokens the same way: those are already inside
-	// completion_tokens when reported.
-	if n, ok := asInt64(usage["thoughtsTokenCount"]); ok {
-		out.ReasoningTokens = n
-		out.Found = true
-		if _, hasTotal := asInt64(usage["totalTokenCount"]); !hasTotal && n > 0 {
-			out.CompletionTokens += n
-		}
-	}
-}
-
-func validUserBudgetUsageMap(usage map[string]any) bool {
-	for key, value := range usage {
-		isCounter := strings.Contains(strings.ToLower(key), "token")
-		isDetails := strings.HasSuffix(key, "_tokens_details")
-		if nested, ok := value.(map[string]any); ok {
-			if isCounter && !isDetails {
-				return false
-			}
-			if !validUserBudgetUsageMap(nested) {
-				return false
-			}
-			continue
-		}
-		if isDetails {
-			return false
-		}
-		if isCounter {
-			n, ok := value.(float64)
-			// JSON token counters must be exact nonnegative safe integers. The
-			// upper bound also prevents overflow when exclusive cache counters
-			// are added by the compatibility parser.
-			if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 1<<50 || math.Trunc(n) != n {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// applyOpenAIMediaDetailPrompt folds text/image/audio detail leaves into PromptTokens
-// only when PromptTokens is still zero (top-level input/prompt missing). Details are
-// subsets when top-level is present — never double-add.
-func applyOpenAIMediaDetailPrompt(out *ParsedUsage, details map[string]any) {
-	if out == nil || details == nil {
-		return
-	}
-	var sum int64
-	var any bool
-	for _, key := range []string{"text_tokens", "image_tokens", "audio_tokens"} {
-		if n, ok := asInt64(details[key]); ok {
-			sum += n
-			any = true
-		}
-	}
-	if !any {
-		return
-	}
-	out.Found = true
-	if out.PromptTokens == 0 && sum > 0 {
-		out.PromptTokens = sum
-	}
-}
-
-// applyOpenAIMediaDetailCompletion folds image/audio/text detail leaves into
-// CompletionTokens only when CompletionTokens is still zero.
-func applyOpenAIMediaDetailCompletion(out *ParsedUsage, details map[string]any) {
-	if out == nil || details == nil {
-		return
-	}
-	var sum int64
-	var any bool
-	for _, key := range []string{"image_tokens", "audio_tokens", "text_tokens"} {
-		if n, ok := asInt64(details[key]); ok {
-			sum += n
-			any = true
-		}
-	}
-	if !any {
-		return
-	}
-	out.Found = true
-	if out.CompletionTokens == 0 && sum > 0 {
-		out.CompletionTokens = sum
-	}
-}
-
-func finalizeParsedUsage(out *ParsedUsage) {
-	if out == nil || !out.Found {
-		if out != nil && out.Source == "" {
-			out.Source = usageSourceUnknown
-		}
-		return
-	}
-
-	if out.TotalTokens == 0 && (out.PromptTokens > 0 || out.CompletionTokens > 0) {
-		out.TotalTokens = out.PromptTokens + out.CompletionTokens
-	}
-	// If total is present but still less than prompt+completion (partial upstream),
-	// prefer the explicit split sum rather than inventing beyond reported fields.
-	// Common after Anthropic cache fields expand prompt beyond a stale total.
-	if out.TotalTokens > 0 {
-		sum := out.PromptTokens + out.CompletionTokens
-		if sum > out.TotalTokens {
-			out.TotalTokens = sum
-		}
-	}
-
-	out.Source = usageSourceUpstream
 }
 
 func asInt64(v any) (int64, bool) {

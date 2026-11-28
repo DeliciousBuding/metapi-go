@@ -75,7 +75,7 @@ func TestDirectOAuthRefreshUsesSourceClientAndSingleflight(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			got, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+			got, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 			if err != nil || got == nil || got.AccessToken != "fixture-fresh-access" {
 				t.Errorf("resolve failed: %v", err)
 			}
@@ -105,11 +105,11 @@ func TestDirectOAuthRefreshCASDoesNotOverwriteReimport(t *testing.T) {
 		}
 		_, _ = fmt.Fprint(w, `{"access_token":"stale-refreshed-access","refresh_token":"stale-refreshed-secret","expires_in":3600}`)
 	})
-	_, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	_, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if !errors.Is(err, ErrDirectCredentialChanged) {
 		t.Fatalf("error=%v", err)
 	}
-	got, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	got, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if err != nil || got.AccessToken != "replacement-access" {
 		t.Fatalf("reimport overwritten: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestDirectOAuthRefreshFailureDoesNotLeakOrReplaceSecrets(t *testing.T) {
 				w.WriteHeader(tc.status)
 				_, _ = fmt.Fprint(w, tc.response)
 			})
-			_, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+			_, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 			if !errors.Is(err, tc.want) || strings.Contains(fmt.Sprint(err), "secret") || calls.Load() != int32(tc.calls) {
 				t.Fatalf("error=%v calls=%d", err, calls.Load())
 			}
@@ -156,13 +156,13 @@ func TestDirectCredentialUnavailableAndExpiry(t *testing.T) {
 	if _, err := db.Exec(`UPDATE upstream_credentials SET oauth_state=? WHERE id=1`, state); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false); !errors.Is(err, ErrDirectCredentialExpired) {
+	if _, err := ResolveDirectCredential(context.Background(), db, id, nil, false); !errors.Is(err, ErrDirectCredentialExpired) {
 		t.Fatalf("expired token accepted: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE upstream_credentials SET enabled=0 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false); !errors.Is(err, ErrDirectCredentialUnavailable) {
+	if _, err := ResolveDirectCredential(context.Background(), db, id, nil, false); !errors.Is(err, ErrDirectCredentialUnavailable) {
 		t.Fatalf("disabled token accepted: %v", err)
 	}
 }
@@ -190,7 +190,7 @@ func TestDirectCopilotCredentialExchangesLazily(t *testing.T) {
 	defer exchangeServer.Close()
 	withCopilotEndpointSwap(t, "", "", exchangeServer.URL, "")
 
-	got, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	got, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestDirectCodexRefreshPreservesOptionalTokenFields(t *testing.T) {
 	}))
 	defer server.Close()
 	withCodexTokenURLSwap(t, server.URL)
-	got, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	got, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if err != nil || got.AccountID != "account-fixture" || got.AccessToken != access {
 		t.Fatalf("Codex identity/refresh failed: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestDirectXAISubscriptionRefreshUsesGrokProvider(t *testing.T) {
 	defer server.Close()
 	withGrokEndpointSwap(t, grokDeviceCodeURL, server.URL)
 
-	got, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	got, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

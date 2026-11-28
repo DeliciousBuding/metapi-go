@@ -4,26 +4,30 @@
 // status, observed latency, and a concise error. Rows are pre-sorted by the
 // parent (successes by ascending latency, then failures in input order); the
 // summary line reports "N succeeded / M failed". Every row carries a
-// re-run action (when the parent wires onRerunRow) that re-probes that
-// channel with the comparison's original payload — failed rows included —
-// with a per-row pending spinner while the probe is in flight.
+// re-run action (when the parent wires onRerunRow) and a read-only detail
+// drawer showing full error text, rawEvents, and response summary.
 
-import { Link } from '@tanstack/react-router'
-import { Ban, RefreshCw } from 'lucide-react'
+import { Ban } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { ChannelRow } from '@/features/channels'
-import { formatLatency } from '@/lib/format'
-import { cn } from '@/lib/utils'
 
 import type { BatchProbeResult } from '../types'
+import { BatchResultDetail } from './batch-result-detail'
+import { summarizeBatch } from './batch-result-status'
+import { BatchResultsTable } from './batch-results-table'
 
 type BatchResultsProps = {
   results: BatchProbeResult[]
   channels: ChannelRow[]
   isRunning: boolean
+  /** Requested model name for this batch comparison (detects upstream model mismatch). */
+  requestedModel?: string
+  /** Total channels queued for comparison (shows incremental progress). */
+  totalCount?: number
   /** Channels whose single-row re-run probe is in flight (row spinner). */
   rerunningChannelIds?: ReadonlySet<number>
   /** Re-run one channel's probe with the comparison's original payload. */
@@ -34,45 +38,72 @@ type BatchResultsProps = {
   isDisablingFailed?: boolean
 }
 
-function statusKeyFor(result: BatchProbeResult): string {
-  if (result.status === 'success') return 'modelTester.compare.statusSuccess'
-  if (result.status === 'failure') return 'modelTester.compare.statusFailure'
-  return 'modelTester.compare.statusAborted'
-}
-
 export function BatchResults({
   results,
   channels,
   isRunning,
+  requestedModel,
+  totalCount,
   rerunningChannelIds,
   onRerunRow,
   onDisableFailed,
   isDisablingFailed = false,
 }: BatchResultsProps) {
   const { t } = useTranslation()
+  const [detailChannelId, setDetailChannelId] = useState<number | null>(null)
   const channelById = new Map(channels.map((channel) => [channel.id, channel]))
-  const succeeded = results.filter(
-    (result) => result.status === 'success'
-  ).length
-  const failed = results.filter((result) => result.status === 'failure').length
-  const aborted = results.filter((result) => result.status === 'aborted').length
-  const summaryKey =
-    aborted > 0
-      ? 'modelTester.compare.summaryWithAborted'
-      : 'modelTester.compare.summary'
+  const { summaryKey, counts } = summarizeBatch(results)
 
+  const effectiveTotal =
+    typeof totalCount === 'number' && totalCount > 0 ? totalCount : 0
+  const progressPct =
+    effectiveTotal > 0
+      ? Math.min(100, Math.round((results.length / effectiveTotal) * 100))
+      : 0
+
+  const detailResult =
+    detailChannelId !== null
+      ? (results.find((item) => item.channelId === detailChannelId) ?? null)
+      : null
+  const detailChannel =
+    detailResult !== null ? channelById.get(detailResult.channelId) : undefined
   return (
     <div className='flex h-full flex-col gap-3 p-4'>
       <div className='flex items-start justify-between gap-3'>
-        <div>
+        <div className='min-w-0 flex-1 space-y-1.5'>
           <h2 className='text-base font-medium'>
             {t('modelTester.compare.title')}
           </h2>
           <p className='text-muted-foreground text-sm' aria-live='polite'>
-            {t(summaryKey, { succeeded, failed, aborted })}
+            {t(summaryKey, counts)}
           </p>
+          {isRunning && effectiveTotal > 0 && (
+            <div className='max-w-sm space-y-1'>
+              <div className='text-muted-foreground flex items-center justify-between text-xs tabular-nums'>
+                <span>
+                  {t('modelTester.compare.progress', {
+                    completed: results.length,
+                    total: effectiveTotal,
+                  })}
+                </span>
+                <span>{progressPct}%</span>
+              </div>
+              <div
+                role='progressbar'
+                aria-valuemin={0}
+                aria-valuemax={effectiveTotal}
+                aria-valuenow={results.length}
+                className='bg-muted h-1.5 w-full overflow-hidden rounded-full'
+              >
+                <div
+                  className='bg-primary h-full transition-[width] duration-150'
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
-        {failed > 0 && onDisableFailed && (
+        {counts.failed > 0 && onDisableFailed && (
           <Button
             type='button'
             variant='destructive'
@@ -96,103 +127,21 @@ export function BatchResults({
             : t('modelTester.compare.emptyHint')}
         </p>
       ) : (
-        <div className='min-h-0 flex-1 overflow-y-auto rounded-lg border'>
-          <table className='w-full text-sm'>
-            <thead className='bg-muted/50 sticky top-0 text-left'>
-              <tr>
-                <th className='px-3 py-2 font-medium'>
-                  {t('modelTester.compare.channel')}
-                </th>
-                <th className='px-3 py-2 font-medium'>
-                  {t('modelTester.compare.site')}
-                </th>
-                <th className='px-3 py-2 font-medium'>
-                  {t('modelTester.compare.status')}
-                </th>
-                <th className='px-3 py-2 font-medium'>
-                  {t('modelTester.compare.latency')}
-                </th>
-                <th className='px-3 py-2 font-medium'>
-                  {t('modelTester.compare.error')}
-                </th>
-                {onRerunRow && (
-                  <th className='px-3 py-2'>
-                    <span className='sr-only'>{t('common.actions')}</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((result) => {
-                const channel = channelById.get(result.channelId)
-                const isRowPending =
-                  rerunningChannelIds?.has(result.channelId) ?? false
-                return (
-                  <tr key={result.channelId} className='border-t'>
-                    <td className='px-3 py-2'>
-                      {/* Every settled result carries its channelId, so the
-                          channel identity deep-links into the channels page
-                          detail sheet (one-shot `channelId` param) — failed
-                          rows are no longer a dead end. */}
-                      <Link
-                        to='/channels'
-                        search={{ channelId: result.channelId }}
-                        className='text-primary hover:underline'
-                      >
-                        {channel?.name ?? result.channelId}
-                      </Link>
-                    </td>
-                    <td className='text-muted-foreground px-3 py-2'>
-                      {channel?.site.name ?? '—'}
-                    </td>
-                    <td className='px-3 py-2'>
-                      <span
-                        className={cn(
-                          'text-xs font-medium',
-                          result.status === 'success' && 'text-success',
-                          result.status === 'failure' && 'text-destructive',
-                          result.status === 'aborted' && 'text-muted-foreground'
-                        )}
-                      >
-                        {t(statusKeyFor(result))}
-                      </span>
-                    </td>
-                    <td className='px-3 py-2 tabular-nums'>
-                      {formatLatency(result.latencyMs, {
-                        autoSeconds: true,
-                        spaced: true,
-                      })}
-                    </td>
-                    <td className='text-muted-foreground max-w-56 px-3 py-2 break-words'>
-                      {result.error || '—'}
-                    </td>
-                    {onRerunRow && (
-                      <td className='px-3 py-2'>
-                        <Button
-                          variant='ghost'
-                          size='icon-sm'
-                          aria-label={t('modelTester.compare.rerunRow', {
-                            channel: channel?.name ?? String(result.channelId),
-                          })}
-                          data-hit-area
-                          disabled={isRowPending || isRunning}
-                          onClick={() => onRerunRow(result.channelId)}
-                        >
-                          {isRowPending ? (
-                            <Spinner />
-                          ) : (
-                            <RefreshCw className='size-4' />
-                          )}
-                        </Button>
-                      </td>
-                    )}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <BatchResultsTable
+          results={results}
+          channelById={channelById}
+          isRunning={isRunning}
+          requestedModel={requestedModel}
+          rerunningChannelIds={rerunningChannelIds}
+          onRerunRow={onRerunRow}
+          onShowDetail={setDetailChannelId}
+        />
       )}
+      <BatchResultDetail
+        detailResult={detailResult}
+        detailChannel={detailChannel}
+        onClose={() => setDetailChannelId(null)}
+      />
     </div>
   )
 }

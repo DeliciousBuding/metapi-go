@@ -116,7 +116,7 @@ func runBackupQuotaReservationRestore(t *testing.T, source, target *store.DB) {
 		t.Fatalf("restored usage row = tokens %d cost %v, want 7 / 0.25", tokens, cost)
 	}
 
-	explanation := auth.ExplainManagedKeyQuota(target.DB, keyID, quota)
+	explanation := auth.ExplainManagedKeyQuota(target, keyID, quota)
 	if explanation.RequestsUsed != 1 || explanation.Blocker != "" {
 		t.Fatalf("restored quota window reports requestsUsed=%d blocker=%q: the source in-flight reservation is being counted as used quota on the target",
 			explanation.RequestsUsed, explanation.Blocker)
@@ -126,15 +126,12 @@ func runBackupQuotaReservationRestore(t *testing.T, source, target *store.DB) {
 	// admission middleware. The restored usage leaves one of two request slots,
 	// so the first probe must be admitted and settle its own hold (as the
 	// completion path does), and the second must be denied with 429.
-	previousDB := store.GetDB()
-	store.OverrideDB(target)
-	t.Cleanup(func() { store.OverrideDB(previousDB) })
 	previousRuntime := config.RuntimeSafe()
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() { config.SetRuntime(previousRuntime) })
 
 	router := chi.NewRouter()
-	router.Use(auth.ProxyAuth())
+	router.Use(auth.ProxyAuth(target))
 	router.Get("/probe", func(w http.ResponseWriter, r *http.Request) {
 		pac := auth.GetProxyAuth(r.Context())
 		if pac == nil || pac.KeyID == nil || pac.QuotaReservationID == "" {
@@ -143,7 +140,7 @@ func runBackupQuotaReservationRestore(t *testing.T, source, target *store.DB) {
 			return
 		}
 		tokens := int64(1)
-		auth.RecordManagedKeyQuotaUsage(*pac.KeyID, pac.QuotaReservationID, &tokens, nil)
+		auth.RecordManagedKeyQuotaUsage(target, *pac.KeyID, pac.QuotaReservationID, &tokens, nil)
 		w.WriteHeader(http.StatusOK)
 	})
 	probe := func() *httptest.ResponseRecorder {
@@ -319,7 +316,7 @@ func TestBackupImportExcludedTableRejectionsStayClosed(t *testing.T) {
 
 func exportBackupAll(t *testing.T, db *store.DB) []byte {
 	t.Helper()
-	handler := &backupHandler{db: db.DB}
+	handler := &backupHandler{db: db}
 	req := httptest.NewRequest(http.MethodGet, "/api/settings/backup/export?type=all", nil)
 	rec := httptest.NewRecorder()
 	handler.exportBackup(rec, req)
@@ -331,7 +328,7 @@ func exportBackupAll(t *testing.T, db *store.DB) []byte {
 
 func postBackupJSON(t *testing.T, db *store.DB, path string, body []byte) (int, []byte) {
 	t.Helper()
-	handler := &backupHandler{db: db.DB}
+	handler := &backupHandler{db: db}
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	switch path {

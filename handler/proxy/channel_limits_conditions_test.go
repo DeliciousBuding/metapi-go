@@ -170,14 +170,14 @@ func TestQueuedConditionalOperationsKeepRequestSnapshot(t *testing.T) {
 				Router: router, ChannelLimits: manager,
 				LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },
 				ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-					return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+					return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 				},
 			})
 			surface := http.HandlerFunc(HandleChatCompletions)
 			if change == "embeddingsBecameRequired" {
 				surface = HandleEmbeddings
 			}
-			handler := requestLifecycleMiddleware(auth.ProxyAuth()(surface), func(context.Context, store.GatewayRequest) error { return nil })
+			handler := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(surface), func(context.Context, store.GatewayRequest) error { return nil })
 			body := `{"model":"conditional-limited","messages":[{"role":"user","content":"hello"}],"metadata":{"marker":"remove"},"max_tokens":16}`
 			path := "/v1/chat/completions"
 			if change == "streamBecameForbidden" {

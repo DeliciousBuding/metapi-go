@@ -20,7 +20,7 @@ func TestChannelPluginArchiveRecoveryPreservesExactProgramAndCurrentEligibility(
 			mux := catalogMux(db)
 			catalogCall(t, mux, "PUT", "/api/channel-plugins/recovery", map[string]any{"source": recoveryModule, "enabled": true, "expectedRevision": 0}, 200)
 			binding := store.DirectProviderBinding{Key: "recovery", Protocols: []string{"video"}}
-			old, err := channelplugins.New(db.DB).ResolveTaskDriver(t.Context(), binding, "video", "api_key", "")
+			old, err := channelplugins.New(db).ResolveTaskDriver(t.Context(), binding, "video", "api_key", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,11 +44,11 @@ func TestChannelPluginArchiveRecoveryPreservesExactProgramAndCurrentEligibility(
 			input["source"] = recoveryModule
 			catalogCall(t, mux, "POST", "/api/channel-plugin-versions/restore", input, 200)
 			catalogCall(t, mux, "POST", "/api/channel-plugin-versions/restore", input, 200)
-			stored, err := store.LoadChannelPlugin(t.Context(), db.DB, "recovery")
+			stored, err := store.LoadChannelPlugin(t.Context(), db, "recovery")
 			if err != nil || stored.Revision != 2 || stored.Source != upgraded || !stored.Enabled {
 				t.Fatal("archive recovery modified the current installation")
 			}
-			restarted := channelplugins.New(db.DB)
+			restarted := channelplugins.New(db)
 			previous, err := restarted.ResolveTaskDriver(t.Context(), binding, "video", "api_key", old.Fingerprint())
 			if err != nil {
 				t.Fatal(err)

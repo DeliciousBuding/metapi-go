@@ -25,7 +25,7 @@ func setupDownstreamPricingTest(t *testing.T) (*store.DB, chi.Router, downstream
 	db := sqlitetest.Open(t)
 	r := chi.NewRouter()
 	r.Route("/v1", func(r chi.Router) {
-		RegisterDownstreamPricingRoutes(r, db.DB)
+		RegisterDownstreamPricingRoutes(r, db)
 	})
 	return db, r, seedDownstreamPricing(t, db)
 }
@@ -96,7 +96,7 @@ func seedDownstreamPricing(t *testing.T, db *store.DB) downstreamPricingFixture 
 		{fixture.accountTwoID, "model-b"},
 	} {
 		payload := `{"models":[{"model":"` + row.model + `","quotaType":0,"modelRatio":1,"completionRatio":2,"groups":["default"],"billingMode":"","billingExpression":""}],"usableGroups":{"default":"Standard"},"groupRatios":{"default":1}}`
-		if err := store.SaveAccountPricing(context.Background(), db.DB, store.AccountPricingSnapshot{
+		if err := store.SaveAccountPricing(context.Background(), db, store.AccountPricingSnapshot{
 			AccountID: row.accountID,
 			Payload:   payload,
 			FetchedAt: "2026-10-18T02:00:00Z",

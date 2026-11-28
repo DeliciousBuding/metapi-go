@@ -24,16 +24,16 @@ func setupEventsAnnouncementsTest(t *testing.T) (*store.DB, chi.Router) {
 	}
 
 	r := chi.NewRouter()
-	RegisterEventsRoutes(r, db.DB)
-	RegisterSiteAnnouncementsRoutes(r, db.DB)
+	RegisterEventsRoutes(r, db)
+	RegisterSiteAnnouncementsRoutes(r, db)
 	return db, r
 }
 
 func setupEventsAnnouncementsPostgresTest(t *testing.T) (*store.DB, chi.Router) {
 	t.Helper()
 	db, r := setupSitesPostgresTest(t)
-	RegisterEventsRoutes(r, db.DB)
-	RegisterSiteAnnouncementsRoutes(r, db.DB)
+	RegisterEventsRoutes(r, db)
+	RegisterSiteAnnouncementsRoutes(r, db)
 	return db, r
 }
 

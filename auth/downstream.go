@@ -2,22 +2,14 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
-
-// ---------------------------------------------------------------------------
-// DownstreamTokenAuthResult — returned by AuthorizeDownstreamToken.
-// ---------------------------------------------------------------------------
 
 // DownstreamTokenAuthResult is the result of authorizing a downstream token.
 // On success (OK=true): Source, Token, Key, and Policy are populated.
@@ -54,57 +46,14 @@ type admissionOptions struct {
 	authorizationOnly bool
 }
 
-// managedKeyView is an internal struct mirroring the downstream_api_keys row
-// with parsed JSON columns. Used only within the auth package for authorization.
-type managedKeyView struct {
-	KeyOwnerType        string
-	OwnerUserID         *int64
-	UserGroupID         *int64
-	UserRouteIDs        *[]int64
-	AccessPolicy        *store.DownstreamAccessPolicy
-	InvalidAccessPolicy bool
-	ID                  int64
-	Name                string
-	Enabled             bool
-	ExpiresAt           *string
-	MaxCost             *float64
-	UsedCost            float64
-	MaxRequests         *int64
-	UsedRequests        int64
-	// ProxyURL is the optional per-key egress proxy (downstream_api_keys.proxy_url).
-	// nil/empty means inherit site/account/system proxy.
-	ProxyURL *string
-	// MaxRPM / MaxTPM optional soft rate windows.
-	MaxRPM *int64
-	MaxTPM *int64
-	// Policy fields — parsed from JSON TEXT columns
-	SupportedModels        []string
-	AllowedRouteIDs        []int64
-	SiteWeightMultipliers  map[int64]float64
-	KeyWeight              float64
-	ExcludedSiteIDs        []int64
-	ExcludedCredentialRefs []ExcludedCredentialRef
-	AllowedSiteIDs         []int64
-	AllowedCredentialRefs  []ExcludedCredentialRef
-	// IPAllowlist / IPBlocklist raw TEXT. nil/empty = unrestricted.
-	// Parsed lazily at enforcement time via parseAllowlist (shared with admin IP
-	// guard). Blocklist wins over allowlist.
-	IPAllowlist *string
-	IPBlocklist *string
-}
-
-// ---------------------------------------------------------------------------
-// AuthorizeDownstreamToken — the core downstream auth logic.
-// ---------------------------------------------------------------------------
-
 // AuthorizeDownstreamToken validates a token against downstream_api_keys and
 // enforces its enabled state, expiry and quota. Runtime root tokens are retired.
 // It is the read-only admission variant: quota checks never create a hold.
-func AuthorizeDownstreamToken(token string, rt *config.RuntimeSettings) DownstreamTokenAuthResult {
-	return authorizeDownstreamToken(token, rt, "", admissionOptions{})
+func AuthorizeDownstreamToken(db *store.DB, token string, rt *config.RuntimeSettings) DownstreamTokenAuthResult {
+	return authorizeDownstreamToken(db, token, rt, "", admissionOptions{})
 }
 
-func authorizeDownstreamToken(token string, _ *config.RuntimeSettings, videoReadID string, opts admissionOptions) DownstreamTokenAuthResult {
+func authorizeDownstreamToken(db *store.DB, token string, _ *config.RuntimeSettings, videoReadID string, opts admissionOptions) DownstreamTokenAuthResult {
 	normalized := strings.TrimSpace(token)
 	if normalized == "" {
 		return DownstreamTokenAuthResult{
@@ -116,7 +65,7 @@ func authorizeDownstreamToken(token string, _ *config.RuntimeSettings, videoRead
 	}
 
 	// ---- Check managed key table ----
-	managed, err := getManagedKeyByToken(normalized)
+	managed, err := getManagedKeyByToken(db, normalized)
 	if err != nil {
 		slog.Warn("downstream auth: failed to query API key", "error", err)
 		return DownstreamTokenAuthResult{StatusCode: 503, Error: "API key authentication is temporarily unavailable", Reason: "unavailable"}
@@ -137,7 +86,7 @@ func authorizeDownstreamToken(token string, _ *config.RuntimeSettings, videoRead
 				Reason:     "disabled",
 			}
 		}
-		if result := resolveManagedKeyUser(managed, store.GetDB().DB); !result.OK {
+		if result := resolveManagedKeyUser(managed, db); !result.OK {
 			result.Key = managed
 			return result
 		}
@@ -155,7 +104,7 @@ func authorizeDownstreamToken(token string, _ *config.RuntimeSettings, videoRead
 			}
 		}
 
-		taskRead := ownsDirectVideoTask(videoReadID, &ProxyAuthContext{Source: "managed", Token: normalized, KeyID: &managed.ID})
+		taskRead := ownsDirectVideoTask(db, videoReadID, &ProxyAuthContext{Source: "managed", Token: normalized, KeyID: &managed.ID, OwnerUserID: managed.OwnerUserID})
 		// Already admitted owned tasks remain retrievable when generation budget
 		// is exhausted. Identity, expiry, IP and route policies still apply.
 		//
@@ -197,12 +146,12 @@ func authorizeDownstreamToken(token string, _ *config.RuntimeSettings, videoRead
 						estimatedTokens = estimated
 					}
 				}
-				id, result := reserveManagedKeyQuota(managed.ID, managed.AccessPolicy.Quota, estimatedTokens)
+				id, result := reserveManagedKeyQuota(db, managed.ID, managed.AccessPolicy.Quota, estimatedTokens)
 				if !result.OK {
 					return result
 				}
 				quotaReservationID = id
-			} else if result := checkManagedKeyQuota(managed.ID, managed.AccessPolicy.Quota); !result.OK {
+			} else if result := checkManagedKeyQuota(db, managed.ID, managed.AccessPolicy.Quota); !result.OK {
 				return result
 			}
 		}
@@ -232,146 +181,6 @@ func authorizeDownstreamToken(token string, _ *config.RuntimeSettings, videoRead
 	}
 }
 
-// ---------------------------------------------------------------------------
-// DB query — managed key lookup with JSON column parsing.
-// ---------------------------------------------------------------------------
-
-// getManagedKeyByToken queries the downstream_api_keys table for a row matching
-// the given token (key column). Returns nil if no row matches.
-func getManagedKeyByToken(token string) (*managedKeyView, error) {
-	db := store.GetDB()
-	if db == nil {
-		return nil, fmt.Errorf("database not initialized")
-	}
-	return loadManagedKeyFrom(db.DB, "key", token)
-}
-
-// loadManagedKeyFrom queries downstream_api_keys by one indexed column ("key"
-// or "id") on the given handle and parses the JSON columns. Returns
-// (nil, nil) when no row matches. The explicit handle keeps admin read paths
-// on their scoped/test database instead of the process-global singleton.
-func loadManagedKeyFrom(db *sqlx.DB, column string, value any) (*managedKeyView, error) {
-	if column != "key" && column != "id" {
-		return nil, fmt.Errorf("unsupported managed key lookup column %q", column)
-	}
-	if db == nil {
-		return nil, fmt.Errorf("database not initialized")
-	}
-
-	row := db.QueryRowx(db.Rebind(
-		`SELECT id, name, enabled, expires_at, max_cost, used_cost,
-		        max_requests, used_requests, proxy_url, max_rpm, max_tpm,
-		        supported_models, allowed_route_ids,
-		        site_weight_multipliers, key_weight, excluded_site_ids,
-		        excluded_credential_refs, allowed_site_ids, allowed_credential_refs,
-		        ip_allowlist, ip_blocklist, access_policy, key_owner_type, owner_user_id
-		 FROM downstream_api_keys
-		 WHERE `+column+` = ?`), value,
-	)
-
-	var v managedKeyView
-	var proxyURL, accessPolicyJSON *string
-	var keyWeight *float64
-	var supportedModelsJSON, allowedRouteIDsJSON *string
-	var siteWeightMultiJSON, excludedSiteIDsJSON *string
-	var excludedCredRefsJSON *string
-	var allowedSiteIDsJSON, allowedCredRefsJSON *string
-
-	err := row.Scan(
-		&v.ID, &v.Name, &v.Enabled, &v.ExpiresAt, &v.MaxCost, &v.UsedCost,
-		&v.MaxRequests, &v.UsedRequests, &proxyURL, &v.MaxRPM, &v.MaxTPM,
-		&supportedModelsJSON, &allowedRouteIDsJSON,
-		&siteWeightMultiJSON, &keyWeight, &excludedSiteIDsJSON,
-		&excludedCredRefsJSON, &allowedSiteIDsJSON, &allowedCredRefsJSON,
-		&v.IPAllowlist, &v.IPBlocklist, &accessPolicyJSON, &v.KeyOwnerType, &v.OwnerUserID,
-	)
-	if err != nil {
-		// sql.ErrNoRows → return nil, nil (not found)
-		if isNoRows(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("query downstream_api_keys: %w", err)
-	}
-
-	if accessPolicyJSON != nil {
-		var parseErr error
-		v.AccessPolicy, parseErr = store.ParseDownstreamAccessPolicy(*accessPolicyJSON)
-		v.InvalidAccessPolicy = parseErr != nil
-	}
-	// Normalize proxy_url: whitespace-only → nil (inherit site/system).
-	if proxyURL != nil {
-		trimmed := strings.TrimSpace(*proxyURL)
-		if trimmed != "" {
-			v.ProxyURL = &trimmed
-		}
-	}
-
-	if keyWeight != nil && *keyWeight > 0 && !math.IsNaN(*keyWeight) && !math.IsInf(*keyWeight, 0) {
-		v.KeyWeight = *keyWeight
-	}
-
-	// Parse JSON columns into typed slices/maps
-	v.SupportedModels = parseStringArray(supportedModelsJSON)
-	v.AllowedRouteIDs = parseInt64Array(allowedRouteIDsJSON)
-	v.SiteWeightMultipliers = parseSiteWeightMultipliers(siteWeightMultiJSON)
-	v.ExcludedSiteIDs = parseInt64Array(excludedSiteIDsJSON)
-	v.ExcludedCredentialRefs = parseExcludedCredentialRefs(excludedCredRefsJSON)
-	v.AllowedSiteIDs = parseInt64Array(allowedSiteIDsJSON)
-	v.AllowedCredentialRefs = parseExcludedCredentialRefs(allowedCredRefsJSON)
-
-	return &v, nil
-}
-
-// ---------------------------------------------------------------------------
-// Usage consumption — atomic SQL increment (matches TS).
-// ---------------------------------------------------------------------------
-
-// consumeManagedKeyRequest atomically reserves one request for a managed key.
-// Called by ReauthorizeManagedKeyForTurn so each HTTP request and each
-// Responses WebSocket message is counted exactly once.
-// It returns false when the key no longer exists or has reached max_requests.
-
-// SQL:
-
-// UPDATE downstream_api_keys
-// SET used_requests = COALESCE(used_requests, 0) + 1,
-//
-//	last_used_at = ?, updated_at = ?
-//
-// WHERE id = ?
-//
-//	AND (max_requests IS NULL OR COALESCE(used_requests, 0) < max_requests)
-func consumeManagedKeyRequest(keyID int64) bool {
-	db := store.GetDB()
-	if db == nil {
-		slog.Warn("consumeManagedKeyRequest: database not initialized, skipping")
-		return false
-	}
-
-	nowISO := time.Now().UTC().Format(time.RFC3339)
-	result, err := db.Exec(
-		`UPDATE downstream_api_keys
-		 SET used_requests = COALESCE(used_requests, 0) + 1,
-		     last_used_at = ?,
-		     updated_at = ?
-		 WHERE id = ?
-		   AND (max_requests IS NULL OR COALESCE(used_requests, 0) < max_requests)`,
-		nowISO, nowISO, keyID,
-	)
-	if err != nil {
-		slog.Warn("consumeManagedKeyRequest: failed to increment used_requests",
-			"keyID", keyID, "error", err)
-		return false
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		slog.Warn("consumeManagedKeyRequest: failed to read affected row count",
-			"keyID", keyID, "error", err)
-		return false
-	}
-	return rows > 0
-}
-
 // ReauthorizeManagedKeyForTurn re-runs the managed-key admission chain for one
 // unit of work inside an already established session (a Responses WebSocket
 // message). Long-lived connections otherwise keep the handshake snapshot: a
@@ -388,12 +197,12 @@ func consumeManagedKeyRequest(keyID int64) bool {
 //
 // estimatedTokens is reserved against maxTPM; when maxTPM is set a minimum of
 // one token is reserved so an unestimable message cannot skip TPM accounting.
-func ReauthorizeManagedKeyForTurn(ctx context.Context, token, clientIP string, estimatedTokens int64) DownstreamTokenAuthResult {
+func ReauthorizeManagedKeyForTurn(ctx context.Context, db *store.DB, token, clientIP string, estimatedTokens int64) DownstreamTokenAuthResult {
 	// RuntimeSafe keeps session-loop tests and early boot paths from panicking;
 	// authorizeDownstreamToken independently loads the key from the store.
 	// Each turn reserves its own quota slot so an open socket cannot let
 	// concurrent messages exceed an accessPolicy quota window.
-	result := authorizeDownstreamToken(token, config.RuntimeSafe(), "", admissionOptions{
+	result := authorizeDownstreamToken(db, token, config.RuntimeSafe(), "", admissionOptions{
 		reserveQuota: true,
 		estimateTokens: func() int64 {
 			if estimatedTokens < 1 {
@@ -433,7 +242,7 @@ func ReauthorizeManagedKeyForTurn(ctx context.Context, token, clientIP string, e
 		return deny(DownstreamTokenAuthResult{StatusCode: 429, Reason: adm.Reason, Error: msg})
 	}
 
-	if !consumeManagedKeyRequest(result.Key.ID) {
+	if !consumeManagedKeyRequest(db, result.Key.ID) {
 		return deny(DownstreamTokenAuthResult{
 			StatusCode: 429,
 			Reason:     "over_requests",
@@ -443,257 +252,6 @@ func ReauthorizeManagedKeyForTurn(ctx context.Context, token, clientIP string, e
 
 	return result
 }
-
-// RecordManagedKeyCostUsage atomically increments used_cost for a managed key.
-// Only called when estimatedCost > 0 (checked by caller).
-// This is NOT called from the auth middleware; it is called by the proxy
-// handler after the request completes.
-
-// SQL:
-// UPDATE downstream_api_keys
-// SET used_cost = COALESCE(used_cost, 0) + ?,
-// last_used_at = ?, updated_at = ?
-// WHERE id = ?
-func RecordManagedKeyCostUsage(keyID int64, estimatedCost float64) {
-	if estimatedCost <= 0 || math.IsNaN(estimatedCost) || math.IsInf(estimatedCost, 0) {
-		return
-	}
-
-	db := store.GetDB()
-	if db == nil {
-		slog.Warn("RecordManagedKeyCostUsage: database not initialized, skipping")
-		return
-	}
-
-	nowISO := time.Now().UTC().Format(time.RFC3339)
-	_, err := db.Exec(
-		`UPDATE downstream_api_keys
-		 SET used_cost = COALESCE(used_cost, 0) + ?,
-		     last_used_at = ?,
-		     updated_at = ?
-		 WHERE id = ?`,
-		estimatedCost, nowISO, nowISO, keyID,
-	)
-	if err != nil {
-		slog.Warn("RecordManagedKeyCostUsage: failed to increment used_cost",
-			"keyID", keyID, "cost", estimatedCost, "error", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Policy derivation — matches TS toPolicyFromView.
-// ---------------------------------------------------------------------------
-
-// toPolicyFromView derives a DownstreamRoutingPolicy from a managed key view.
-// Managed keys default to DenyAllWhenEmpty=true (deny all models when no
-// patterns/routes are configured).
-func toPolicyFromView(v *managedKeyView) DownstreamRoutingPolicy {
-	return DownstreamRoutingPolicy{
-		UserRouteIDs:           v.UserRouteIDs,
-		AccessPolicy:           v.AccessPolicy,
-		SupportedModels:        normalizeStringSlice(v.SupportedModels),
-		AllowedRouteIDs:        normalizeInt64Slice(v.AllowedRouteIDs),
-		SiteWeightMultipliers:  normalizeSiteWeightMap(v.SiteWeightMultipliers),
-		KeyWeight:              v.KeyWeight,
-		ExcludedSiteIDs:        normalizeInt64Slice(v.ExcludedSiteIDs),
-		ExcludedCredentialRefs: normalizeExcludedRefs(v.ExcludedCredentialRefs),
-		AllowedSiteIDs:         normalizeInt64Slice(v.AllowedSiteIDs),
-		AllowedCredentialRefs:  normalizeExcludedRefs(v.AllowedCredentialRefs),
-		DenyAllWhenEmpty:       true, // managed keys default to deny-all
-	}
-}
-
-// ---------------------------------------------------------------------------
-// IP allowlist / blocklist enforcement.
-// ---------------------------------------------------------------------------
-
-// splitIPList splits a TEXT blob of newline/comma-separated IP/CIDR entries
-// into a clean []string (empty/whitespace entries dropped). Mirrors the format
-// the admin UI stores; parseAllowlist then validates each into exact/CIDR.
-func splitIPList(raw *string) []string {
-	if raw == nil {
-		return nil
-	}
-	s := strings.TrimSpace(*raw)
-	if s == "" {
-		return nil
-	}
-	s = strings.ReplaceAll(s, "\r", "\n")
-	parts := strings.Split(s, "\n")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		// Allow comma-separated within a single line too.
-		for _, entry := range strings.Split(p, ",") {
-			entry = strings.TrimSpace(entry)
-			if entry != "" {
-				out = append(out, entry)
-			}
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// CheckDownstreamKeyIP reports whether a managed key permits a client IP.
-// Returns (allowed, denyReason). Empty clientIP (e.g. internal test calls)
-// is treated as "no restriction": the caller is responsible for passing a
-// real RemoteAddr-derived IP at the proxy edge.
-
-// Semantics (matches admin IP allowlist + New API token IP rules):
-// - Blocklist wins: any match → deny ("ip_blocked").
-// - Allowlist non-empty: must match → else deny ("ip_not_allowed").
-// - Both empty: unrestricted → allow.
-func CheckDownstreamKeyIP(key *managedKeyView, clientIP string) (bool, string) {
-	if key == nil {
-		return true, ""
-	}
-	ip := strings.TrimSpace(clientIP)
-	if ip == "" {
-		if key.AccessPolicy != nil && len(splitIPList(key.IPAllowlist)) > 0 {
-			return false, "ip_not_allowed"
-		}
-		return true, "" // Preserve legacy callers; imported restrictions fail closed.
-	}
-	blockEntries := splitIPList(key.IPBlocklist)
-	if len(blockEntries) > 0 {
-		parsed := parseAllowlist(blockEntries)
-		if isIPAllowed(ip, parsed) {
-			return false, "ip_blocked"
-		}
-	}
-	allowEntries := splitIPList(key.IPAllowlist)
-	if len(allowEntries) > 0 {
-		parsed := parseAllowlist(allowEntries)
-		if !isIPAllowed(ip, parsed) {
-			return false, "ip_not_allowed"
-		}
-	}
-	return true, ""
-}
-
-// ---------------------------------------------------------------------------
-// JSON parsing helpers for TEXT columns from downstream_api_keys.
-// ---------------------------------------------------------------------------
-
-// parseStringArray parses a JSON TEXT column containing an array of strings.
-// Returns nil on empty, null, or parse errors.
-func parseStringArray(raw *string) []string {
-	if raw == nil || *raw == "" || *raw == "null" {
-		return nil
-	}
-	var arr []string
-	if err := json.Unmarshal([]byte(*raw), &arr); err != nil {
-		return nil
-	}
-	return arr
-}
-
-// parseInt64Array parses a JSON TEXT column containing an array of numbers.
-// Returns an empty slice on nil, empty, or parse errors.
-func parseInt64Array(raw *string) []int64 {
-	if raw == nil || *raw == "" || *raw == "null" {
-		return nil
-	}
-	var arr []json.Number
-	if err := json.Unmarshal([]byte(*raw), &arr); err != nil {
-		// Try parsing as []int64 directly (PostgreSQL may store differently)
-		var intArr []int64
-		if err2 := json.Unmarshal([]byte(*raw), &intArr); err2 != nil {
-			return nil
-		}
-		return intArr
-	}
-	result := make([]int64, 0, len(arr))
-	for _, n := range arr {
-		v, err := n.Int64()
-		if err != nil {
-			continue
-		}
-		result = append(result, v)
-	}
-	return result
-}
-
-// parseSiteWeightMultipliers parses a JSON TEXT column containing a
-// {"site_id": multiplier} object.
-func parseSiteWeightMultipliers(raw *string) map[int64]float64 {
-	if raw == nil || *raw == "" || *raw == "null" {
-		return nil
-	}
-	var rawMap map[string]json.Number
-	if err := json.Unmarshal([]byte(*raw), &rawMap); err != nil {
-		// Try direct float map (PostgreSQL)
-		var floatMap map[int64]float64
-		if err2 := json.Unmarshal([]byte(*raw), &floatMap); err2 != nil {
-			return nil
-		}
-		return floatMap
-	}
-	result := make(map[int64]float64, len(rawMap))
-	for k, n := range rawMap {
-		siteID, err := strconv.ParseInt(k, 10, 64)
-		if err != nil {
-			continue
-		}
-		multiplier, err := n.Float64()
-		if err != nil {
-			continue
-		}
-		result[siteID] = multiplier
-	}
-	return result
-}
-
-// parseExcludedCredentialRefs parses a JSON TEXT column containing an array of
-// ExcludedCredentialRef objects.
-func parseExcludedCredentialRefs(raw *string) []ExcludedCredentialRef {
-	if raw == nil || *raw == "" || *raw == "null" {
-		return nil
-	}
-	var refs []ExcludedCredentialRef
-	if err := json.Unmarshal([]byte(*raw), &refs); err != nil {
-		return nil
-	}
-	return refs
-}
-
-// ---------------------------------------------------------------------------
-// Normalization helpers (no-ops for already-parsed data, but ensure non-nil).
-// ---------------------------------------------------------------------------
-
-func normalizeStringSlice(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
-}
-
-func normalizeInt64Slice(s []int64) []int64 {
-	if s == nil {
-		return []int64{}
-	}
-	return s
-}
-
-func normalizeSiteWeightMap(m map[int64]float64) map[int64]float64 {
-	if m == nil {
-		return map[int64]float64{}
-	}
-	return m
-}
-
-func normalizeExcludedRefs(r []ExcludedCredentialRef) []ExcludedCredentialRef {
-	if r == nil {
-		return []ExcludedCredentialRef{}
-	}
-	return r
-}
-
-// ---------------------------------------------------------------------------
-// Utility helpers.
-// ---------------------------------------------------------------------------
 
 // parseISO8601 parses an ISO 8601 / RFC 3339 timestamp string.
 // Tries time.RFC3339 first, then time.RFC3339Nano.
@@ -720,14 +278,4 @@ func parseISO8601(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("cannot parse ISO 8601: %q", s)
-}
-
-// isNoRows checks whether the error is a "no rows in result set" error.
-func isNoRows(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "no rows") ||
-		strings.Contains(msg, "sql: no rows")
 }

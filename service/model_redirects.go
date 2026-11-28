@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/routing"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // ---- Model Name Redirects ----
@@ -65,7 +64,7 @@ func CanonicalFromActual(actual string, candidates []string) (canonical string, 
 
 // loadRedirectCandidates collects canonical model names: global allowed
 // models (settings) plus exact token_routes model patterns (no wildcards).
-func loadRedirectCandidates(ctx context.Context, db *sqlx.DB) ([]string, error) {
+func loadRedirectCandidates(ctx context.Context, db *store.DB) ([]string, error) {
 	var raw string
 	if err := db.GetContext(ctx, &raw, `SELECT value FROM settings WHERE key = 'global_allowed_models'`); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -90,7 +89,7 @@ func loadRedirectCandidates(ctx context.Context, db *sqlx.DB) ([]string, error) 
 		Pattern string `db:"model_pattern"`
 	}
 	var routes []routePattern
-	if err := db.SelectContext(ctx, &routes, db.Rebind(`SELECT model_pattern FROM token_routes WHERE enabled = ?`), true); err != nil {
+	if err := db.SelectContext(ctx, &routes, `SELECT model_pattern FROM token_routes WHERE enabled = ?`, true); err != nil {
 		return nil, err
 	}
 	seen := make(map[string]struct{}, len(candidates)+len(routes))
@@ -123,7 +122,7 @@ func loadRedirectCandidates(ctx context.Context, db *sqlx.DB) ([]string, error) 
 // model list. Best-effort: never overwrites manual rows, idempotent (upsert),
 // updates last_seen_at for still-visible actual names. Returns the number of
 // created mappings.
-func GenerateModelRedirects(ctx context.Context, db *sqlx.DB, accountID int64, actualModels []string) (int, error) {
+func GenerateModelRedirects(ctx context.Context, db *store.DB, accountID int64, actualModels []string) (int, error) {
 	if db == nil || accountID <= 0 || len(actualModels) == 0 {
 		return 0, nil
 	}
@@ -149,23 +148,21 @@ func GenerateModelRedirects(ctx context.Context, db *sqlx.DB, accountID int64, a
 			Source string `db:"source"`
 			Actual string `db:"actual"`
 		}
-		err := db.GetContext(ctx, &existing, db.Rebind(
-			`SELECT source, actual FROM model_name_redirects WHERE account_id = ? AND canonical = ?`), accountID, canonical)
+		err := db.GetContext(ctx, &existing, `SELECT source, actual FROM model_name_redirects WHERE account_id = ? AND canonical = ?`, accountID, canonical)
 		if err == nil {
 			if existing.Source == "manual" || existing.Actual != actual {
 				continue
 			}
-			if _, err := db.ExecContext(ctx, db.Rebind(
-				`UPDATE model_name_redirects SET last_seen_at = ?, updated_at = ? WHERE account_id = ? AND canonical = ?`),
+			if _, err := db.ExecContext(ctx, `UPDATE model_name_redirects SET last_seen_at = ?, updated_at = ? WHERE account_id = ? AND canonical = ?`,
 				now, now, accountID, canonical); err != nil {
 				slog.Warn("model-redirects: touch failed", "account_id", accountID, "canonical", canonical, "error", err)
 			}
 			continue
 		}
-		if _, err := db.ExecContext(ctx, db.Rebind(`
+		if _, err := db.ExecContext(ctx, `
 			INSERT INTO model_name_redirects (account_id, canonical, actual, source, last_seen_at, created_at, updated_at)
 			VALUES (?, ?, ?, 'sync', ?, ?, ?)
-			ON CONFLICT (account_id, canonical) DO UPDATE SET last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at`),
+			ON CONFLICT (account_id, canonical) DO UPDATE SET last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at`,
 			accountID, canonical, actual, now, now, now); err != nil {
 			slog.Warn("model-redirects: insert failed", "account_id", accountID, "canonical", canonical, "error", err)
 			continue
@@ -188,9 +185,9 @@ type RedirectFixCandidate struct {
 // ListRedirectFixCandidates finds site_disabled_models entries whose model is
 // a redirect canonical with an actually-available upstream model (available=1
 // in model_availability). These are safe to re-enable once confirmed.
-func ListRedirectFixCandidates(ctx context.Context, db *sqlx.DB) ([]RedirectFixCandidate, error) {
+func ListRedirectFixCandidates(ctx context.Context, db *store.DB) ([]RedirectFixCandidate, error) {
 	var out []RedirectFixCandidate
-	err := db.SelectContext(ctx, &out, db.Rebind(`
+	err := db.SelectContext(ctx, &out, `
 		SELECT s.id AS site_id, s.name AS site_name,
 			r.account_id AS account_id,
 			sdm.model_name AS model_name,
@@ -204,7 +201,7 @@ func ListRedirectFixCandidates(ctx context.Context, db *sqlx.DB) ([]RedirectFixC
 			SELECT 1 FROM model_availability ma
 			WHERE ma.account_id = r.account_id AND ma.model_name = r.actual AND ma.available = true
 		)
-		ORDER BY s.name ASC, sdm.model_name ASC`))
+		ORDER BY s.name ASC, sdm.model_name ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -213,11 +210,10 @@ func ListRedirectFixCandidates(ctx context.Context, db *sqlx.DB) ([]RedirectFixC
 
 // ApplyRedirectFixes removes the disabled entries that ListRedirectFixCandidates
 // reports (only after operator confirmation). Returns the number removed.
-func ApplyRedirectFixes(ctx context.Context, db *sqlx.DB, candidates []RedirectFixCandidate) (int, error) {
+func ApplyRedirectFixes(ctx context.Context, db *store.DB, candidates []RedirectFixCandidate) (int, error) {
 	removed := 0
 	for _, c := range candidates {
-		res, err := db.ExecContext(ctx, db.Rebind(
-			`DELETE FROM site_disabled_models WHERE site_id = ? AND model_name = ?`), c.SiteID, c.ModelName)
+		res, err := db.ExecContext(ctx, `DELETE FROM site_disabled_models WHERE site_id = ? AND model_name = ?`, c.SiteID, c.ModelName)
 		if err != nil {
 			return removed, err
 		}
@@ -233,7 +229,7 @@ func ApplyRedirectFixes(ctx context.Context, db *sqlx.DB, candidates []RedirectF
 // mappings. Call at startup and after any redirect mutation (sync generation,
 // manual edits, deletes). Best-effort: on query failure it logs and leaves the
 // previous registry intact.
-func ReloadRedirectRegistry(ctx context.Context, db *sqlx.DB) {
+func ReloadRedirectRegistry(ctx context.Context, db *store.DB) {
 	if db == nil {
 		return
 	}

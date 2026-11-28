@@ -243,7 +243,7 @@ func TestCheckinAccount_AuthSelfHeal_RetriesAfterRelogin(t *testing.T) {
 	extraConfig := buildEdgeExtraConfig(t, 1, "relogin-user", cipher)
 	accountID := insertEdgeAccount(t, db, siteID, "expired-token", extraConfig)
 
-	result := CheckinAccount(cfg, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+	result := CheckinAccount(cfg, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 
 	if !result.Success || result.Status != CheckinSuccess {
 		t.Fatalf("CheckinAccount result = %+v, want success", result)
@@ -288,7 +288,7 @@ func TestCheckinAccount_AuthSelfHeal_NoReloginConfigSurfacesOriginalError(t *tes
 	// No autoRelogin in extra_config → tryAutoRelogin bails before calling Login.
 	accountID := insertEdgeAccount(t, db, siteID, "expired-token", buildEdgeExtraConfig(t, 1, "", ""))
 
-	result := CheckinAccount(cfg, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+	result := CheckinAccount(cfg, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 
 	if result.Success {
 		t.Fatalf("CheckinAccount result = %+v, want failure", result)
@@ -345,7 +345,7 @@ func TestCheckinAccount_PerAccountTimeoutEnforced(t *testing.T) {
 	accountID := insertEdgeAccount(t, db, siteID, "some-token", buildEdgeExtraConfig(t, 1, "", ""))
 
 	start := time.Now()
-	result := CheckinAccount(cfg, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+	result := CheckinAccount(cfg, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 	elapsed := time.Since(start)
 
 	if result.Success {
@@ -400,7 +400,7 @@ func TestCheckinAccount_LeaseSkipsConcurrentManualTrigger(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			r := CheckinAccount(cfg, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+			r := CheckinAccount(cfg, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 			mu.Lock()
 			results = append(results, r)
 			mu.Unlock()

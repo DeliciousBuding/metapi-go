@@ -96,6 +96,7 @@ export function AdminAuditLogTable() {
     queryKey: ['admin-audit-logs', params.toString()],
     queryFn: async () =>
       auditLogsResponse.parse(await api.getAdminAuditLogs(params)),
+    placeholderData: (previous) => previous,
     staleTime: 10_000,
   })
   const columns = useMemo<ColumnDef<AuditEntry>[]>(
@@ -194,6 +195,7 @@ export function AdminAuditLogTable() {
       table={table}
       isLoading={query.isLoading}
       isFetching={query.isFetching}
+      isPlaceholderData={query.isPlaceholderData}
       error={query.error}
       errorMessageKey='settings.common.loadFailed'
       onErrorRetry={() => void query.refetch()}

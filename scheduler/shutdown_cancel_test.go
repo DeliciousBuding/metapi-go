@@ -3,9 +3,11 @@ package scheduler
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // TestRetentionScheduler_StopCancelsInFlightJobContext verifies the core of
@@ -15,7 +17,7 @@ import (
 // never cancelled, so in-flight cleanups survived shutdown.
 func TestRetentionScheduler_StopCancelsInFlightJobContext(t *testing.T) {
 	cfg := testConfig()
-	s := NewRetentionScheduler(cfg, RetentionSchedulerOptions{
+	s := NewRetentionScheduler(nil, cfg, RetentionSchedulerOptions{
 		Name:               "test-retention-cancel",
 		Table:              "proxy_logs",
 		DefaultIntervalMin: 30,
@@ -54,41 +56,39 @@ func TestRetentionScheduler_StopCancelsInFlightJobContext(t *testing.T) {
 	}
 }
 
-// TestOAuthRefreshScheduler_StopCancelsInFlightJobContext mirrors the
-// retention assertion for the oauth-refresh scheduler. runPass derives its
-// job timeout from s.ctx; Stop must cancel that chain.
 func TestOAuthRefreshScheduler_StopCancelsInFlightJobContext(t *testing.T) {
-	cfg := testConfig()
-	s := NewOAuthRefreshScheduler(cfg)
-
-	rootCtx, rootCancel := context.WithCancel(context.Background())
-	defer rootCancel()
-
-	if err := s.Start(rootCtx); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if s.ctx == nil {
-		t.Fatal("lifecycle ctx not captured after Start")
-	}
-	// Give the immediate runPass goroutine (no-ops on nil DB) a moment to
-	// settle so it does not race the Stop.
-	time.Sleep(50 * time.Millisecond)
-
-	jobCtx, jobCancel := context.WithTimeout(s.ctx, oauthRefreshJobTimeout)
-	defer jobCancel()
-	if jobCtx.Err() != nil {
-		t.Fatal("job ctx should be alive before Stop")
-	}
-
-	if err := s.Stop(); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	if s.ctx.Err() == nil {
-		t.Fatal("lifecycle ctx must be cancelled by Stop")
-	}
-	if jobCtx.Err() == nil {
-		t.Fatal("in-flight oauth-refresh job ctx must be cancelled by Stop")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		db := openSettingsTestDB(t)
+		_, id := seedProbeAccount(t, db, "refresh", "fixture")
+		_, err := db.Exec(`UPDATE accounts SET oauth_provider='codex', extra_config=? WHERE id=?`, `{"oauth":{"refreshToken":"synthetic-refresh","tokenExpiresAt":1}}`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Hold record ownership so the due account cannot reach the issuer. A
+		// canceled scheduler must leave this wait before the normal lease timeout.
+		lease, err := store.AcquireCredentialRefreshLease(context.Background(), db, "account", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lease.Release()
+		s := NewOAuthRefreshScheduler(db, testConfig())
+		s.runner.jitter = func(time.Duration) time.Duration { return 0 }
+		if err := s.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond) // advance the immediate tick inside the bubble
+		synctest.Wait()
+		if !s.passInFlight {
+			t.Fatal("refresh pass did not block on held ownership")
+		}
+		start := time.Now()
+		if err := s.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		if s.passInFlight || time.Since(start) != 0 {
+			t.Fatal("shutdown failed to cancel and drain the waiting refresh")
+		}
+	})
 }
 
 // TestCheckinScheduler_StopCancelsInFlightJobContext mirrors the assertion
@@ -97,7 +97,7 @@ func TestOAuthRefreshScheduler_StopCancelsInFlightJobContext(t *testing.T) {
 // Start arms the lifecycle ctx + cron runner without firing a real pass.
 func TestCheckinScheduler_StopCancelsInFlightJobContext(t *testing.T) {
 	cfg := testConfig() // cron mode, valid CheckinCron
-	s := NewCheckinScheduler(cfg)
+	s := NewCheckinScheduler(nil, cfg)
 
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	defer rootCancel()
@@ -133,7 +133,7 @@ func TestCheckinScheduler_StopCancelsInFlightJobContext(t *testing.T) {
 // that runs before Start completes.
 func TestSchedulerJobContextFallsBackBeforeStart(t *testing.T) {
 	cfg := testConfig()
-	s := NewRetentionScheduler(cfg, RetentionSchedulerOptions{
+	s := NewRetentionScheduler(nil, cfg, RetentionSchedulerOptions{
 		Name:               "test-retention-fallback",
 		Table:              "proxy_logs",
 		DefaultIntervalMin: 30,

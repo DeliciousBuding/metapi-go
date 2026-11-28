@@ -169,10 +169,10 @@ func TestOAuthPostExchangeRevalidationDoesNotReadmitUser(t *testing.T) {
 				Router:   routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil),
 				LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },
 				ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-					return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+					return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 				},
 			})
-			handler := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(HandleChatCompletions)), func(context.Context, store.GatewayRequest) error { return nil })
+			handler := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(HandleChatCompletions)), func(context.Context, store.GatewayRequest) error { return nil })
 			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"oauth-budget-model","messages":[{"role":"user","content":"hello"}],"max_tokens":16}`))
 			request.Header.Set("Authorization", "Bearer "+keys[0])
 			out := httptest.NewRecorder()

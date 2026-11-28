@@ -18,8 +18,8 @@ func TestKeyRoutingAdminAndPortableBackup(t *testing.T) {
 		t.Run(dialect, func(t *testing.T) {
 			db := catalogTestDB(t, dialect, ":memory:")
 			router := chi.NewRouter()
-			RegisterDownstreamKeysRoutes(router, db.DB)
-			RegisterTokenRoutesWithDeps(router, db.DB, TokenRoutesDeps{})
+			RegisterDownstreamKeysRoutes(router, db)
+			RegisterTokenRoutesWithDeps(router, db, TokenRoutesDeps{})
 			body := `{"name":"routing-key","key":"sk-fixture","supportedModels":["*"],"accessPolicy":{"routingStrategy":"least_busy","traceStickyMode":"prefer_previous_channel"}}`
 			out := catalogRequest(router, http.MethodPost, "/api/downstream-keys", body)
 			if out.Code != 201 && out.Code != 200 {
@@ -47,7 +47,7 @@ func TestKeyRoutingAdminAndPortableBackup(t *testing.T) {
 				t.Fatal(err)
 			}
 			catalogCall(t, router, http.MethodPut, fmt.Sprintf("/api/routes/%d", routeID), map[string]any{"traceStickyMode": "unknown"}, 400)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestKeyRoutingAdminAndPortableBackup(t *testing.T) {
 			if _, err := db.Exec(`DELETE FROM token_routes`); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := importBackupTables(db.DB, tables, true); err != nil {
+			if _, err := importBackupTables(db, tables, true); err != nil {
 				t.Fatal(err)
 			}
 			var sticky string

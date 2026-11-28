@@ -5,18 +5,41 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/deliciousbuding/metapi-go/config"
-	proxyhandler "github.com/deliciousbuding/metapi-go/handler/proxy"
+	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/scheduler"
 )
+
+type proxyChannelHealthProbeAdapter struct {
+	exec *proxy.ChannelHealthProbeExecutor
+}
+
+func (a proxyChannelHealthProbeAdapter) ProbeChannel(ctx context.Context, target scheduler.ProbeTarget) (scheduler.ProbeOutcome, error) {
+	out, err := a.exec.ProbeChannel(ctx, proxy.ChannelProbeTarget{
+		ChannelID: target.ChannelID,
+		AccountID: target.AccountID,
+		SiteID:    target.SiteID,
+		ModelName: target.ModelName,
+	})
+	if err != nil {
+		return scheduler.ProbeOutcome{}, err
+	}
+	return scheduler.ProbeOutcome{
+		AccountID:  out.AccountID,
+		SiteID:     out.SiteID,
+		Status:     out.Status,
+		LatencyMs:  out.LatencyMs,
+		HTTPStatus: out.HTTPStatus,
+		ErrorText:  out.ErrorText,
+	}, nil
+}
 
 // activeProbeRouter is the TokenRouter built by ConfigureProxyUpstream.
 // ModelProbeScheduler health recording feeds this router at boot.
 var (
 	probeWireMu       sync.RWMutex
 	activeProbeRouter *routing.TokenRouter
-	activeProbeCfg    *config.Config
+	activeProbe       *proxy.ChannelHealthProbeExecutor
 )
 
 // tokenRouterHealthRecorder adapts routing.TokenRouter to scheduler.ChannelHealthRecorder.
@@ -57,10 +80,10 @@ func (r *tokenRouterHealthRecorder) RecordProbeFailure(
 }
 
 // rememberProbeRouter stores the live TokenRouter for model-probe wiring.
-func rememberProbeRouter(cfg *config.Config, router *routing.TokenRouter) {
+func rememberProbeRouter(probe *proxy.ChannelHealthProbeExecutor, router *routing.TokenRouter) {
 	probeWireMu.Lock()
 	defer probeWireMu.Unlock()
-	activeProbeCfg = cfg
+	activeProbe = probe
 	activeProbeRouter = router
 }
 
@@ -73,19 +96,15 @@ func WireModelProbeScheduler(s *scheduler.ModelProbeScheduler) {
 	}
 	probeWireMu.RLock()
 	router := activeProbeRouter
-	cfg := activeProbeCfg
+	probe := activeProbe
 	probeWireMu.RUnlock()
 
 	if router == nil {
 		slog.Debug("model-probe wire: TokenRouter not ready; probe executor deferred")
 		return
 	}
-	if cfg == nil {
-		cfg = config.Get()
-	}
 
-	probe := proxyhandler.NewChannelHealthProbeExecutor(cfg)
-	s.SetProbeExecutor(probe)
+	s.SetProbeExecutor(proxyChannelHealthProbeAdapter{exec: probe})
 	s.SetHealthRecorder(&tokenRouterHealthRecorder{router: router})
 	slog.Info("model-probe: probe executor and health recorder wired")
 }

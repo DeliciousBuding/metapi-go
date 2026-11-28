@@ -27,9 +27,9 @@ func TestErrorCodeResourceLoadFailed(t *testing.T) {
 	}
 
 	r := chi.NewRouter()
-	RegisterSitesRoutes(r, db.DB)
-	RegisterStatsRoutes(r, db.DB)
-	RegisterAccountsRoutes(r, db.DB, &config.Config{AccountCredentialSecret: "test-secret-for-load-fail"})
+	RegisterSitesRoutes(r, db)
+	RegisterStatsRoutes(r, db)
+	RegisterAccountsRoutes(r, db, &config.Config{AccountCredentialSecret: "test-secret-for-load-fail"})
 
 	// A closed DB makes every read fail without needing fixtures; the
 	// response must NOT be a 200 with partial data.

@@ -1,25 +1,10 @@
-// metapi-go/layout — global attention bell.
-//
-// Audit follow-up (#887): actionable attention items were only visible on the
-// dashboard (today snapshot + availability panel), so an operator inspecting
-// any other page had no way to notice a new critical item, let alone jump back
-// to the problem. The header now carries a bell with a severity-toned count
-// badge plus a popover listing the most recent items, each deep-linking to the
-// page that resolves it.
-//
-// The data source is the dashboard's existing attention query — same
-// `['dashboard-attention', 20]` key, same `api.getAttention(20)` wrapper —
-// so TanStack Query dedupes the request and shares one cache entry instead of
-// opening a second data source. The poll is slower than the availability
-// panel's (15s vs 10s): the header badge tolerates lag, and while the panel is
-// open its 10s poll keeps the shared entry fresh anyway.
-
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Bell } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { SoftToneDot } from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,14 +18,15 @@ import { toBcp47 } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import {
   attentionLabel,
+  attentionQuery,
+  attentionQueryKey,
+  attentionTone,
+  keyedAttentionItems,
   type AttentionItem,
-  type AttentionResponse,
-} from '@/lib/attention-label'
+} from '@/lib/attention'
 import { formatAbsoluteDateTime, formatRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-/** Matches the dashboard attention query so the cache entry is shared. */
-const ATTENTION_LIMIT = 20
 /** Slower than the availability panel's 10s poll — the badge tolerates lag. */
 const ATTENTION_REFETCH_INTERVAL_MS = 15 * 1000
 /** Counts above this render as "9+" so the badge never widens the trigger. */
@@ -49,21 +35,6 @@ const BADGE_COUNT_CEILING = 9
 const POPOVER_ITEM_LIMIT = 6
 
 type AttentionSeverity = AttentionItem['severity']
-
-const SEVERITY_BADGE_VARIANT: Record<
-  AttentionSeverity,
-  'destructive' | 'warning' | 'info'
-> = {
-  critical: 'destructive',
-  warning: 'warning',
-  info: 'info',
-}
-
-const SEVERITY_DOT_CLASS: Record<AttentionSeverity, string> = {
-  critical: 'bg-destructive',
-  warning: 'bg-warning',
-  info: 'bg-info',
-}
 
 /** Solid tone for the trigger's count badge (the "red dot" affordance). */
 const SEVERITY_INDICATOR_CLASS: Record<AttentionSeverity, string> = {
@@ -105,29 +76,18 @@ function AttentionList(props: AttentionListProps) {
 
   return (
     <ul className='flex flex-col'>
-      {props.items.map((item, index) => {
-        const badgeVariant =
-          SEVERITY_BADGE_VARIANT[item.severity] ?? SEVERITY_BADGE_VARIANT.info
-        const dotClass =
-          SEVERITY_DOT_CLASS[item.severity] ?? SEVERITY_DOT_CLASS.info
+      {keyedAttentionItems(props.items).map(({ key, item }) => {
+        const tone = attentionTone[item.severity] ?? attentionTone.info
         const relativeTime = formatRelativeTime(item.createdAt, props.locale)
         return (
-          <li
-            // The backend has no stable item id — target + position is unique
-            // within one severity-ranked response.
-            // eslint-disable-next-line react/no-array-index-key
-            key={`${item.target}-${index}`}
-          >
+          <li key={key}>
             <Button
               variant='ghost'
               className='h-auto w-full items-start justify-start gap-2 px-2 py-2 text-start font-normal whitespace-normal'
               onClick={() => props.onSelect(item)}
             >
-              <Badge variant={badgeVariant} className='mt-px shrink-0'>
-                <span
-                  aria-hidden='true'
-                  className={cn('size-1.5 rounded-full', dotClass)}
-                />
+              <Badge variant={tone.variant} className='mt-px shrink-0'>
+                <SoftToneDot tone={tone.variant} />
                 {t(`attention.severity.${item.severity}`)}
               </Badge>
               <span className='min-w-0 flex-1 truncate text-sm'>
@@ -158,9 +118,7 @@ export function AttentionBell() {
   const [open, setOpen] = useState(false)
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['dashboard-attention', ATTENTION_LIMIT],
-    queryFn: () =>
-      api.getAttention(ATTENTION_LIMIT) as Promise<AttentionResponse>,
+    ...attentionQuery(),
     refetchInterval: ATTENTION_REFETCH_INTERVAL_MS,
   })
 
@@ -188,20 +146,18 @@ export function AttentionBell() {
       // optimistically so the header count reacts to the click, then refetch
       // to restore it if the write fails. Computed account/site conditions
       // intentionally stay until their underlying condition is resolved.
-      queryClient.setQueryData<AttentionResponse>(
-        ['dashboard-attention', ATTENTION_LIMIT],
-        (current) =>
-          current
-            ? {
-                ...current,
-                items: current.items.filter((candidate) => candidate !== item),
-                total: Math.max(0, current.total - 1),
-              }
-            : current
+      queryClient.setQueryData(attentionQuery().queryKey, (current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.filter((candidate) => candidate !== item),
+              total: Math.max(0, current.total - 1),
+            }
+          : current
       )
       void acknowledge().finally(() => {
         void queryClient.invalidateQueries({
-          queryKey: ['dashboard-attention'],
+          queryKey: attentionQueryKey,
         })
       })
     }
@@ -288,7 +244,7 @@ export function AttentionBell() {
             </p>
           </div>
           {highestSeverity ? (
-            <Badge variant={SEVERITY_BADGE_VARIANT[highestSeverity]}>
+            <Badge variant={attentionTone[highestSeverity].variant}>
               {items.length}
             </Badge>
           ) : null}

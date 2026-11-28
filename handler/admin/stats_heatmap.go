@@ -8,7 +8,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/service"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func (h *statsHandler) usageHeatmap(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +115,7 @@ func (h *statsHandler) usageHeatmap(w http.ResponseWriter, r *http.Request) {
 
 // Top proxy_logs by latency_ms within a bounded time window.
 // Never returns request/response bodies or chat content.
-func dayBucketSQLExpr(db *sqlx.DB, column string) string {
+func dayBucketSQLExpr(db *store.DB, column string) string {
 	driver := ""
 	if db != nil {
 		driver = strings.ToLower(strings.TrimSpace(db.DriverName()))
@@ -136,7 +136,7 @@ func round4(v float64) float64 { return math.Round(v*10000) / 10000 }
 
 // hourBucketSQLExpr returns a dual-dialect SQL expression that truncates a
 // TEXT RFC3339 timestamp column to an hour bucket string (…T%H:00:00Z).
-func hourBucketSQLExpr(db *sqlx.DB, column string) string {
+func hourBucketSQLExpr(db *store.DB, column string) string {
 	driver := ""
 	if db != nil {
 		driver = strings.ToLower(strings.TrimSpace(db.DriverName()))

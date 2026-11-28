@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Stats handler helper functions extracted from stats.go for readability.
@@ -28,9 +28,9 @@ func parseTruthyQuery(v string) bool {
 	return v == "1" || v == "true" || v == "yes" || v == "on"
 }
 
-func queryRow(db *sqlx.DB, query string, args ...any) (map[string]any, error) {
+func queryRow(db *store.DB, query string, args ...any) (map[string]any, error) {
 	row := make(map[string]any)
-	err := db.QueryRowx(rebindAdminQuery(db, query), args...).MapScan(row)
+	err := db.QueryRowx(query, args...).MapScan(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

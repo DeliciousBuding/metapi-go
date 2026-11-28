@@ -54,7 +54,7 @@ func TestDirectOAuthSharedRefreshTokenAcrossRecordsIsConsumedOnce(t *testing.T) 
 	}
 	results := make(chan outcome, 2)
 	go func() {
-		result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+		result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 		results <- outcome{result, err}
 	}()
 	select {
@@ -63,7 +63,7 @@ func TestDirectOAuthSharedRefreshTokenAcrossRecordsIsConsumedOnce(t *testing.T) 
 		t.Fatal("family's first exchange did not start")
 	}
 	go func() {
-		result, err := ResolveDirectCredential(context.Background(), db.DB, 2, nil, false)
+		result, err := ResolveDirectCredential(context.Background(), db, 2, nil, false)
 		results <- outcome{result, err}
 	}()
 	select {
@@ -110,7 +110,7 @@ func TestOAuthFamilyUsesIssuerClientScopeAcrossOrigins(t *testing.T) {
 					}
 				}
 				db, id := familyCredentialFixtureDSN(t, dialect, dsn)
-				first, err := loadDirectCredential(t.Context(), db.DB, id)
+				first, err := loadDirectCredential(t.Context(), db, id)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -145,7 +145,7 @@ func TestOAuthFamilyUsesIssuerClientScopeAcrossOrigins(t *testing.T) {
 					}
 					go func() {
 						<-start
-						result, err := ResolveDirectCredential(t.Context(), connection.DB, credentialID, nil, false)
+						result, err := ResolveDirectCredential(t.Context(), connection, credentialID, nil, false)
 						if err == nil && result == nil {
 							err = ErrDirectCredentialUnavailable
 						}
@@ -190,7 +190,7 @@ func testCopilotReusableTokenRecovery(t *testing.T, dialect string) {
 	if _, err := db.Exec(`UPDATE upstream_credentials SET oauth_state=? WHERE id=?`, state, id); err != nil {
 		t.Fatal(err)
 	}
-	family, err := acquireRefreshFamily(t.Context(), db.DB, string(ProviderCopilot), state.ClientID, state.RefreshToken)
+	family, err := acquireRefreshFamily(t.Context(), db, string(ProviderCopilot), state.ClientID, state.RefreshToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func testCopilotReusableTokenRecovery(t *testing.T, dialect string) {
 	})
 	t.Cleanup(server.Close)
 	withCopilotEndpointSwap(t, "", "", server.URL, "")
-	result, err := ResolveDirectCredential(t.Context(), db.DB, id, nil, false)
+	result, err := ResolveDirectCredential(t.Context(), db, id, nil, false)
 	if err != nil || result == nil || result.AccessToken != "synthetic-copilot-access" || calls.Load() != 1 {
 		t.Fatalf("reusable GitHub token remained fenced after interruption: result=%v err=%v calls=%d", result, err, calls.Load())
 	}
@@ -245,7 +245,7 @@ func TestOAuthFamilyTransportUncertaintySurvivesNewCalls(t *testing.T) {
 				_ = conn.Close()
 			})
 			for range 2 {
-				result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+				result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 				if result != nil || !errors.Is(err, ErrOAuthRefreshUncertain) {
 					t.Fatalf("uncertain exchange result=%v error=%v", result, err)
 				}
@@ -273,7 +273,7 @@ func TestOAuthFamilyErrorWithNewTokenFieldsIsUncertain(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"error":"unavailable","access_token":"synthetic-issued-access","refresh_token":"synthetic-issued-refresh"}`)
 	})
 	for range 2 {
-		result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+		result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 		if result != nil || !errors.Is(err, ErrOAuthRefreshUncertain) {
 			t.Errorf("contradictory error response was treated as a definite rejection: %v", err)
 		}
@@ -287,7 +287,7 @@ func TestOAuthFamilyRetiredTokenCannotBeReintroduced(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db, id := familyCredentialFixture(t, dialect)
-			original, err := loadDirectCredential(context.Background(), db.DB, id)
+			original, err := loadDirectCredential(context.Background(), db, id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -296,7 +296,7 @@ func TestOAuthFamilyRetiredTokenCannotBeReintroduced(t *testing.T) {
 				calls.Add(1)
 				_, _ = fmt.Fprint(w, `{"access_token":"synthetic-new-access","refresh_token":"synthetic-new-refresh","expires_in":3600}`)
 			})
-			if _, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false); err != nil {
+			if _, err := ResolveDirectCredential(context.Background(), db, id, nil, false); err != nil {
 				t.Fatal(err)
 			}
 			// Restore A after A→B, destroying the only cached successor. The
@@ -304,7 +304,7 @@ func TestOAuthFamilyRetiredTokenCannotBeReintroduced(t *testing.T) {
 			if _, err := db.Exec(`UPDATE upstream_credentials SET secret=?,oauth_state=? WHERE id=?`, original.Secret, original.RawOAuth, id); err != nil {
 				t.Fatal(err)
 			}
-			result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+			result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 			if result != nil || !errors.Is(err, ErrOAuthRefreshUncertain) || calls.Load() != 1 {
 				t.Fatalf("retired ABA token was reused: calls=%d error=%v", calls.Load(), err)
 			}
@@ -351,7 +351,7 @@ func TestOAuthFamilySharedAccountAndDirectRecords(t *testing.T) {
 					}
 				}
 				direct := func() {
-					result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+					result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 					if err != nil || result == nil || result.AccessToken != "synthetic-family-access" {
 						t.Fatalf("direct result: %v", err)
 					}
@@ -467,7 +467,7 @@ func TestOAuthFamilyProcessCrashCannotReplayToken(t *testing.T) {
 			if _, err := db.Exec(`UPDATE credential_refresh_leases SET expires_at=0`); err != nil {
 				t.Fatal(err)
 			}
-			result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+			result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 			if result != nil || !errors.Is(err, ErrOAuthRefreshUncertain) || calls.Load() != 1 {
 				t.Fatalf("crash replayed old RT: calls=%d error=%v", calls.Load(), err)
 			}
@@ -486,7 +486,7 @@ func TestDirectOAuthMalformedSuccessStopsLocalRetry(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprint(w, `{"access_token":`)
 	})
-	result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if !errors.Is(err, ErrOAuthRefreshUncertain) || result != nil || calls.Load() != 1 {
 		t.Fatalf("uncertain success was retried or misclassified: calls=%d error=%v", calls.Load(), err)
 	}
@@ -507,7 +507,7 @@ func TestDirectOAuthUncertainSuccessfulExchangeIsNotRetried(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"access_token":`)
 	})
 	for range 2 {
-		result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+		result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 		if err == nil || result != nil {
 			t.Fatal("uncertain token exchange published a credential")
 		}

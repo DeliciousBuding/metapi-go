@@ -3,13 +3,12 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"log/slog"
 	"math"
 	"time"
-
-	"github.com/jmoiron/sqlx"
 
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -24,11 +23,9 @@ var errQuotaDBUnavailable = errors.New("database not initialized")
 // is idempotent and never removes another reservation.
 const quotaReservationTTL = 30 * time.Minute
 
-// quotaQueryer is the read surface shared by *sqlx.DB (read-only explainer)
-// and *sqlx.Tx (the atomic check-and-reserve transaction).
+// quotaQueryer serves both the read-only explainer and the reservation transaction.
 type quotaQueryer interface {
-	Rebind(query string) string
-	QueryRowx(query string, args ...any) *sqlx.Row
+	QueryRow(query string, args ...any) *sql.Row
 }
 
 func quotaDeny(code int, reason, message string) DownstreamTokenAuthResult {
@@ -38,12 +35,11 @@ func quotaDeny(code int, reason, message string) DownstreamTokenAuthResult {
 // checkManagedKeyQuota is the read-only admission check used when a request
 // must not hold a slot (Responses WebSocket handshake) or by callers that only
 // explain state. Live HTTP admission uses reserveManagedKeyQuota instead.
-func checkManagedKeyQuota(id int64, quota *store.DownstreamQuota) DownstreamTokenAuthResult {
-	db := store.GetDB()
+func checkManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota) DownstreamTokenAuthResult {
 	if db == nil {
 		return quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
-	return quotaResultFromExplanation(ExplainManagedKeyQuota(db.DB, id, quota))
+	return quotaResultFromExplanation(ExplainManagedKeyQuota(db, id, quota))
 }
 
 func quotaResultFromExplanation(explained ManagedKeyQuotaExplanation) DownstreamTokenAuthResult {
@@ -84,7 +80,7 @@ type ManagedKeyQuotaExplanation struct {
 // ExplainManagedKeyQuota evaluates the quota window without recording usage.
 // In-flight reservations count toward the used totals exactly as they do in the
 // live gate, so the numbers describe the budget the next admission sees.
-func ExplainManagedKeyQuota(db *sqlx.DB, id int64, quota *store.DownstreamQuota) ManagedKeyQuotaExplanation {
+func ExplainManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota) ManagedKeyQuotaExplanation {
 	explanation := ManagedKeyQuotaExplanation{
 		RequestsMax: quota.Requests,
 		TokensMax:   quota.TotalTokens,
@@ -139,9 +135,9 @@ func sumManagedKeyQuotaUsage(db quotaQueryer, id int64, start, end int64) (reque
 	if db == nil {
 		return 0, 0, 0, 0, 0, errQuotaDBUnavailable
 	}
-	err = db.QueryRowx(db.Rebind(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
+	err = db.QueryRow(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
 		COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN cost IS NULL THEN 1 ELSE 0 END),0)
-		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?`), id, start, end).
+		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?`, id, start, end).
 		Scan(&requests, &tokens, &cost, &unknownTokens, &unknownCost)
 	return requests, tokens, cost, unknownTokens, unknownCost, err
 }
@@ -159,10 +155,10 @@ func sumManagedKeyQuotaReservations(db quotaQueryer, id int64, start, end int64)
 	if db == nil {
 		return 0, 0, errQuotaDBUnavailable
 	}
-	err = db.QueryRowx(db.Rebind(`SELECT
+	err = db.QueryRow(`SELECT
 		COALESCE(SUM(CASE WHEN requests>0 THEN requests ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN tokens>0 THEN tokens ELSE 0 END),0)
-		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<?`), id, start, end).
+		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<?`, id, start, end).
 		Scan(&requests, &tokens)
 	return requests, tokens, err
 }
@@ -184,8 +180,7 @@ func sumManagedKeyQuotaReservations(db quotaQueryer, id int64, start, end int64)
 // channel's price is unknown before routing: cost admission stays
 // completion-based and concurrent in-flight requests can exceed it by roughly
 // (concurrency x per-request cost).
-func reserveManagedKeyQuota(id int64, quota *store.DownstreamQuota, estimatedTokens int64) (string, DownstreamTokenAuthResult) {
-	db := store.GetDB()
+func reserveManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota, estimatedTokens int64) (string, DownstreamTokenAuthResult) {
 	if db == nil {
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
@@ -199,7 +194,7 @@ func reserveManagedKeyQuota(id int64, quota *store.DownstreamQuota, estimatedTok
 
 	if db.Dialect == store.DialectPostgres {
 		var locked int64
-		if err := tx.QueryRowx(tx.Rebind(`SELECT id FROM downstream_api_keys WHERE id=? FOR UPDATE`), id).Scan(&locked); err != nil {
+		if err := tx.QueryRowx(`SELECT id FROM downstream_api_keys WHERE id=? FOR UPDATE`, id).Scan(&locked); err != nil {
 			slog.Warn("quota reservation: failed to lock API key", "keyId", id, "error", err)
 			return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 		}
@@ -220,7 +215,7 @@ func reserveManagedKeyQuota(id int64, quota *store.DownstreamQuota, estimatedTok
 	nowMs := now.UnixMilli()
 	// Crash recovery: holds older than the TTL never settle. Removing them in
 	// the same transaction keeps the sum below authoritative.
-	if _, err := tx.Exec(tx.Rebind(`DELETE FROM downstream_quota_reservations WHERE key_id=? AND created_at<?`), id, nowMs-quotaReservationTTL.Milliseconds()); err != nil {
+	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE key_id=? AND created_at<?`, id, nowMs-quotaReservationTTL.Milliseconds()); err != nil {
 		slog.Warn("quota reservation: failed to expire stale reservations", "keyId", id, "error", err)
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
@@ -257,9 +252,9 @@ func reserveManagedKeyQuota(id int64, quota *store.DownstreamQuota, estimatedTok
 		}
 		reservedTokenValue = estimatedTokens
 	}
-	if _, err := tx.Exec(tx.Rebind(`INSERT INTO downstream_quota_reservations
+	if _, err := tx.Exec(`INSERT INTO downstream_quota_reservations
 		(reservation_id,key_id,window_start,window_end,requests,tokens,cost,created_at)
-		VALUES (?,?,?,?,?,?,?,?)`), reservationID, id, start, end, 1, reservedTokenValue, nil, nowMs); err != nil {
+		VALUES (?,?,?,?,?,?,?,?)`, reservationID, id, start, end, 1, reservedTokenValue, nil, nowMs); err != nil {
 		slog.Warn("quota reservation: failed to insert reservation", "keyId", id, "error", err)
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
@@ -283,15 +278,14 @@ func newQuotaReservationID() (string, error) {
 // cancellation before any usage). It is idempotent and safe after settlement.
 // A failed delete only leaves the hold for the TTL sweep, which over-counts
 // the budget rather than granting it.
-func ReleaseManagedKeyQuotaReservation(reservationID string) {
+func ReleaseManagedKeyQuotaReservation(db *store.DB, reservationID string) {
 	if reservationID == "" {
 		return
 	}
-	db := store.GetDB()
 	if db == nil {
 		return
 	}
-	if _, err := db.Exec(db.Rebind(`DELETE FROM downstream_quota_reservations WHERE reservation_id=?`), reservationID); err != nil {
+	if _, err := db.Exec(`DELETE FROM downstream_quota_reservations WHERE reservation_id=?`, reservationID); err != nil {
 		slog.Warn("failed to release downstream quota reservation", "reservationId", reservationID, "error", err)
 	}
 }
@@ -306,8 +300,7 @@ func ReleaseManagedKeyQuotaReservation(reservationID string) {
 // between them. A missing reservation (crash cleanup, retry after a released
 // hold) does not suppress the usage row: billing must not depend on admission
 // bookkeeping.
-func RecordManagedKeyQuotaUsage(keyID int64, reservationID string, tokens *int64, cost *float64) {
-	db := store.GetDB()
+func RecordManagedKeyQuotaUsage(db *store.DB, keyID int64, reservationID string, tokens *int64, cost *float64) {
 	if db == nil || keyID <= 0 {
 		return
 	}
@@ -328,13 +321,13 @@ func RecordManagedKeyQuotaUsage(keyID int64, reservationID string, tokens *int64
 	if reservationID != "" {
 		err = settleManagedKeyQuotaUsage(db, keyID, reservationID, eventKey, occurredAt, tokens, cost)
 	} else {
-		_, err = db.Exec(db.Rebind(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`), keyID, eventKey, occurredAt, tokens, cost)
+		_, err = db.Exec(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`, keyID, eventKey, occurredAt, tokens, cost)
 	}
 	if err != nil {
 		slog.Error("failed to persist downstream quota usage", "keyId", keyID)
 		// Losing a quota event must not increase the available budget. This is
 		// deliberately a key-level failure and requires operator reconciliation.
-		_, _ = db.Exec(db.Rebind(`UPDATE downstream_api_keys SET enabled=? WHERE id=?`), false, keyID)
+		_, _ = db.Exec(`UPDATE downstream_api_keys SET enabled=? WHERE id=?`, false, keyID)
 	}
 }
 
@@ -344,10 +337,10 @@ func settleManagedKeyQuotaUsage(db *store.DB, keyID int64, reservationID, eventK
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(tx.Rebind(`DELETE FROM downstream_quota_reservations WHERE reservation_id=? AND key_id=?`), reservationID, keyID); err != nil {
+	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE reservation_id=? AND key_id=?`, reservationID, keyID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(tx.Rebind(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`), keyID, eventKey, occurredAt, tokens, cost); err != nil {
+	if _, err := tx.Exec(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`, keyID, eventKey, occurredAt, tokens, cost); err != nil {
 		return err
 	}
 	return tx.Commit()

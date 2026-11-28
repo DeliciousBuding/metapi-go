@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Bell } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
+import { SoftToneDot, type SoftTone } from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
@@ -13,26 +14,40 @@ import {
   CardContent,
 } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api } from '@/lib/api'
-import { attentionLabel, type AttentionResponse } from '@/lib/attention-label'
+import {
+  acknowledgeAttentionItem,
+  attentionLabel,
+  attentionQuery,
+  attentionTone,
+  mergeAttentionItems,
+  type AttentionItem,
+} from '@/lib/attention'
 
 import { resolveAttentionTarget } from '../../availability/attention-target'
 
-const severityVariant = {
+const OVERVIEW_ATTENTION_LIMIT = 6
+
+const SEVERITY_TO_SOFT_TONE: Record<AttentionItem['severity'], SoftTone> = {
   critical: 'destructive',
   warning: 'warning',
   info: 'info',
-} as const
+}
 
 export function AttentionPanel() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  // Share the default limit=20 query key with AttentionBell and Availability so
+  // optimistic mark-as-read updates all surfaces immediately without duplicate fetches.
   const query = useQuery({
-    queryKey: ['dashboard', 'overview-attention'],
-    queryFn: () => api.getAttention(6) as Promise<AttentionResponse>,
+    ...attentionQuery(),
     refetchInterval: 60_000,
   })
   const unavailable =
     !query.isPending && !query.error && !Array.isArray(query.data?.items)
+  const mergedItems = Array.isArray(query.data?.items)
+    ? mergeAttentionItems(query.data.items).slice(0, OVERVIEW_ATTENTION_LIMIT)
+    : []
+
   return (
     <Card className='h-full'>
       <CardHeader>
@@ -67,27 +82,40 @@ export function AttentionPanel() {
             {t('dashboard.overviewInsights.attentionEmpty')}
           </p>
         )}
-        {!query.error && (
+        {!query.error && !unavailable && mergedItems.length > 0 && (
           <ul className='divide-border divide-y'>
-            {query.data?.items?.slice(0, 6).map((item, index) => {
+            {mergedItems.map(({ key, item, count }) => {
               const target = resolveAttentionTarget(item.target)
               const label = attentionLabel(item, t)
+              const tone = attentionTone[item.severity] ?? attentionTone.info
+              const softTone = SEVERITY_TO_SOFT_TONE[item.severity] ?? 'info'
               return (
-                <li
-                  // The API has no stable item ID; position distinguishes repeated summaries.
-                  // eslint-disable-next-line react/no-array-index-key
-                  key={`${item.target}-${index}`}
-                  className='flex items-start gap-2 py-2'
-                >
-                  <Badge
-                    variant={severityVariant[item.severity]}
-                    className='mt-0.5 shrink-0'
-                  >
-                    {t(`dashboard.overviewInsights.${item.severity}`)}
-                  </Badge>
+                <li key={key} className='flex items-start gap-2 py-2'>
+                  <div className='mt-0.5 flex shrink-0 items-center gap-1'>
+                    <Badge variant={tone.variant}>
+                      <SoftToneDot tone={softTone} />
+                      {t(`dashboard.overviewInsights.${item.severity}`)}
+                    </Badge>
+                    {count > 1 ? (
+                      <Badge
+                        variant='outline'
+                        title={t(
+                          'dashboard.availability.monitors.mergedCount',
+                          {
+                            count,
+                          }
+                        )}
+                      >
+                        ×{count}
+                      </Badge>
+                    ) : null}
+                  </div>
                   {target ? (
                     <Link
                       {...target}
+                      onClick={() =>
+                        acknowledgeAttentionItem(queryClient, item)
+                      }
                       className='hover:text-primary flex min-w-0 flex-1 items-start gap-1 text-sm leading-5'
                     >
                       <span className='min-w-0 break-words'>{label}</span>

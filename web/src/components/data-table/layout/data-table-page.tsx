@@ -80,8 +80,20 @@ export type DataTablePageProps<TData> = DataTablePageErrorProps & {
   /** First load — renders the skeleton body / skeleton cards. */
   isLoading?: boolean
 
-  /** Background refetch — dims the table without removing rows. */
+  /**
+   * Active refetch flag from TanStack Query. Quiet background polls stay at
+   * full opacity so auto-refreshing pages never pulse every few seconds; pair
+   * with `isPlaceholderData` to dim only during user-driven page/filter
+   * transitions.
+   */
   isFetching?: boolean
+
+  /**
+   * True when TanStack Query is showing previous-page/filter placeholder rows
+   * while fetching the next view. Triggers a subtle non-blocking dim (`opacity-80`)
+   * without pulsing on silent background polls (`isFetching && !isPlaceholderData`).
+   */
+  isPlaceholderData?: boolean
 
   /** Empty-state copy, used by both the desktop table and the mobile list. */
   emptyTitle?: string
@@ -245,9 +257,11 @@ export function DataTablePage<TData>(props: DataTablePageProps<TData>) {
             containerClassName={cn(
               fixedHeight && 'min-h-0 flex-1',
               'transition-opacity duration-150',
-              // Subtle dim only while background-refetching; never block pointer
-              // events — rows stay rendered (placeholderData) and interactive.
-              props.isFetching && !props.isLoading && 'opacity-80'
+              // Subtle dim only during user-driven page/filter transitions
+              // (`isPlaceholderData`) — never pulse on quiet background
+              // auto-polling (`isFetching && !isPlaceholderData`), and never
+              // block pointer events so rows stay interactive.
+              props.isPlaceholderData && !props.isLoading && 'opacity-80'
             )}
           />
         )}

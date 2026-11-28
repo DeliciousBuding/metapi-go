@@ -3,16 +3,43 @@ package admin
 import (
 	"encoding/json"
 	"math"
+
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Keep nullable observations and dialect-independent JSON types aligned for
 // both the list and detail APIs. SQLite BOOLEAN scans are integer 0/1.
 func normalizeProxyLogRow(row map[string]any) {
 	if row["isStream"] != nil {
-		row["isStream"] = coerceBool(row["isStream"])
+		row["isStream"] = store.RowBool(row["isStream"])
 	}
 	billing := decodeProxyLogBilling(row["billingDetails"])
 	projectProxyLogCacheUsage(row, billing)
+}
+
+func omitProxyAttemptDetail(row map[string]any) {
+	delete(row, "conversionDetails")
+	delete(row, "streamTiming")
+}
+
+func projectProxyAttemptDetail(row map[string]any) {
+	row["billingDetails"] = decodeProxyLogBilling(row["billingDetails"])
+	normalizeProxyLogRow(row)
+	row["conversion"] = decodeAttemptObservation(row["conversionDetails"])
+	delete(row, "conversionDetails")
+	row["streamTiming"] = decodeAttemptObservation(row["streamTiming"])
+}
+
+func decodeAttemptObservation(raw any) map[string]any {
+	text, ok := raw.(string)
+	if !ok || len(text) > 8192 {
+		return nil
+	}
+	var obj map[string]any
+	if json.Unmarshal([]byte(text), &obj) != nil {
+		return nil
+	}
+	return obj
 }
 
 // Billing is application-owned JSON. Legacy writers used snake_case inside

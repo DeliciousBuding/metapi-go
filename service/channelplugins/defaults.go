@@ -10,12 +10,11 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // FillDefaults is for new-channel construction only. It fills selected missing
 // slots, never rewrites saved targets or reapplies defaults on plugin upgrade.
-func FillDefaults(ctx context.Context, db sqlx.ExtContext, baseURL string, endpoints *store.DirectEndpoints, config *store.DirectRequestConfig) error {
+func FillDefaults(ctx context.Context, db *store.DB, baseURL string, endpoints *store.DirectEndpoints, config *store.DirectRequestConfig) error {
 	if config.Provider == nil {
 		return nil
 	}

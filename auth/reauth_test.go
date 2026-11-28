@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/deliciousbuding/metapi-go/internal/trustedproxy"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -244,4 +245,30 @@ func contains(s, sub string) bool {
 		}
 		return false
 	})()
+}
+
+func TestAdminSameOriginScheme(t *testing.T) {
+	h := SameOriginGuard(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		url, origin string
+		trusted     bool
+		code        int
+	}{
+		{"https://example.test", "http://example.test", false, 403},
+		{"http://example.test", "https://example.test", false, 403},
+		{"http://example.test", "https://example.test", true, 204},
+		{"http://example.test", "https://example.test:81", true, 403},
+	} {
+		req := httptest.NewRequest("POST", tc.url, nil)
+		req.Header.Set("Origin", tc.origin)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		if tc.trusted {
+			req = req.WithContext(trustedproxy.WithTrust(req.Context()))
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.code {
+			t.Fatalf("%+v got %d", tc, rec.Code)
+		}
+	}
 }

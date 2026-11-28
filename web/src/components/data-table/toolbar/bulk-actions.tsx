@@ -15,7 +15,7 @@
 
 import type { Table } from '@tanstack/react-table'
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -55,29 +55,25 @@ export function DataTableBulkActions<TData>({
   const selectedCount = table.getFilteredSelectedRowModel().rows.length
   const toolbarRef = useRef<HTMLDivElement>(null)
   const descriptionId = useId()
-  const [announcement, setAnnouncement] = useState('')
+  const announcementRef = useRef<HTMLDivElement>(null)
 
   const entityPlural = t('dataTable.bulkActions.entityPlural', {
     count: selectedCount,
     entityName,
   })
 
-  // Announce selection changes, then clear: a live region that keeps its text
-  // will not re-announce the same count, so the next selection of the same size
-  // would go unspoken. The state write is the point of the effect (it owns the
-  // timer that undoes it), not a render value that should have been derived.
+  // Populate the live region after it mounts so assistive technology observes
+  // the change. Only this effect writes to the region.
   useEffect(() => {
-    if (selectedCount === 0) return
-
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAnnouncement(
-      t('dataTable.bulkActions.announcement', {
-        count: selectedCount,
-        entityName: entityPlural,
-      })
-    )
-
-    const timer = setTimeout(() => setAnnouncement(''), ANNOUNCEMENT_MS)
+    const region = announcementRef.current
+    if (!region) return
+    region.textContent = t('dataTable.bulkActions.announcement', {
+      count: selectedCount,
+      entityName: entityPlural,
+    })
+    const timer = setTimeout(() => {
+      region.textContent = ''
+    }, ANNOUNCEMENT_MS)
     return () => clearTimeout(timer)
   }, [entityPlural, selectedCount, t])
 
@@ -139,13 +135,12 @@ export function DataTableBulkActions<TData>({
   return (
     <>
       <div
+        ref={announcementRef}
         aria-live='polite'
         aria-atomic='true'
         className='sr-only'
         role='status'
-      >
-        {announcement}
-      </div>
+      />
 
       <div
         ref={toolbarRef}

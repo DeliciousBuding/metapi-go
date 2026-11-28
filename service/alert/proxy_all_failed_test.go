@@ -35,7 +35,7 @@ func TestReportProxyAllFailed_FiresEventOnceThenThrottles(t *testing.T) {
 	rt := &config.RuntimeSettings{AuthToken: "a", ProxyToken: "p"}
 
 	fire := func(model string) {
-		ReportProxyAllFailed(rt, db.DB, ProxyAllFailedParams{
+		ReportProxyAllFailed(rt, db, ProxyAllFailedParams{
 			Model: model, Reason: "all channels exhausted",
 		})
 	}
@@ -73,7 +73,7 @@ func TestReportProxyAllFailed_EventCarriesModelAndReason(t *testing.T) {
 	db := setupAlertTestDB(t)
 	rt := &config.RuntimeSettings{AuthToken: "a", ProxyToken: "p"}
 
-	ReportProxyAllFailed(rt, db.DB, ProxyAllFailedParams{
+	ReportProxyAllFailed(rt, db, ProxyAllFailedParams{
 		Model: "gpt-allfailed-msg", Reason: "no available channels",
 	})
 
@@ -101,7 +101,7 @@ func TestReportProxyAllFailed_GuardsNilDBAndEmptyModel(t *testing.T) {
 	ReportProxyAllFailed(nil, nil, ProxyAllFailedParams{Model: "m", Reason: "r"})
 
 	db := setupAlertTestDB(t)
-	ReportProxyAllFailed(&config.RuntimeSettings{}, db.DB, ProxyAllFailedParams{Model: "", Reason: "r"})
+	ReportProxyAllFailed(&config.RuntimeSettings{}, db, ProxyAllFailedParams{Model: "", Reason: "r"})
 	if n := countProxyAllFailedEvents(t, db); n != 0 {
 		t.Fatalf("expected 0 events for empty model, got %d", n)
 	}

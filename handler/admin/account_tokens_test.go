@@ -25,16 +25,16 @@ func setupTokensTest(t *testing.T) (*store.DB, chi.Router) {
 	}
 
 	r := chi.NewRouter()
-	RegisterSitesRoutes(r, db.DB)
-	RegisterAccountsRoutes(r, db.DB, cfg)
-	RegisterAccountTokensRoutes(r, db.DB)
+	RegisterSitesRoutes(r, db)
+	RegisterAccountsRoutes(r, db, cfg)
+	RegisterAccountTokensRoutes(r, db)
 	return db, r
 }
 
 func setupTokensPostgresTest(t *testing.T) (*store.DB, chi.Router) {
 	t.Helper()
 	db, r, _ := setupAccountsPostgresTest(t)
-	RegisterAccountTokensRoutes(r, db.DB)
+	RegisterAccountTokensRoutes(r, db)
 	return db, r
 }
 
@@ -724,7 +724,7 @@ func TestTokens_UpdateResponseNeverRevealsCredential(t *testing.T) {
 			if got := result.Token["tokenMasked"]; got != service.MaskToken(tc.want, "new-api") {
 				t.Fatalf("tokenMasked = %v, want the normal masked projection", got)
 			}
-			stored, err := service.GetTokenByID(db.DB, id)
+			stored, err := service.GetTokenByID(db, id)
 			if err != nil || stored.Token != tc.want {
 				t.Fatalf("credential persistence changed: %v", err)
 			}

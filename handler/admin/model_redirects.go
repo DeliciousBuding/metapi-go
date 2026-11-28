@@ -6,15 +6,15 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/service"
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
-	"github.com/jmoiron/sqlx"
 )
 
 // ---- Model Name Redirects ----
 //
 
 // RegisterModelRedirectRoutes mounts the redirect endpoints.
-func RegisterModelRedirectRoutes(r chi.Router, db *sqlx.DB) {
+func RegisterModelRedirectRoutes(r chi.Router, db *store.DB) {
 	h := &modelRedirectHandler{db: db}
 	r.Get("/api/model-redirects", h.list)
 	r.Put("/api/model-redirects/{id}", h.update)
@@ -24,7 +24,7 @@ func RegisterModelRedirectRoutes(r chi.Router, db *sqlx.DB) {
 }
 
 type modelRedirectHandler struct {
-	db *sqlx.DB
+	db *store.DB
 }
 
 // GET /api/model-redirects?accountId=&source=
@@ -121,7 +121,7 @@ func (h *modelRedirectHandler) update(w http.ResponseWriter, r *http.Request) {
 	setParts = append(setParts, "updated_at = ?")
 	args = append(args, now, id)
 
-	res, err := h.db.Exec(rebindAdminQuery(h.db, "UPDATE model_name_redirects SET "+strings.Join(setParts, ", ")+" WHERE id = ?"), args...)
+	res, err := h.db.Exec("UPDATE model_name_redirects SET "+strings.Join(setParts, ", ")+" WHERE id = ?", args...)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "failed to update redirect"})
 		return
@@ -140,7 +140,7 @@ func (h *modelRedirectHandler) remove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := h.db.Exec(rebindAdminQuery(h.db, "DELETE FROM model_name_redirects WHERE id = ?"), id)
+	res, err := h.db.Exec("DELETE FROM model_name_redirects WHERE id = ?", id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "failed to delete redirect"})
 		return
@@ -270,11 +270,11 @@ func (h *modelRedirectHandler) apply(w http.ResponseWriter, r *http.Request) {
 
 // recordRedirectEvent logs a disabled-model re-enable to the events table
 // (type model_redirect_applied) so the attention surface / ops can trace it.
-func recordRedirectEvent(db *sqlx.DB, c service.RedirectFixCandidate) error {
+func recordRedirectEvent(db *store.DB, c service.RedirectFixCandidate) error {
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err := db.Exec(rebindAdminQuery(db, `
+	_, err := db.Exec(`
 		INSERT INTO events (type, title, message, level, related_id, related_type, created_at, read)
-		VALUES ('model_redirect_applied', ?, ?, 'info', ?, 'site', ?, FALSE)`),
+		VALUES ('model_redirect_applied', ?, ?, 'info', ?, 'site', ?, FALSE)`,
 		"Disabled model repaired (mapping auto-restored)",
 		"Disabled model "+c.ModelName+" on site "+c.SiteName+" was restored via mapping "+c.Canonical+" → "+c.Actual+".",
 		c.SiteID, now)

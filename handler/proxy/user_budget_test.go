@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
@@ -51,7 +53,7 @@ func TestUserBudgetWebSocketTurnSettlesOnce(t *testing.T) {
 	t.Cleanup(func() { config.Set(priorCfg); SetUpstreamConfig(priorUpstream) })
 	SetUpstreamConfig(&UpstreamConfig{Router: routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil), LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }})
 	completed := make(chan store.GatewayRequest, 4)
-	h := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(HandleResponsesWebsocket)), func(_ context.Context, entry store.GatewayRequest) error { completed <- entry; return nil })
+	h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(HandleResponsesWebsocket)), func(_ context.Context, entry store.GatewayRequest) error { completed <- entry; return nil })
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + keys[0]}}})
@@ -122,7 +124,7 @@ func TestUserBudgetTextEstimate(t *testing.T) {
 
 func newBudgetProxyUser(t *testing.T) (*store.DB, *store.GatewayUserStore, store.GatewayUser, []string) {
 	t.Helper()
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	users := store.NewGatewayUserStore(db)
 	ctx := context.Background()
 	user, err := users.CreateUser(ctx, "budget-user", "", 0, true)
@@ -151,7 +153,7 @@ func TestUserBudgetHTTPAllKeysAndRequestSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	var incoming map[string]any
-	handler := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(raw, &incoming); err != nil {
 			t.Fatal(err)
@@ -199,13 +201,13 @@ func TestUserBudgetHTTPAllKeysAndRequestSettlement(t *testing.T) {
 }
 
 func TestUserBudgetUnknownUsageAndZeroDispatch(t *testing.T) {
-	_, users, user, keys := newBudgetProxyUser(t)
+	db, users, user, keys := newBudgetProxyUser(t)
 	ctx := context.Background()
 	if _, err := users.SetUserBudget(ctx, user.ID, 1, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, dispatched := range []bool{false, true} {
-		h := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if dispatched {
 				beginGatewayAttempt(r.Context())
 			}
@@ -274,13 +276,13 @@ func TestUserBudgetSSEInvalidUsageCannotBeHidden(t *testing.T) {
 }
 
 func TestUserBudgetUnsupportedProtocolNeverDispatches(t *testing.T) {
-	_, users, user, keys := newBudgetProxyUser(t)
+	db, users, user, keys := newBudgetProxyUser(t)
 	ctx := context.Background()
 	if _, err := users.SetUserBudget(ctx, user.ID, 0, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/v1/videos", "/v1/images/generations", "/v1/audio/speech", "/v1/responses/compact"} {
-		h := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("unsupported dispatched") })), func(context.Context, store.GatewayRequest) error { return nil })
+		h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("unsupported dispatched") })), func(context.Context, store.GatewayRequest) error { return nil })
 		r := httptest.NewRequest("POST", path, strings.NewReader(`{"model":"fixture"}`))
 		r.Header.Set("Authorization", "Bearer "+keys[0])
 		w := httptest.NewRecorder()
@@ -291,8 +293,8 @@ func TestUserBudgetUnsupportedProtocolNeverDispatches(t *testing.T) {
 	}
 	// System Keys retain their exact old body and do not acquire a user hold.
 	key := "sk-budget-system"
-	insertWSAdmissionKey(t, store.GetDB(), key, nil, 0, nil, 0)
-	h := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	insertWSAdmissionKey(t, db, key, nil, 0, nil, 0)
+	h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		if string(raw) != `{"model":"fixture"}` {
 			t.Fatalf("system body changed %s", raw)
@@ -305,5 +307,59 @@ func TestUserBudgetUnsupportedProtocolNeverDispatches(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("system behavior %d", w.Code)
+	}
+}
+
+func TestGeminiDetailBudgetSettlement(t *testing.T) {
+	for _, test := range []struct {
+		name, action, details string
+		valid                 bool
+	}{
+		{"json", "generateContent", `[{"modality":"TEXT","tokenCount":2}]`, true},
+		{"sse", "streamGenerateContent", `[{"modality":"TEXT","tokenCount":2}]`, true},
+		{"negative", "generateContent", `[{"modality":"TEXT","tokenCount":-1}]`, false},
+		{"overflow", "streamGenerateContent", `[{"modality":"TEXT","tokenCount":18446744073709551616}]`, false},
+		{"malformed", "generateContent", `{"tokenCount":2}`, false},
+		{"unknown-field", "generateContent", `[{"modality":"TEXT","tokenCount":2,"unknown":17}]`, false},
+		{"missing-count", "generateContent", `[{"modality":"TEXT"}]`, false},
+		{"fraction", "generateContent", `[{"modality":"TEXT","tokenCount":1.00000000000000001}]`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db, users, user, keys := newBudgetProxyUser(t)
+			ctx := context.Background()
+			if _, err := users.SetUserBudget(ctx, user.ID, 1, false); err != nil {
+				t.Fatal(err)
+			}
+			var hits atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				payload := `{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":2,"totalTokenCount":4,"promptTokensDetails":` + test.details + `,"candidatesTokensDetails":[{"modality":"TEXT","tokenCount":2}]}}`
+				if test.action == "streamGenerateContent" {
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprintf(w, "data: %s\n\n", payload)
+				} else {
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, payload)
+				}
+			}))
+			defer server.Close()
+			prior := getUpstreamConfig()
+			t.Cleanup(func() { SetUpstreamConfig(prior) })
+			SetUpstreamConfig(&UpstreamConfig{Router: &upstreamTestRouter{selected: routing.SelectedChannel{Channel: store.RouteChannel{ID: 42, Enabled: true}, Account: store.Account{ID: 7, Status: "active"}, Site: store.Site{ID: 3, URL: server.URL, Platform: "gemini", Status: "active"}, TokenValue: "fixture", ActualModel: "fixture"}}, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }})
+			h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(HandleGeminiGenerateContent)), func(context.Context, store.GatewayRequest) error { return nil })
+			for i := range 2 {
+				r := httptest.NewRequest("POST", "/v1beta/models/fixture:"+test.action, strings.NewReader(`{"contents":[{"parts":[{"text":"hi"}]}]}`))
+				r.Header.Set("Authorization", "Bearer "+keys[0])
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if (i == 0 || test.valid) && w.Code != 200 || i == 1 && !test.valid && w.Code != 403 {
+					t.Fatalf("turn=%d status=%d hits=%d body=%s", i, w.Code, hits.Load(), w.Body.String())
+				}
+			}
+			b, err := users.GetUserBudget(ctx, user.ID)
+			if err != nil || test.valid && (b.Used != 0.000008 || b.Reserved != 0 || b.Frozen || hits.Load() != 2) || !test.valid && (!b.Frozen || b.UnknownRequests != 1 || hits.Load() != 1) {
+				t.Fatalf("budget=%+v hits=%d err=%v", b, hits.Load(), err)
+			}
+		})
 	}
 }

@@ -8,7 +8,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 var ErrInvalidDirectCredential = errors.New("invalid direct credential replacement")
@@ -38,15 +37,15 @@ type DirectCredentialSummary struct {
 	Ownership  string `json:"ownership"`
 }
 
-func ListDirectCredentials(ctx context.Context, db *sqlx.DB, channelID int64) ([]DirectCredentialSummary, error) {
+func ListDirectCredentials(ctx context.Context, db *store.DB, channelID int64) ([]DirectCredentialSummary, error) {
 	var exists int
-	if err := db.GetContext(ctx, &exists, db.Rebind(`SELECT 1 FROM upstream_channels WHERE id=?`), channelID); err != nil {
+	if err := db.GetContext(ctx, &exists, `SELECT 1 FROM upstream_channels WHERE id=?`, channelID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrDirectCredentialNotFound
 		}
 		return nil, ErrDirectCredentialUnavailable
 	}
-	rows, err := db.QueryxContext(ctx, db.Rebind(`SELECT id,name,enabled,kind,oauth_state,origin_key FROM upstream_credentials WHERE channel_id=? ORDER BY id`), channelID)
+	rows, err := db.QueryxContext(ctx, `SELECT id,name,enabled,kind,oauth_state,origin_key FROM upstream_credentials WHERE channel_id=? ORDER BY id`, channelID)
 	if err != nil {
 		return nil, ErrDirectCredentialUnavailable
 	}
@@ -73,13 +72,13 @@ func ListDirectCredentials(ctx context.Context, db *sqlx.DB, channelID int64) ([
 // UpdateDirectCredential replaces credential material atomically. Omitting a
 // replacement edits only enablement. A refresh in flight compares old bytes
 // and cannot overwrite this update.
-func UpdateDirectCredential(ctx context.Context, db *sqlx.DB, id int64, input DirectCredentialUpdate) error {
-	return upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
+func UpdateDirectCredential(ctx context.Context, db *store.DB, id int64, input DirectCredentialUpdate) error {
+	return upstream.Write(ctx, db, func(tx *store.Tx) error {
 		return updateDirectCredentialTx(ctx, tx, id, input)
 	})
 }
 
-func updateDirectCredentialTx(ctx context.Context, db *sqlx.Tx, id int64, input DirectCredentialUpdate) error {
+func updateDirectCredentialTx(ctx context.Context, db *store.Tx, id int64, input DirectCredentialUpdate) error {
 	if input.Name == nil && input.Enabled == nil && input.APIKey == nil && input.OAuth == nil && input.GCPServiceAccount == nil && input.Kind == "" {
 		return ErrInvalidDirectCredential
 	}
@@ -90,7 +89,7 @@ func updateDirectCredentialTx(ctx context.Context, db *sqlx.Tx, id int64, input 
 		Provider  string                `db:"provider"`
 		Endpoints store.DirectEndpoints `db:"endpoint_config"`
 	}
-	if err := db.GetContext(ctx, &channel, db.Rebind(`SELECT c.provider,c.endpoint_config FROM upstream_credentials k JOIN upstream_channels c ON c.id=k.channel_id WHERE k.id=?`), id); err != nil {
+	if err := db.GetContext(ctx, &channel, `SELECT c.provider,c.endpoint_config FROM upstream_credentials k JOIN upstream_channels c ON c.id=k.channel_id WHERE k.id=?`, id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrDirectCredentialNotFound
 		}
@@ -117,7 +116,7 @@ func updateDirectCredentialTx(ctx context.Context, db *sqlx.Tx, id int64, input 
 		}
 		if kind == store.DirectCredentialNone {
 			var masks []int
-			if err := db.SelectContext(ctx, &masks, db.Rebind(`SELECT protocols FROM upstream_grants WHERE credential_id=?`), id); err != nil {
+			if err := db.SelectContext(ctx, &masks, `SELECT protocols FROM upstream_grants WHERE credential_id=?`, id); err != nil {
 				return ErrDirectCredentialUnavailable
 			}
 			for _, mask := range masks {
@@ -134,7 +133,7 @@ func updateDirectCredentialTx(ctx context.Context, db *sqlx.Tx, id int64, input 
 		args = append(args, secret, kind, state, gcpColumn)
 	}
 	args = append(args, id)
-	result, err := db.ExecContext(ctx, db.Rebind(`UPDATE upstream_credentials SET `+strings.Join(set, ",")+` WHERE id=?`), args...)
+	result, err := db.ExecContext(ctx, `UPDATE upstream_credentials SET `+strings.Join(set, ",")+` WHERE id=?`, args...)
 	if err != nil {
 		message := strings.ToLower(err.Error())
 		if strings.Contains(message, "unique constraint") || strings.Contains(message, "duplicate key") {

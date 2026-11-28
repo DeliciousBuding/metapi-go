@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 type routeKeyChange struct {
@@ -14,7 +14,7 @@ type routeKeyChange struct {
 	After  []int64
 }
 
-func loadRouteKeyChanges(ctx context.Context, tx *sqlx.Tx, gone map[int64]bool) ([]routeKeyChange, error) {
+func loadRouteKeyChanges(ctx context.Context, tx *store.Tx, gone map[int64]bool) ([]routeKeyChange, error) {
 	if len(gone) == 0 {
 		return nil, nil
 	}
@@ -47,7 +47,7 @@ func loadRouteKeyChanges(ctx context.Context, tx *sqlx.Tx, gone map[int64]bool) 
 	return changes, nil
 }
 
-func applyRouteKeyChanges(ctx context.Context, tx *sqlx.Tx, changes []routeKeyChange) ([]int64, error) {
+func applyRouteKeyChanges(ctx context.Context, tx *store.Tx, changes []routeKeyChange) ([]int64, error) {
 	var onlyDeleted []int64
 	for _, change := range changes {
 		// Empty allowed_route_ids means unrestricted. Retain the dead IDs when
@@ -57,7 +57,7 @@ func applyRouteKeyChanges(ctx context.Context, tx *sqlx.Tx, changes []routeKeyCh
 			continue
 		}
 		raw, _ := json.Marshal(change.After)
-		if _, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE downstream_api_keys SET allowed_route_ids=? WHERE id=?`), string(raw), change.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE downstream_api_keys SET allowed_route_ids=? WHERE id=?`, string(raw), change.ID); err != nil {
 			return nil, err
 		}
 	}

@@ -62,7 +62,7 @@ func TestRefreshBalance_UpstreamFailureIsNotStoredAsZeroBalance(t *testing.T) {
 				t.Fatalf("account LastInsertId: %v", err)
 			}
 
-			if _, err := RefreshBalance(&config.Config{}, db.DB, accountID); err == nil {
+			if _, err := RefreshBalance(&config.Config{}, db, accountID); err == nil {
 				t.Fatal("RefreshBalance reported success against an unreachable upstream")
 			}
 

@@ -103,11 +103,11 @@ func TestAccountTokenSyncIncompleteNewAPIListingDoesNotPersistOrChangeDefault(t 
 				t.Fatalf("insert default token: %v", err)
 			}
 
-			row, err := service.GetAccountWithSiteByID(db.DB, accountID)
+			row, err := service.GetAccountWithSiteByID(db, accountID)
 			if err != nil {
 				t.Fatalf("GetAccountWithSiteByID: %v", err)
 			}
-			_, syncErr := executeAccountTokenSync(context.Background(), db.DB, cfg, row)
+			_, syncErr := executeAccountTokenSync(context.Background(), db, cfg, row)
 			if syncErr == nil {
 				t.Fatal("executeAccountTokenSync succeeded on an incomplete New API listing")
 			}

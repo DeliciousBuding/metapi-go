@@ -21,11 +21,11 @@ func TestGeminiEmbeddingIngressHasCanonicalRequestAndAttempt(t *testing.T) {
 						_, _ = w.Write([]byte(`{"embedding":{"values":[0.1]},"embeddings":[{"values":[0.1]}],"usage":{"total_tokens":9}}`))
 					}))
 					defer upstream.Close()
-					installDirectMediaRuntime(t, dialect, store.DirectEndpoints{GeminiEmbeddings: &store.DirectEndpoint{URL: upstream.URL + "/embed", Auth: store.DirectAuthBearer}}, store.DirectProtocolGeminiEmbeddings, "")
+					db := installDirectMediaRuntime(t, dialect, store.DirectEndpoints{GeminiEmbeddings: &store.DirectEndpoint{URL: upstream.URL + "/embed", Auth: store.DirectAuthBearer}}, store.DirectProtocolGeminiEmbeddings, "")
 					var records []store.GatewayRequest
 					var logs []proxy.ProxyLogEntry
 					getUpstreamConfig().LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error { logs = append(logs, entry); return nil }
-					wrapped := requestLifecycleMiddleware(directMediaRouter(), func(_ context.Context, entry store.GatewayRequest) error {
+					wrapped := requestLifecycleMiddleware(db, directMediaRouter(), func(_ context.Context, entry store.GatewayRequest) error {
 						records = append(records, entry)
 						return nil
 					})

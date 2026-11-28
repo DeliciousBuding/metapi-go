@@ -17,6 +17,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/handler/shared"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -48,7 +49,7 @@ func TestGatewayLifecycleDispatchResults(t *testing.T) {
 				return nil
 			}})
 			var records []store.GatewayRequest
-			handler := requestLifecycleMiddleware(http.HandlerFunc(HandleChatCompletions), func(ctx context.Context, entry store.GatewayRequest) error {
+			handler := requestLifecycleMiddleware(nil, http.HandlerFunc(HandleChatCompletions), func(ctx context.Context, entry store.GatewayRequest) error {
 				records = append(records, entry)
 				return nil
 			})
@@ -78,7 +79,7 @@ func TestGatewayLifecycleNoDispatchAndRepeatedExternalID(t *testing.T) {
 	t.Cleanup(func() { config.Set(previous); SetUpstreamConfig(nil) })
 	SetUpstreamConfig(&UpstreamConfig{Router: &allFailedAlertRouter{}})
 	var records []store.GatewayRequest
-	handler := requestLifecycleMiddleware(http.HandlerFunc(HandleChatCompletions), func(_ context.Context, entry store.GatewayRequest) error {
+	handler := requestLifecycleMiddleware(nil, http.HandlerFunc(HandleChatCompletions), func(_ context.Context, entry store.GatewayRequest) error {
 		records = append(records, entry)
 		return nil
 	})
@@ -108,7 +109,7 @@ func TestGatewayLifecycleCancellationWriteFailureAndIdempotency(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		req := httptest.NewRequestWithContext(ctx, "POST", "/v1/responses", nil)
 		var records []store.GatewayRequest
-		state, request := newRequestLifecycle(req, "http", func(writeCtx context.Context, entry store.GatewayRequest) error {
+		state, request := newRequestLifecycle(nil, req, "http", func(writeCtx context.Context, entry store.GatewayRequest) error {
 			if writeCtx.Err() != nil {
 				t.Error("completion writer inherited cancellation")
 			}
@@ -136,7 +137,7 @@ func TestGatewayLifecycleCancellationWriteFailureAndIdempotency(t *testing.T) {
 
 func TestGatewayLifecycleAuthRejectionAndScope(t *testing.T) {
 	var records []store.GatewayRequest
-	handler := requestLifecycleMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLifecycleMiddleware(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.(interface{ ObserveProxyKey(int64) }).ObserveProxyKey(17)
 		w.(interface{ ObserveProxyRejection(string) }).ObserveProxyRejection("key_expired")
 		w.WriteHeader(403)
@@ -180,7 +181,8 @@ func TestGatewayLifecycleCredentialNeverExternalID(t *testing.T) {
 	config.UpdateRuntime(func(cfg *config.RuntimeSettings) { cfg.ProxyToken = "synthetic-nonstandard-token" })
 	t.Cleanup(func() { config.SetRuntime(previous) })
 	var record store.GatewayRequest
-	handler := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })), func(_ context.Context, entry store.GatewayRequest) error { record = entry; return nil })
+	db := sqlitetest.Open(t)
+	handler := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })), func(_ context.Context, entry store.GatewayRequest) error { record = entry; return nil })
 	for _, token := range []string{"synthetic-nonstandard-token", "synthetic-invalid-token"} {
 		req := httptest.NewRequest("POST", "/v1/responses", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -196,7 +198,7 @@ func TestGatewayLifecycleKnownFailureSurvivesLaterCancellation(t *testing.T) {
 	for _, policy := range []bool{false, true} {
 		ctx, cancel := context.WithCancel(context.Background())
 		var record store.GatewayRequest
-		state, request := newRequestLifecycle(httptest.NewRequestWithContext(ctx, "POST", "/v1/responses", nil), "http", func(_ context.Context, entry store.GatewayRequest) error { record = entry; return nil })
+		state, request := newRequestLifecycle(nil, httptest.NewRequestWithContext(ctx, "POST", "/v1/responses", nil), "http", func(_ context.Context, entry store.GatewayRequest) error { record = entry; return nil })
 		w := &requestResponseWriter{ResponseWriter: httptest.NewRecorder(), state: state}
 		if policy {
 			w.ObserveProxyRejection("key_expired")
@@ -223,7 +225,7 @@ func TestGatewayLifecycleWebsocketNoRoute(t *testing.T) {
 	t.Cleanup(func() { config.Set(previous); SetUpstreamConfig(nil) })
 	SetUpstreamConfig(&UpstreamConfig{Router: &allFailedAlertRouter{}})
 	completed := make(chan store.GatewayRequest, 2)
-	handler := requestLifecycleMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLifecycleMiddleware(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pac := &auth.ProxyAuthContext{Source: "global", Token: "synthetic", Policy: auth.EmptyDownstreamRoutingPolicy}
 		HandleResponsesWebsocket(w, r.WithContext(auth.WithProxyAuth(r.Context(), pac)))
 	}), func(_ context.Context, entry store.GatewayRequest) error { completed <- entry; return nil })
@@ -261,7 +263,7 @@ func TestGatewayLifecycleWebsocketTurnNotHandshake(t *testing.T) {
 		mu.Unlock()
 		return nil
 	}
-	handler := requestLifecycleMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLifecycleMiddleware(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pac := &auth.ProxyAuthContext{Source: "global", Token: "synthetic", Policy: auth.EmptyDownstreamRoutingPolicy}
 		HandleResponsesWebsocket(w, r.WithContext(auth.WithProxyAuth(r.Context(), pac)))
 	}), writer)
@@ -349,7 +351,7 @@ func TestGatewayLifecycleNativeWSAttemptObserver(t *testing.T) {
 	}{
 		{"normal", upstream.URL, map[string]any{"model": "m", "input": []any{}}, 1, false},
 		{"recovery", upstream.URL, map[string]any{"model": "m", "previous_response_id": "missing", "input": []any{}}, 2, false},
-		{"dial", "http://127.0.0.1:1", map[string]any{"model": "m"}, 1, true},
+		{"dial", "http://127.0.0.1:1", map[string]any{"model": "m"}, 0, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "lifecycle-" + test.name
@@ -402,7 +404,7 @@ func TestGatewayLifecycleNativeWSTurns(t *testing.T) {
 	attempts := make(chan proxy.ProxyLogEntry, 3)
 	selected := &upstreamTestRouter{selected: routing.SelectedChannel{Channel: store.RouteChannel{ID: 42, Enabled: true}, Account: store.Account{ID: 7, Status: "active"}, Site: store.Site{ID: 3, URL: upstream.URL, Platform: "codex", Status: "active"}, TokenValue: "synthetic", ActualModel: "m"}}
 	SetUpstreamConfig(&UpstreamConfig{Router: selected, LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error { attempts <- entry; return nil }})
-	handler := requestLifecycleMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLifecycleMiddleware(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pac := &auth.ProxyAuthContext{Source: "global", Policy: auth.EmptyDownstreamRoutingPolicy}
 		HandleResponsesWebsocket(w, r.WithContext(auth.WithProxyAuth(r.Context(), pac)))
 	}), func(_ context.Context, entry store.GatewayRequest) error { completed <- entry; return nil })
@@ -450,5 +452,53 @@ func TestGatewayLifecycleNativeWSTurns(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("missing native turn")
 		}
+	}
+}
+
+func TestLegacyCodexWSDispatchBoundary(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disconnect", true: "upgrade-rejected"}[reject], func(t *testing.T) {
+			var upgrades, creates, posts, logs atomic.Int32
+			previous, prior := config.RuntimeSafe(), getUpstreamConfig()
+			config.UpdateRuntime(func(cfg *config.RuntimeSettings) { cfg.CodexUpstreamWebsocketEnabled = true })
+			t.Cleanup(func() { config.SetRuntime(previous); SetUpstreamConfig(prior) })
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "POST" {
+					posts.Add(1)
+					w.Header().Set("Content-Type", "text/event-stream")
+					io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n")
+					return
+				}
+				upgrades.Add(1)
+				if reject {
+					http.Error(w, "upgrade rejected", 400)
+					return
+				}
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.CloseNow()
+				_, raw, err := conn.Read(r.Context())
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				var frame map[string]any
+				if json.Unmarshal(raw, &frame) != nil || frame["type"] != "response.create" {
+					t.Errorf("create: %s", raw)
+				}
+				creates.Add(1)
+			}))
+			defer upstream.Close()
+			SetUpstreamConfig(&UpstreamConfig{Router: &upstreamTestRouter{selected: routing.SelectedChannel{Channel: store.RouteChannel{ID: 42, Enabled: true}, Account: store.Account{ID: 7, Status: "active"}, Site: store.Site{ID: 3, URL: upstream.URL, Platform: "codex", Status: "active"}, TokenValue: "synthetic", ActualModel: "m"}}, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { logs.Add(1); return nil }})
+			ctx, conn := dialConditionalWS(t, nil)
+			writeWSMessage(t, ctx, conn, `{"type":"response.create","model":"m","input":[{"role":"user","content":"hello"}]}`)
+			terminal := readAssociationWSTerminal(t, ctx, conn)
+			if upgrades.Load() != 1 || logs.Load() != 1 || reject && (posts.Load() != 1 || creates.Load() != 0 || terminal != "response.completed") || !reject && (posts.Load() != 0 || creates.Load() != 1 || terminal != "error") {
+				t.Fatalf("upgrade=%d create=%d HTTP=%d attempts=%d terminal=%s", upgrades.Load(), creates.Load(), posts.Load(), logs.Load(), terminal)
+			}
+		})
 	}
 }

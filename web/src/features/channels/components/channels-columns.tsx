@@ -12,6 +12,10 @@ import {
   ProbeHealthBar,
   type ProbeHistoryMap,
 } from '@/components/common/probe-health-bar'
+import {
+  SoftToneBadge,
+  type SoftTone,
+} from '@/components/common/soft-tone-badge'
 import { DataTableColumnHeader } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,28 +36,28 @@ const STATUS_CONFIG: Record<
   {
     labelKey: string
     variant: 'success' | 'warning' | 'destructive' | 'secondary'
-    dotClass: string
+    tone: SoftTone
   }
 > = {
   enabled: {
     labelKey: 'channels.status.enabled',
     variant: 'success',
-    dotClass: 'bg-success',
+    tone: 'success',
   },
   cooldown: {
     labelKey: 'channels.status.cooldown',
     variant: 'warning',
-    dotClass: 'bg-warning',
+    tone: 'warning',
   },
   breaker_open: {
     labelKey: 'channels.status.breakerOpen',
     variant: 'destructive',
-    dotClass: 'bg-destructive',
+    tone: 'destructive',
   },
   manually_disabled: {
     labelKey: 'channels.status.manuallyDisabled',
     variant: 'secondary',
-    dotClass: 'bg-muted-foreground',
+    tone: 'neutral',
   },
 }
 
@@ -143,16 +147,14 @@ export function useChannelsColumns(
           const status = row.original.status
           const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.enabled
           const badge = (
-            <Badge
-              variant={config.variant}
-              className='h-auto gap-1.5 rounded-none border-0 bg-transparent px-0 py-0'
+            <SoftToneBadge
+              tone={config.tone}
+              data-slot='badge'
+              data-variant={config.variant}
+              className='h-auto rounded-none border-0 bg-transparent px-0 py-0 dark:bg-transparent'
             >
-              <span
-                aria-hidden='true'
-                className={cn('size-1.5 rounded-full', config.dotClass)}
-              />
               {t(config.labelKey)}
-            </Badge>
+            </SoftToneBadge>
           )
           // Only failing states are interesting to click, and only when the
           // page wires the root-cause dialog — enabled rows stay inert.

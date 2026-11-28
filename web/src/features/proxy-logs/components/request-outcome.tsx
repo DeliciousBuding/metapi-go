@@ -24,13 +24,13 @@ export function RequestOutcome({
   }
   if (status === 'completed') {
     Icon = CheckCircle2
-    tone = 'text-success'
+    tone = 'text-success-soft-fg'
   } else if (status === 'client_cancelled') {
     Icon = CircleSlash
     tone = 'text-muted-foreground'
   } else if (status === 'rejected_no_route' || status === 'rejected_policy') {
     Icon = ShieldX
-    tone = 'text-warning'
+    tone = 'text-warning-soft-fg'
   }
   return (
     <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5'>

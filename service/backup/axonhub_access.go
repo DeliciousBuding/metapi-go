@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 type AxonHubAccessProfiles struct {
@@ -290,7 +289,7 @@ func compileAxonHubQuota(raw json.RawMessage, src *AxonHubSource) (*store.Downst
 	return &q, nil
 }
 
-func importAxonHubAccess(db *store.DB, tx *sqlx.Tx, origin string, plan *axonHubPlan, channelIDs map[int]int64, counts map[string]int64) error {
+func importAxonHubAccess(tx *store.Tx, origin string, plan *axonHubPlan, channelIDs map[int]int64, counts map[string]int64) error {
 	for _, key := range plan.keys {
 		ids := make([]int64, 0, len(key.ChannelSourceIDs))
 		for _, sourceID := range key.ChannelSourceIDs {
@@ -307,22 +306,22 @@ func importAxonHubAccess(db *store.DB, tx *sqlx.Tx, origin string, plan *axonHub
 			return axonHubErr("cannot encode imported key policy")
 		}
 		var id, collision int64
-		err = tx.Get(&id, db.Rebind(`SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type='downstream_api_keys' AND source_id=?`), origin, key.SourceID)
+		err = tx.Get(&id, `SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type='downstream_api_keys' AND source_id=?`, origin, key.SourceID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return axonHubErr("cannot read imported API key identity")
 		}
-		if err = tx.Get(&collision, db.Rebind(`SELECT id FROM downstream_api_keys WHERE key=?`), key.Key); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err = tx.Get(&collision, `SELECT id FROM downstream_api_keys WHERE key=?`, key.Key); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return axonHubErr("cannot check imported API key collision")
 		}
 		if collision != 0 && collision != id {
 			return axonHubErr("imported API key collides with an existing key from another origin")
 		}
 		if id != 0 {
-			_, err = tx.Exec(db.Rebind(`UPDATE downstream_api_keys SET name=?,key=?,group_name=?,enabled=?,supported_models='["*"]',access_policy=?,ip_allowlist=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`), key.Name, key.Key, key.ProjectName, key.Enabled, string(encoded), key.IPAllowlist, id)
+			_, err = tx.Exec(`UPDATE downstream_api_keys SET name=?,key=?,group_name=?,enabled=?,supported_models='["*"]',access_policy=?,ip_allowlist=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, key.Name, key.Key, key.ProjectName, key.Enabled, string(encoded), key.IPAllowlist, id)
 		} else {
-			err = tx.QueryRowx(db.Rebind(`INSERT INTO downstream_api_keys (name,key,group_name,enabled,supported_models,access_policy,ip_allowlist,created_at,updated_at) VALUES (?,?,?,?, '["*"]',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`), key.Name, key.Key, key.ProjectName, key.Enabled, string(encoded), key.IPAllowlist).Scan(&id)
+			err = tx.QueryRowx(`INSERT INTO downstream_api_keys (name,key,group_name,enabled,supported_models,access_policy,ip_allowlist,created_at,updated_at) VALUES (?,?,?,?, '["*"]',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`, key.Name, key.Key, key.ProjectName, key.Enabled, string(encoded), key.IPAllowlist).Scan(&id)
 			if err == nil {
-				_, err = tx.Exec(db.Rebind(`INSERT INTO external_source_ids(origin_key,entity_type,source_id,target_id) VALUES (?,'downstream_api_keys',?,?)`), origin, key.SourceID, id)
+				_, err = tx.Exec(`INSERT INTO external_source_ids(origin_key,entity_type,source_id,target_id) VALUES (?,'downstream_api_keys',?,?)`, origin, key.SourceID, id)
 			}
 		}
 		if err != nil {
@@ -335,7 +334,7 @@ func importAxonHubAccess(db *store.DB, tx *sqlx.Tx, origin string, plan *axonHub
 			if usage.Cost != nil {
 				cost = *usage.Cost
 			}
-			_, err := tx.Exec(db.Rebind(`INSERT INTO downstream_quota_usage(key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?) ON CONFLICT(key_id,event_key) DO NOTHING`), id, fmt.Sprintf("source:%s:%d", origin, usage.ID), usage.CreatedAt.UnixMilli(), usage.TotalTokens, cost)
+			_, err := tx.Exec(`INSERT INTO downstream_quota_usage(key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?) ON CONFLICT(key_id,event_key) DO NOTHING`, id, fmt.Sprintf("source:%s:%d", origin, usage.ID), usage.CreatedAt.UnixMilli(), usage.TotalTokens, cost)
 			if err != nil {
 				return axonHubErr("failed to save imported quota usage")
 			}

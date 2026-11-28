@@ -16,6 +16,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/handler/shared"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -643,7 +644,8 @@ func TestVideosCreateMultipartForwardsFormToUpstream(t *testing.T) {
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	rec := httptest.NewRecorder()
 
-	HandleVideosCreate(rec, req)
+	db := sqlitetest.Open(t)
+	RequestLifecycle(db)(http.HandlerFunc(HandleVideosCreate)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -661,14 +663,14 @@ func TestVideosCreateMultipartForwardsFormToUpstream(t *testing.T) {
 	if publicID == "" || !strings.HasPrefix(publicID, "video_") {
 		t.Fatalf("public id = %q, want video_*", publicID)
 	}
-	task := GetProxyVideoTaskByPublicID(publicID)
+	task := GetProxyVideoTaskByPublicID(db, publicID)
 	if task == nil {
 		t.Fatalf("expected mapping for publicId %q", publicID)
 	}
 	if task.UpstreamVideoID != "vid_123" {
 		t.Fatalf("UpstreamVideoID = %q, want vid_123", task.UpstreamVideoID)
 	}
-	t.Cleanup(func() { DeleteProxyVideoTaskByPublicID(publicID) })
+	t.Cleanup(func() { DeleteProxyVideoTaskByPublicID(db, publicID) })
 }
 
 func TestSiteConcurrencySaturateSkipsWithoutFailure(t *testing.T) {
@@ -991,14 +993,14 @@ func TestDispatchUpstream_RetryThenSuccessKeepsSameRequestIDInProxyLog(t *testin
 	req := makeProxyReq("POST", "/v1/chat/completions", `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`)
 	req = req.WithContext(proxy.WithRequestID(req.Context(), wantID))
 	var gateway store.GatewayRequest
-	state, req := newRequestLifecycle(req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
+	state, req := newRequestLifecycle(nil, req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
 	rec := httptest.NewRecorder()
 	dispatchUpstream(&requestResponseWriter{ResponseWriter: rec, state: state}, req, &Ctx{
-		lifecycle:      state,
-		RequestedModel: "gpt-4o",
-		DownstreamPath: "/v1/chat/completions",
-		RawBody:        []byte(`{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`),
-		MaxRetries:     1,
+		proxyRequestScope: proxyRequestScope{lifecycle: state},
+		RequestedModel:    "gpt-4o",
+		DownstreamPath:    "/v1/chat/completions",
+		RawBody:           []byte(`{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`),
+		MaxRetries:        1,
 	})
 	state.finish(req.Context())
 	if gateway.TerminalStatus != "completed" || gateway.HTTPStatus == nil || *gateway.HTTPStatus != 200 || gateway.AttemptCount != 2 {
@@ -1700,5 +1702,37 @@ func TestWarnMissingStreamUsage_RecordsMetric(t *testing.T) {
 	warnMissingStreamUsageAfterIncludeUsage("gpt-4o", "/v1/chat/completions", ParsedUsage{Found: true, PromptTokens: 3})
 	if got := missingUsageFromExposition(); got != "2" {
 		t.Fatalf("usable usage should not increment, got %q", got)
+	}
+}
+
+func TestObservedResponseFailureDoesNotReplay(t *testing.T) {
+	for _, status := range []int{200, 404, 502} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			cfg, rt, up := config.GetSafe(), config.RuntimeSafe(), getUpstreamConfig()
+			config.Set(&config.Config{ProxyMaxChannelAttempts: 2})
+			config.UpdateRuntime(func(r *config.RuntimeSettings) { r.ProxyErrorKeywords = []string{"fixture-content-rejection"} })
+			t.Cleanup(func() { config.Set(cfg); config.SetRuntime(rt); SetUpstreamConfig(up) })
+			var first, second atomic.Int32
+			a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				first.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":{"message":"unsupported endpoint, please use /v1/chat/completions"},"choices":[{"message":{"content":"fixture-content-rejection"}}],"usage":{"total_tokens":7}}`)
+			}))
+			defer a.Close()
+			b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { second.Add(1); io.WriteString(w, `{}`) }))
+			defer b.Close()
+			selected := routing.SelectedChannel{Channel: store.RouteChannel{ID: 1, Enabled: true}, Account: store.Account{ID: 1, Status: "active"}, Site: store.Site{ID: 1, URL: a.URL, Platform: "new-api", Status: "active"}, TokenValue: "fixture", ActualModel: "fixture"}
+			next := selected
+			next.Channel.ID = 2
+			next.Site.URL = b.URL
+			var logs []proxy.ProxyLogEntry
+			SetUpstreamConfig(&UpstreamConfig{Router: &upstreamTestRouter{selected: selected, next: &next}, LogProxy: func(_ context.Context, e proxy.ProxyLogEntry) error { logs = append(logs, e); return nil }})
+			w := httptest.NewRecorder()
+			HandleClaudeMessages(w, makeProxyReq("POST", "/v1/messages", `{"model":"fixture","messages":[{"role":"user","content":"hi"}],"max_tokens":8}`))
+			if w.Code < 400 || first.Load() != 1 || second.Load() != 0 || len(logs) != 1 || logs[0].Status != "failed" || logs[0].TotalTokens == nil || *logs[0].TotalTokens != 7 {
+				t.Fatalf("status=%d hits=%d/%d logs=%+v", w.Code, first.Load(), second.Load(), logs)
+			}
+		})
 	}
 }

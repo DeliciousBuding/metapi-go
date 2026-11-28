@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/deliciousbuding/metapi-go/store"
@@ -24,7 +25,7 @@ type oauthAccountSiteRow struct {
 	SiteStatus   string `db:"site_status"`
 }
 
-func selectOAuthAccountSiteRows(db *store.DB, suffix string, args ...any) ([]oauthAccountSiteRow, error) {
+func selectOAuthAccountSiteRows(ctx context.Context, db *store.DB, suffix string, args ...any) ([]oauthAccountSiteRow, error) {
 	if db == nil {
 		return nil, fmt.Errorf("database not initialized")
 	}
@@ -38,7 +39,7 @@ func selectOAuthAccountSiteRows(db *store.DB, suffix string, args ...any) ([]oau
 		query += " " + suffix
 	}
 	var rows []oauthAccountSiteRow
-	if err := db.Select(&rows, query, args...); err != nil {
+	if err := db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -53,8 +54,12 @@ type OAuthRefreshCandidate struct {
 
 // ListOAuthRefreshCandidates returns all OAuth accounts and their parent-site
 // status using the same explicit projection as the admin connection list.
-func ListOAuthRefreshCandidates() ([]OAuthRefreshCandidate, error) {
-	rows, err := selectOAuthAccountSiteRows(store.GetDB(), "")
+func ListOAuthRefreshCandidates(db *store.DB) ([]OAuthRefreshCandidate, error) {
+	return ListOAuthRefreshCandidatesContext(context.Background(), db)
+}
+
+func ListOAuthRefreshCandidatesContext(ctx context.Context, db *store.DB) ([]OAuthRefreshCandidate, error) {
+	rows, err := selectOAuthAccountSiteRows(ctx, db, "")
 	if err != nil {
 		return nil, err
 	}

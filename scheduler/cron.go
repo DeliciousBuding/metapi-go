@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
+
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/robfig/cron/v3"
 )
@@ -50,42 +52,13 @@ func defaultStartupJitter(interval time.Duration) time.Duration {
 // per scheduler start / schedule update, giving load spreading + anti-
 // fingerprint behavior for daily tasks like check-in without a re-roll job.
 func RandomCronInWindow(start, end string) (string, error) {
-	startMin, err := parseHHMM(start)
+	startMin, endMin, err := schedulespec.WindowBounds(start, end)
 	if err != nil {
-		return "", fmt.Errorf("invalid window start %q: %w", start, err)
+		return "", err
 	}
-	endMin, err := parseHHMM(end)
-	if err != nil {
-		return "", fmt.Errorf("invalid window end %q: %w", end, err)
-	}
-	if startMin > endMin {
-		return "", fmt.Errorf("window start %s is after end %s", start, end)
-	}
-
 	span := endMin - startMin + 1 // inclusive
 	roll := startMin + rand.Intn(span)
 	return fmt.Sprintf("%d %d * * *", roll%60, roll/60), nil
-}
-
-// parseHHMM parses "HH:mm" (24h) into minutes since midnight. Zero-padded
-// hours/minutes are expected but single digits are tolerated.
-func parseHHMM(raw string) (int, error) {
-	raw = strings.TrimSpace(raw)
-	parts := strings.Split(raw, ":")
-	if len(parts) != 2 {
-		return 0, fmt.Errorf("expected HH:mm, got %q", raw)
-	}
-	var h, m int
-	if _, err := fmt.Sscanf(parts[0], "%d", &h); err != nil {
-		return 0, fmt.Errorf("bad hour %q", parts[0])
-	}
-	if _, err := fmt.Sscanf(parts[1], "%d", &m); err != nil {
-		return 0, fmt.Errorf("bad minute %q", parts[1])
-	}
-	if h < 0 || h > 23 || m < 0 || m > 59 {
-		return 0, fmt.Errorf("out of range %q", raw)
-	}
-	return h*60 + m, nil
 }
 
 // normalizeCronExpr auto-detects 5-field cron expressions (minute hour dom month dow)
@@ -186,30 +159,19 @@ func (cr *cronRunner) stop() {
 	}
 }
 
-// intervalRunner owns the ticker/stopCh/running boilerplate shared by the
-// fixed-interval schedulers (model-probe, site-announcement,
-// channel-recovery, usage-aggregation, oauth-refresh,
-// sub2api-refresh and the retention trio). Semantics:
-//   - Start creates a ticker, marks running, optionally fires the first run
-//     after a startup jitter delay (see defaultStartupJitter) in its own
-//     goroutine, then spawns the select loop (one goroutine per tick).
-//   - Every run (immediate or tick-fired) is tracked in wg so stop can
-//     drain in-flight runs instead of abandoning them.
-//   - The loop exits on stopCh close or ctx.Done; Stop is idempotent.
-type intervalRunner struct {
-	ticker  *time.Ticker
-	stopCh  chan struct{}
-	running bool
-	mu      sync.Mutex
-	// wg tracks in-flight runs so stop can wait for them to finish.
-	wg sync.WaitGroup
-	// jitter overrides the immediate-run startup delay; nil means
-	// defaultStartupJitter. Injectable so tests can pin the delay instead of
-	// depending on the random draw.
-	jitter func(interval time.Duration) time.Duration
+// Each generation owns its ticker and drain signal. Only its loop starts
+// workers, and the loop waits for them after it stops dispatching ticks.
+type intervalGeneration struct {
+	stop chan struct{}
+	done chan struct{}
 }
 
-// startupJitter resolves the immediate-run startup delay.
+type intervalRunner struct {
+	mu      sync.Mutex
+	current *intervalGeneration
+	jitter  func(time.Duration) time.Duration
+}
+
 func (r *intervalRunner) startupJitter(interval time.Duration) time.Duration {
 	if r.jitter != nil {
 		return r.jitter(interval)
@@ -217,106 +179,75 @@ func (r *intervalRunner) startupJitter(interval time.Duration) time.Duration {
 	return defaultStartupJitter(interval)
 }
 
-// start begins the tick loop. The run func is executed once per tick in its
-// own goroutine; when immediate is true it is also executed once right away,
-// delayed by a startup jitter (see defaultStartupJitter) so a full registry
-// start does not fire every scheduler in the same instant. All runs are
-// tracked by the drain WaitGroup. Returns nil when the runner is already
-// running.
 func (r *intervalRunner) start(ctx context.Context, interval time.Duration, immediate bool, run func()) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.running {
+	if r.current != nil {
 		return nil
 	}
-	// Boundary panic recovery: runs execute in bare goroutines (immediate
-	// run and every tick), so a panicking job would otherwise crash the
-	// whole process. Wrap once here so both paths are covered without
-	// per-job ceremony.
-	safeRun := func() { safeJob("interval-runner", run) }
-	r.ticker = time.NewTicker(interval)
-	r.stopCh = make(chan struct{})
-	r.running = true
-
+	g := &intervalGeneration{stop: make(chan struct{}), done: make(chan struct{})}
+	r.current = g
+	ticker := time.NewTicker(interval)
+	var first *time.Timer
+	var firstTick <-chan time.Time
 	if immediate {
-		// Safe to Add under the lock: stop only Waits after observing
-		// running==true under the same lock.
-		r.wg.Add(1)
-		delay := r.startupJitter(interval)
-		go func() {
-			defer r.wg.Done()
-			if delay > 0 {
-				timer := time.NewTimer(delay)
-				defer timer.Stop()
-				select {
-				case <-timer.C:
-				case <-r.stopCh:
-					// Stopped while waiting out the jitter delay: drop the
-					// run instead of starting work during shutdown.
-					return
-				}
-			}
-			safeRun()
-		}()
+		first = time.NewTimer(r.startupJitter(interval))
+		firstTick = first.C
 	}
-
 	go func() {
+		var workers sync.WaitGroup
+		defer close(g.done)
+		defer workers.Wait()
+		defer ticker.Stop()
+		if first != nil {
+			defer first.Stop()
+		}
 		for {
 			select {
-			case <-r.ticker.C:
-				r.launch(safeRun)
-			case <-r.stopCh:
-				return
 			case <-ctx.Done():
 				return
+			case <-g.stop:
+				return
+			case <-firstTick:
+				firstTick = nil
+			case <-ticker.C:
 			}
+			// Serialize dispatch with detach when a tick and stop become ready together.
+			r.mu.Lock()
+			if r.current != g || ctx.Err() != nil {
+				r.mu.Unlock()
+				return
+			}
+			workers.Go(func() { safeJob("interval-runner", run) })
+			r.mu.Unlock()
 		}
 	}()
-
 	return nil
 }
 
-// launch starts run in its own goroutine tracked by the drain WaitGroup.
-// The mutex serializes with stop so a late Add cannot race a Wait that
-// already observed zero in-flight runs; a tick dropped because stop won the
-// race is intended — stop means "no new runs".
-func (r *intervalRunner) launch(run func()) {
+// detach stops dispatch under the caller's lifecycle lock. Drain after
+// releasing any lock the in-flight job needs to finish.
+func (r *intervalRunner) detach() *intervalGeneration {
 	r.mu.Lock()
-	if !r.running {
-		r.mu.Unlock()
-		return
+	defer r.mu.Unlock()
+	g := r.current
+	if g != nil {
+		close(g.stop)
+		r.current = nil
 	}
-	r.wg.Add(1)
-	r.mu.Unlock()
-	go func() {
-		defer r.wg.Done()
-		run()
-	}()
+	return g
 }
 
-// stop halts the tick loop and waits (boundedly) for in-flight runs to
-// finish. Idempotent; returns nil when not running. The wait is capped by
-// stopDrainBudget so a stuck run cannot block shutdown forever.
-func (r *intervalRunner) stop() error {
-	r.mu.Lock()
-	if !r.running {
-		r.mu.Unlock()
+func (g *intervalGeneration) drain() error {
+	if g == nil {
 		return nil
 	}
-	r.running = false
-	r.ticker.Stop()
-	close(r.stopCh)
-	r.mu.Unlock()
-
-	drained := make(chan struct{})
-	go func() {
-		r.wg.Wait()
-		close(drained)
-	}()
 	select {
-	case <-drained:
+	case <-g.done:
 	case <-time.After(stopDrainBudget):
 		slog.Warn("interval runner stop: in-flight runs did not finish within budget", "budget", stopDrainBudget)
 	}
 	return nil
 }
+
+func (r *intervalRunner) stop() error { return r.detach().drain() }

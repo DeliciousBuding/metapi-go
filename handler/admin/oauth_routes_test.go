@@ -20,10 +20,6 @@ func setupOAuthRoutesTest(t *testing.T) (*store.DB, chi.Router) {
 	t.Helper()
 
 	db := sqlitetest.Open(t)
-	t.Cleanup(func() {
-		store.OverrideDB(nil)
-	})
-	store.OverrideDB(db)
 
 	// Isolate session store per test so state cannot leak across cases.
 	sessionStore := oauth.NewMemoryOAuthSessionStore()
@@ -45,7 +41,7 @@ func setupOAuthRoutesTest(t *testing.T) (*store.DB, chi.Router) {
 	t.Cleanup(func() { config.SetRuntime(nil) })
 
 	r := chi.NewRouter()
-	RegisterOauthRoutes(r, db.DB)
+	RegisterOauthRoutes(r, db)
 	return db, r
 }
 

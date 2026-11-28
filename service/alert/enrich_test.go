@@ -94,7 +94,7 @@ func TestEnrichAlertMessage_AccountScope(t *testing.T) {
 	seedEnrichChannel(t, db, gptRoute, gammaAccount, true)
 	seedEnrichChannel(t, db, claudeRoute, gammaAccount, true)
 
-	message := enrichAlertMessage(db.DB,
+	message := enrichAlertMessage(db,
 		"alice @ acme token is invalid or expired (jwt expired)",
 		alertEnrichmentScope{accountID: &failingAccount})
 
@@ -122,7 +122,7 @@ func TestEnrichAlertMessage_ExcludesOwnSiteAndDisabledChannels(t *testing.T) {
 	// Disabled channel on another site must NOT count.
 	seedEnrichChannel(t, db, route, betaAccount, false)
 
-	message := enrichAlertMessage(db.DB, "base line", alertEnrichmentScope{accountID: &failingAccount})
+	message := enrichAlertMessage(db, "base line", alertEnrichmentScope{accountID: &failingAccount})
 	if !strings.Contains(message, "Affected routes: gpt-*") {
 		t.Fatalf("missing affected routes: %q", message)
 	}
@@ -135,7 +135,7 @@ func TestEnrichAlertMessage_NoWiring(t *testing.T) {
 	db := setupAlertTestDB(t)
 	_, orphanAccount := seedEnrichSite(t, db, "acme", "alice")
 
-	message := enrichAlertMessage(db.DB, "base line", alertEnrichmentScope{accountID: &orphanAccount})
+	message := enrichAlertMessage(db, "base line", alertEnrichmentScope{accountID: &orphanAccount})
 	want := strings.Join([]string{
 		"base line",
 		"Affected routes: none",
@@ -161,7 +161,7 @@ func TestEnrichAlertMessage_Truncation(t *testing.T) {
 		seedEnrichChannel(t, db, routes[0], altAccount, true)
 	}
 
-	message := enrichAlertMessage(db.DB, "base line", alertEnrichmentScope{accountID: &failingAccount})
+	message := enrichAlertMessage(db, "base line", alertEnrichmentScope{accountID: &failingAccount})
 	if !strings.Contains(message, "Affected routes: r1, r2, r3 (5 routes in total)") {
 		t.Fatalf("expected truncated route list, got: %q", message)
 	}
@@ -184,7 +184,7 @@ func TestEnrichAlertMessage_ModelScope(t *testing.T) {
 	seedEnrichRoute(t, db, "gpt-disabled", false) // disabled — excluded from dispatch surface
 	seedEnrichChannel(t, db, globRoute, betaAccount, true)
 
-	message := enrichAlertMessage(db.DB, "model=gpt-4o, reason=all channels exhausted",
+	message := enrichAlertMessage(db, "model=gpt-4o, reason=all channels exhausted",
 		alertEnrichmentScope{model: "gpt-4o"})
 
 	want := strings.Join([]string{
@@ -202,7 +202,7 @@ func TestEnrichAlertMessage_ModelScopeNoMatch(t *testing.T) {
 	db := setupAlertTestDB(t)
 	seedEnrichRoute(t, db, "gpt-*", true)
 
-	message := enrichAlertMessage(db.DB, "base line", alertEnrichmentScope{model: "claude-3-opus"})
+	message := enrichAlertMessage(db, "base line", alertEnrichmentScope{model: "claude-3-opus"})
 	if !strings.Contains(message, "Affected routes: none") {
 		t.Fatalf("expected no matching routes, got: %q", message)
 	}
@@ -223,7 +223,7 @@ func TestEnrichAlertMessage_QueryFailureDegrades(t *testing.T) {
 	db.Close() // closed pool forces query errors
 
 	base := "原始消息"
-	got := enrichAlertMessage(db.DB, base, alertEnrichmentScope{model: "gpt-4o"})
+	got := enrichAlertMessage(db, base, alertEnrichmentScope{model: "gpt-4o"})
 	if got != base {
 		t.Fatalf("query failure must degrade to base, got %q", got)
 	}
@@ -240,7 +240,7 @@ func TestReportLowBalance_EnrichedEventMessage(t *testing.T) {
 
 	uname := "alice"
 	site := "acme"
-	ReportLowBalance(rt, db.DB, LowBalanceParams{
+	ReportLowBalance(rt, db, LowBalanceParams{
 		AccountID: accountID, Username: &uname, SiteName: &site,
 		Balance: 0.42, Threshold: 1.0,
 	})
@@ -276,7 +276,7 @@ func TestReportTokenExpired_EnrichedEventMessage(t *testing.T) {
 
 	uname := "alice"
 	site := "acme"
-	ReportTokenExpired(rt, db.DB, TokenExpiredParams{
+	ReportTokenExpired(rt, db, TokenExpiredParams{
 		AccountID: accountID, Username: &uname, SiteName: &site,
 		Detail: "jwt expired",
 	})
@@ -304,7 +304,7 @@ func TestReportProxyAllFailed_EnrichedEventMessage(t *testing.T) {
 	globRoute := seedEnrichRoute(t, db, "gpt-*", true)
 	seedEnrichChannel(t, db, globRoute, betaAccount, true)
 
-	ReportProxyAllFailed(rt, db.DB, ProxyAllFailedParams{
+	ReportProxyAllFailed(rt, db, ProxyAllFailedParams{
 		Model: "gpt-4o", Reason: "all channels exhausted",
 	})
 

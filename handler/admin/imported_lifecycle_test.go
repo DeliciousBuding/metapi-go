@@ -89,8 +89,8 @@ func TestUpstreamLifecycleDeleteAndReimport(t *testing.T) {
 					ids := lifecycleIDs(t, db)
 					id := ids[kind]
 					mux := chi.NewRouter()
-					RegisterUpstreamLifecycleRoutes(mux, db.DB)
-					RegisterTokenRoutesWithDeps(mux, db.DB, TokenRoutesDeps{})
+					RegisterUpstreamLifecycleRoutes(mux, db)
+					RegisterTokenRoutesWithDeps(mux, db, TokenRoutesDeps{})
 					path := fmt.Sprintf("/api/imported-upstreams/%ss/%d", kind, id)
 					if kind == upstream.KindChannel {
 						path = fmt.Sprintf("/api/imported-upstreams/%d", id)
@@ -170,7 +170,7 @@ func TestUpstreamLifecycleConfirmationGrowthAndRollback(t *testing.T) {
 			}
 			ids := lifecycleIDs(t, db)
 			mux := chi.NewRouter()
-			RegisterUpstreamLifecycleRoutes(mux, db.DB)
+			RegisterUpstreamLifecycleRoutes(mux, db)
 			path := fmt.Sprintf("/api/imported-upstreams/%d", ids[upstream.KindChannel])
 			before := lifecyclePreview(t, mux, path)
 			var nativeModel int64
@@ -238,7 +238,7 @@ func TestUpstreamLifecycleRouteKeysRemainClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			mux := chi.NewRouter()
-			RegisterUpstreamLifecycleRoutes(mux, db.DB)
+			RegisterUpstreamLifecycleRoutes(mux, db)
 			path := fmt.Sprintf("/api/imported-upstreams/groups/%d", ids[upstream.KindGroup])
 			preview := lifecyclePreview(t, mux, path)
 			if preview.Counts["downstreamKeys"] != 2 {
@@ -284,7 +284,7 @@ func TestUpstreamLifecycleReplacementRevisionHTTP(t *testing.T) {
 			if kind == "axonhub" {
 				full = []byte(backupFixtureAxonHubV14)
 			}
-			h := &backupHandler{db: db.DB}
+			h := &backupHandler{db: db}
 			commit := func(raw []byte, revision string) *httptest.ResponseRecorder {
 				req := httptest.NewRequest("POST", "/api/settings/backup/import", strings.NewReader(string(raw)))
 				req.Header.Set("X-External-Origin-Key", "lifecycle")

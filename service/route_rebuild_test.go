@@ -100,7 +100,7 @@ func TestRebuildTokenRoutesFromAvailability_AddsMatchingChannels(t *testing.T) {
 	}
 	groupRouteID, _ := res.LastInsertId()
 
-	stats, err := RebuildTokenRoutesFromAvailability(context.Background(), db.DB)
+	stats, err := RebuildTokenRoutesFromAvailability(context.Background(), db)
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestRebuildTokenRoutesFromAvailability_PreservesManualOverride(t *testing.T
 		t.Fatalf("token avail: %v", err)
 	}
 
-	stats, err := RebuildTokenRoutesFromAvailability(context.Background(), db.DB)
+	stats, err := RebuildTokenRoutesFromAvailability(context.Background(), db)
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestRebuildTokenRoutesFromAvailability_GroupSourcesExpandAtSelectTime(t *te
 		t.Fatalf("avail: %v", err)
 	}
 
-	if _, err := RebuildTokenRoutesFromAvailability(context.Background(), db.DB); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailability(context.Background(), db); err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
 
@@ -302,8 +302,6 @@ func TestRebuildTokenRoutesFromAvailability_GroupSourcesExpandAtSelectTime(t *te
 
 func TestRebuildRoutesBestEffort_ConcurrentSafe(t *testing.T) {
 	db := setupRouteRebuildDB(t)
-	SetRouteRebuildDB(db.DB)
-	t.Cleanup(func() { SetRouteRebuildDB(nil) })
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, _, tokenID := seedSiteAccountToken(t, db, "conc")
@@ -323,7 +321,7 @@ func TestRebuildRoutesBestEffort_ConcurrentSafe(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			RebuildRoutesBestEffort()
+			RebuildRoutesBestEffort(db)
 		}()
 	}
 	wg.Wait()
@@ -362,7 +360,7 @@ func TestPopulateRouteChannelsByModelPattern_InsertOnly(t *testing.T) {
 		t.Fatalf("manual: %v", err)
 	}
 
-	inserted, err := PopulateRouteChannelsByModelPattern(context.Background(), db.DB, routeID, "gpt-*")
+	inserted, err := PopulateRouteChannelsByModelPattern(context.Background(), db, routeID, "gpt-*")
 	if err != nil {
 		t.Fatalf("populate: %v", err)
 	}
@@ -404,7 +402,7 @@ func TestRebuildTokenRoutesFromAvailability_PreservesManualPriorityWeight(t *tes
 		t.Fatalf("avail: %v", err)
 	}
 
-	if _, err := RebuildTokenRoutesFromAvailability(context.Background(), db.DB); err != nil {
+	if _, err := RebuildTokenRoutesFromAvailability(context.Background(), db); err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
 

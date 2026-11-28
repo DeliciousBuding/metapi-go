@@ -3,12 +3,11 @@ package router
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/web"
 )
 
@@ -16,13 +15,10 @@ func TestGatewayUserManagementAuthenticationAndAudit(t *testing.T) {
 	dataDir := t.TempDir()
 	cfg := &config.Config{RequestBodyLimit: config.DefaultRequestBodyLimit, DataDir: dataDir}
 	const token = "gateway-user-router-fixture"
-	config.SetRuntime(&config.RuntimeSettings{AuthToken: token, DbType: store.DialectSQLite, DbUrl: filepath.Join(dataDir, "users.db")})
+	config.SetRuntime(&config.RuntimeSettings{AuthToken: token})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-	r := New(cfg, web.Dist)
+	db := sqlitetest.Open(t)
+	r := New(db, cfg, web.Dist)
 	call := func(method, path, body string, bearer, confirmation bool, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		if bearer {
@@ -69,14 +65,14 @@ func TestGatewayUserManagementAuthenticationAndAudit(t *testing.T) {
 		t.Fatalf("unconfirmed update: %d", w.Code)
 	}
 	var successes, rejections int
-	if err := store.GetDB().Get(&successes, `SELECT COUNT(*) FROM admin_audit_logs WHERE path = ? AND status = 201`, path); err != nil || successes != 1 {
+	if err := db.Get(&successes, `SELECT COUNT(*) FROM admin_audit_logs WHERE path = ? AND status = 201`, path); err != nil || successes != 1 {
 		t.Fatalf("create audit: %d %v", successes, err)
 	}
-	if err := store.GetDB().Get(&rejections, `SELECT COUNT(*) FROM admin_audit_logs WHERE path = ? AND status = 403`, path); err != nil || rejections != 1 {
+	if err := db.Get(&rejections, `SELECT COUNT(*) FROM admin_audit_logs WHERE path = ? AND status = 403`, path); err != nil || rejections != 1 {
 		t.Fatalf("reject audit: %d %v", rejections, err)
 	}
 	var exposed int
-	if err := store.GetDB().Get(&exposed, `SELECT COUNT(*) FROM admin_audit_logs WHERE actor LIKE ? OR path LIKE ?`, "%"+token+"%", "%"+token+"%"); err != nil || exposed != 0 {
+	if err := db.Get(&exposed, `SELECT COUNT(*) FROM admin_audit_logs WHERE actor LIKE ? OR path LIKE ?`, "%"+token+"%", "%"+token+"%"); err != nil || exposed != 0 {
 		t.Fatalf("credential exposure: %d %v", exposed, err)
 	}
 }

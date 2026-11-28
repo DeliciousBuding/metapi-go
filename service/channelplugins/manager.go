@@ -9,13 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/sync/singleflight"
 	"slices"
 	"sync"
 
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
+	"golang.org/x/sync/singleflight"
 )
 
 var (
@@ -30,13 +29,35 @@ type cached struct {
 }
 
 type Manager struct {
-	db        sqlx.ExtContext
+	db *store.DB
+	*programResolver
+}
+
+// A resolver reads installed programs through the pool or an existing catalog transaction.
+type programResolver struct {
+	reader    store.RowGetter
 	mu        sync.Mutex
 	cache     map[string]cached
 	compiling singleflight.Group
 }
 
-func New(db sqlx.ExtContext) *Manager { return &Manager{db: db, cache: map[string]cached{}} }
+func New(db *store.DB) *Manager {
+	if db == nil {
+		return &Manager{}
+	}
+	return &Manager{db: db, programResolver: newProgramResolver(db)}
+}
+
+func newProgramResolver(reader store.RowGetter) *programResolver {
+	return &programResolver{reader: reader, cache: map[string]cached{}}
+}
+
+func (m *Manager) resolver() *programResolver {
+	if m == nil {
+		return nil
+	}
+	return m.programResolver
+}
 
 type Invocation struct {
 	Program  *channelplugin.Program
@@ -44,11 +65,11 @@ type Invocation struct {
 	Revision int64
 }
 
-func (m *Manager) program(ctx context.Context, key string) (*channelplugin.Program, int64, error) {
-	if m == nil || m.db == nil {
+func (m *programResolver) program(ctx context.Context, key string) (*channelplugin.Program, int64, error) {
+	if m == nil || m.reader == nil {
 		return nil, 0, ErrUnavailable
 	}
-	row, err := store.LoadChannelPlugin(ctx, m.db, key)
+	row, err := store.LoadChannelPlugin(ctx, m.reader, key)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !row.Enabled {
 		return nil, 0, ErrUnavailable
 	}
@@ -91,6 +112,10 @@ func (m *Manager) program(ctx context.Context, key string) (*channelplugin.Progr
 }
 
 func (m *Manager) Resolve(ctx context.Context, bindings []store.DirectPluginBinding, protocol string) ([]Invocation, error) {
+	return m.resolver().resolve(ctx, bindings, protocol)
+}
+
+func (m *programResolver) resolve(ctx context.Context, bindings []store.DirectPluginBinding, protocol string) ([]Invocation, error) {
 	var out []Invocation
 	for _, binding := range bindings {
 		if !slices.Contains(binding.Protocols, protocol) {
@@ -115,11 +140,11 @@ func (m *Manager) Resolve(ctx context.Context, bindings []store.DirectPluginBind
 	return out, nil
 }
 
-func ValidateBindings(ctx context.Context, db sqlx.ExtContext, config store.DirectRequestConfig, endpoints store.DirectEndpoints) error {
+func ValidateBindings(ctx context.Context, db store.RowGetter, config store.DirectRequestConfig, endpoints store.DirectEndpoints) error {
 	if err := config.ValidateEndpoints(endpoints); err != nil {
 		return err
 	}
-	m := New(db)
+	m := newProgramResolver(db)
 	if config.Provider != nil {
 		p, _, _, err := m.providerProgram(ctx, *config.Provider)
 		if err != nil {
@@ -131,7 +156,7 @@ func ValidateBindings(ctx context.Context, db sqlx.ExtContext, config store.Dire
 	}
 	for _, binding := range config.Plugins {
 		for _, protocol := range binding.Protocols {
-			if _, err := m.Resolve(ctx, []store.DirectPluginBinding{binding}, protocol); err != nil {
+			if _, err := m.resolve(ctx, []store.DirectPluginBinding{binding}, protocol); err != nil {
 				return err
 			}
 		}
@@ -157,15 +182,24 @@ func (i DriverInvocation) Fingerprint() string {
 }
 
 func (m *Manager) DescribeProvider(ctx context.Context, binding store.DirectProviderBinding) (channelplugin.Manifest, string, error) {
-	p, _, _, err := m.providerProgram(ctx, binding)
+	p, _, _, err := m.resolver().providerProgram(ctx, binding)
 	if err != nil {
 		return channelplugin.Manifest{}, "", err
 	}
 	return p.Manifest(), p.Fingerprint(), nil
 }
 
+// ProviderFingerprint checks the installed program in the catalog writer's transaction.
+func ProviderFingerprint(ctx context.Context, reader store.RowGetter, binding store.DirectProviderBinding) (string, error) {
+	p, _, _, err := newProgramResolver(reader).providerProgram(ctx, binding)
+	if err != nil {
+		return "", err
+	}
+	return p.Fingerprint(), nil
+}
+
 func (m *Manager) ResolveCatalog(ctx context.Context, binding store.DirectProviderBinding, kind string) (DriverInvocation, error) {
-	p, revision, options, err := m.providerProgram(ctx, binding)
+	p, revision, options, err := m.resolver().providerProgram(ctx, binding)
 	if err != nil {
 		return DriverInvocation{}, err
 	}
@@ -207,7 +241,7 @@ func (m *Manager) ResolveDriver(ctx context.Context, binding store.DirectProvide
 	if !slices.Contains(binding.Protocols, protocol) {
 		return DriverInvocation{}, ErrBinding
 	}
-	p, revision, options, err := m.providerProgram(ctx, binding)
+	p, revision, options, err := m.resolver().providerProgram(ctx, binding)
 	if err != nil {
 		return DriverInvocation{}, err
 	}
@@ -220,7 +254,7 @@ func (m *Manager) ResolveDriver(ctx context.Context, binding store.DirectProvide
 	return DriverInvocation{revision, p, protocol, credentialKind, options}, nil
 }
 
-func (m *Manager) providerProgram(ctx context.Context, binding store.DirectProviderBinding) (*channelplugin.Program, int64, map[string]json.RawMessage, error) {
+func (m *programResolver) providerProgram(ctx context.Context, binding store.DirectProviderBinding) (*channelplugin.Program, int64, map[string]json.RawMessage, error) {
 	if (store.DirectRequestConfig{Provider: &binding}).Validate() != nil {
 		return nil, 0, nil, ErrBinding
 	}

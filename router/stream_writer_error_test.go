@@ -40,7 +40,7 @@ func TestStreamFlushFailureThroughProductionMiddleware(t *testing.T) {
 				}
 			}))
 			if withLifecycle {
-				inner = proxyhandler.RequestLifecycle(inner)
+				inner = proxyhandler.RequestLifecycle(nil)(inner)
 			}
 			handler := RequestLogger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				inner.ServeHTTP(w, r)

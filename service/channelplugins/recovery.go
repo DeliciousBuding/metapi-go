@@ -11,7 +11,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin/contract"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 var ErrVersionNotReferenced = errors.New("channel_plugin_version_not_referenced")
@@ -28,7 +27,7 @@ type ArchivedVersion struct {
 // Listing reads metadata only and includes missing programs referenced by tasks.
 // Availability means a stored archive exists, not that it is executable or that
 // current channel/credential eligibility allows a new operation.
-func ListArchivedVersions(ctx context.Context, db *sqlx.DB) ([]ArchivedVersion, error) {
+func ListArchivedVersions(ctx context.Context, db *store.DB) ([]ArchivedVersion, error) {
 	// A read snapshot must not hold the plugin/catalog write lock while scanning
 	// task references. PostgreSQL's default READ COMMITTED has per-query snapshots.
 	var options *sql.TxOptions
@@ -83,7 +82,7 @@ func ListArchivedVersions(ctx context.Context, db *sqlx.DB) ([]ArchivedVersion, 
 // in the ordinary bounded compiler. It neither installs/enables a plugin nor
 // substitutes the current program, rewrites task identities, or repairs corrupt
 // immutable rows. Restoration is limited to missing, persisted task references.
-func RestoreArchivedVersion(ctx context.Context, db *sqlx.DB, key, fingerprint, source string) error {
+func RestoreArchivedVersion(ctx context.Context, db *store.DB, key, fingerprint, source string) error {
 	if !contract.ValidKey(key) || !contract.ValidFingerprint(fingerprint) {
 		return ErrBinding
 	}

@@ -24,17 +24,19 @@ Go 网关，React SPA 预构建后嵌入单个服务端二进制。
   移除旧路径。具体方法见[贡献规范](CONTRIBUTING.md#重构与审查)。
 - 保行为重构保留错误类型、发生时点、默认值和 wire 输出；bug 修复与能力变化
   分别验证。跨层修改核对生产者、存储和消费者。
-- 信任边界校验输入；内部失败按既有错误契约处理。有依据的兼容和 best-effort
-  行为在所属模块说明。
-- 保留其他任务的 WIP。使用短命分支；并发工作在独立 worktree 进行，
+- 信任边界校验输入，内部失败按既有错误契约处理。文件、配置、JSON 或 Header
+  读取或解析失败时保留错误。访问控制拒绝请求，
+  用量和健康状态报告未知，避免把错误解释成空白名单、零消耗或健康。
+  有依据的兼容和 best-effort 行为在所属模块说明。
+- 每个独立改动使用一个短命分支和 worktree。提交前用 `git status --short` 和
+  `git diff --stat` 核对改动范围，保留其他任务的 WIP；
   不为集成本任务切换或修改主工作树；合并后移除对应 worktree 与本地分支。
 
 ## 验证与交付
 
-- push 前运行 `bash .githooks/pre-push-project </dev/null`：按影响面验证规则与
-  变更行为；共享配置、依赖、门禁及未知影响范围自动回退全量。
-  `bash .githooks/pre-push-project --full </dev/null` 保留完整本地检查，
-  master push 执行完整集成验证；发布须绑定精确 commit 的成功主线验证。
+- push 前运行 `bash .githooks/pre-push-project </dev/null` 验证静态检查和编译，
+  `--full` 保留完整本地检查。PR 和 master push 使用轻量门禁；Nightly 定时或
+  手动执行全量集成测试。发布须绑定精确 commit 的成功全量验证。
   CI 是复核，不替代适用的本地验证，也不作为调试环境。
   这是 coding agent 的执行要求；公共贡献者的可选 hook 和环境例外见
   [贡献规范](CONTRIBUTING.md#本地验证)，不要求其安装个人工具链。
@@ -52,7 +54,8 @@ Go 网关，React SPA 预构建后嵌入单个服务端二进制。
 | 任务 | 权威来源 |
 | --- | --- |
 | 查找文档 | [文档地图](docs/README.md) |
-| 修改后端职责或依赖 | [架构](docs/architecture.md)、[依赖门禁](docs/package_boundary_test.go)、[后端契约](docs/internal/design/BACKEND.md) |
+| 修改后端职责或依赖 | [架构](docs/architecture.md)、[依赖与耦合门禁](docs/package_boundary_test.go) / [`coupling_ratchet_test.go`](docs/coupling_ratchet_test.go)、[后端契约](docs/internal/design/BACKEND.md) |
+| 修改 Direct 渠道、插件或备份导入 | [子系统契约](docs/internal/subsystems/direct-channels-and-import.md) |
 | 修改前端 | [前端规则](web/AGENTS.md) |
 | 修改 API、配置或迁移 | [API](docs/api.md)、[配置](docs/configuration.md)、[迁移](docs/migration.md)；环境变量变化同步 `.env.example` |
 | 重构、测试或 lint | [贡献规范](CONTRIBUTING.md)、[测试策略](docs/testing.md)；机械规则由工具配置和可执行检查维护 |

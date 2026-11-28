@@ -14,14 +14,21 @@ import (
 // Per-IP token-bucket rate limiter with periodic cleanup.
 //
 // Each IP gets its own *rate.Limiter. Idle entries older than 5 minutes
-// are removed by a background goroutine.
+// are removed on subsequent requests.
 // ---------------------------------------------------------------------------
 
+// At capacity, preserve existing budgets and deny untracked clients until the
+// next sweep frees space. A burst of new IPs cannot reset a live IP's quota.
+const maxRateLimitEntries = 65_536
+const rateLimitSweepInterval = time.Minute
+const rateLimitIdleTTL = 5 * time.Minute
+
 type ipRateLimiter struct {
-	mu       sync.Mutex
-	limiters map[string]*rateLimiterEntry
-	rps      rate.Limit
-	burst    int
+	nextSweep time.Time
+	mu        sync.Mutex
+	limiters  map[string]*rateLimiterEntry
+	rps       rate.Limit
+	burst     int
 }
 
 type rateLimiterEntry struct {
@@ -30,28 +37,10 @@ type rateLimiterEntry struct {
 }
 
 func newIPRateLimiter(rps, burst int) *ipRateLimiter {
-	rl := &ipRateLimiter{
+	return &ipRateLimiter{
 		limiters: make(map[string]*rateLimiterEntry),
 		rps:      rate.Limit(rps),
 		burst:    burst,
-	}
-	go rl.cleanupLoop()
-	return rl
-}
-
-// cleanupLoop runs every minute and evicts IP entries that have not been
-// seen for more than 5 minutes.
-func (rl *ipRateLimiter) cleanupLoop() {
-	ticker := time.NewTicker(1 * time.Minute)
-	defer ticker.Stop()
-	for range ticker.C {
-		rl.mu.Lock()
-		for ip, entry := range rl.limiters {
-			if time.Since(entry.lastSeen) > 5*time.Minute {
-				delete(rl.limiters, ip)
-			}
-		}
-		rl.mu.Unlock()
 	}
 }
 
@@ -60,14 +49,27 @@ func (rl *ipRateLimiter) cleanupLoop() {
 // Returns true if the request is allowed.
 func (rl *ipRateLimiter) allow(ip string) bool {
 	rl.mu.Lock()
+	now := time.Now()
+	if !now.Before(rl.nextSweep) {
+		for key, entry := range rl.limiters {
+			if now.Sub(entry.lastSeen) > rateLimitIdleTTL {
+				delete(rl.limiters, key)
+			}
+		}
+		rl.nextSweep = now.Add(rateLimitSweepInterval)
+	}
 	entry, exists := rl.limiters[ip]
 	if !exists {
+		if len(rl.limiters) >= maxRateLimitEntries {
+			rl.mu.Unlock()
+			return false
+		}
 		entry = &rateLimiterEntry{
 			limiter: rate.NewLimiter(rl.rps, rl.burst),
 		}
 		rl.limiters[ip] = entry
 	}
-	entry.lastSeen = time.Now()
+	entry.lastSeen = now
 	rl.mu.Unlock()
 	return entry.limiter.Allow()
 }
@@ -154,7 +156,7 @@ func OAuthRateLimit(rps, burst int) func(http.Handler) http.Handler {
 // naturally provides Limit/Remaining/Reset values that map 1:1 to the
 // conventional rate-limit response headers.
 //
-// In-memory only (sync.Mutex + map). Idle entries are evicted every minute.
+// In-memory only (sync.Mutex + map). Requests sweep idle entries at most once per minute.
 // ---------------------------------------------------------------------------
 
 // fixedWindowRateLimitResult holds the outcome of a fixed-window rate check.
@@ -169,10 +171,11 @@ type fixedWindowRateLimitResult struct {
 // window. Each IP gets its own {count, resetAt} entry. When the current time
 // passes resetAt, the window rolls over (count resets to 0, resetAt advances).
 type fixedWindowIPRateLimiter struct {
-	mu      sync.Mutex
-	windows map[string]*fixedWindowEntry
-	limit   int
-	window  time.Duration
+	nextSweep time.Time
+	mu        sync.Mutex
+	windows   map[string]*fixedWindowEntry
+	limit     int
+	window    time.Duration
 }
 
 type fixedWindowEntry struct {
@@ -184,29 +187,10 @@ type fixedWindowEntry struct {
 // at most limit requests per window per IP. A limit <= 0 means the limiter is
 // disabled and allow() always returns Allowed=true.
 func newFixedWindowIPRateLimiter(limit int) *fixedWindowIPRateLimiter {
-	rl := &fixedWindowIPRateLimiter{
+	return &fixedWindowIPRateLimiter{
 		windows: make(map[string]*fixedWindowEntry),
 		limit:   limit,
 		window:  time.Minute,
-	}
-	go rl.cleanupLoop()
-	return rl
-}
-
-// cleanupLoop evicts idle IP entries older than 5 minutes, mirroring the
-// token-bucket limiter's eviction policy.
-func (rl *fixedWindowIPRateLimiter) cleanupLoop() {
-	ticker := time.NewTicker(1 * time.Minute)
-	defer ticker.Stop()
-	for range ticker.C {
-		rl.mu.Lock()
-		now := time.Now()
-		for ip, entry := range rl.windows {
-			if now.After(entry.resetAt.Add(5 * time.Minute)) {
-				delete(rl.windows, ip)
-			}
-		}
-		rl.mu.Unlock()
 	}
 }
 
@@ -220,7 +204,18 @@ func (rl *fixedWindowIPRateLimiter) allow(ip string) fixedWindowRateLimitResult 
 	defer rl.mu.Unlock()
 
 	now := time.Now()
+	if !now.Before(rl.nextSweep) {
+		for key, entry := range rl.windows {
+			if now.Sub(entry.resetAt) > rateLimitIdleTTL {
+				delete(rl.windows, key)
+			}
+		}
+		rl.nextSweep = now.Add(rateLimitSweepInterval)
+	}
 	entry, exists := rl.windows[ip]
+	if !exists && len(rl.windows) >= maxRateLimitEntries {
+		return fixedWindowRateLimitResult{Limit: rl.limit, ResetAt: rl.nextSweep}
+	}
 	if !exists || now.After(entry.resetAt) {
 		entry = &fixedWindowEntry{count: 0, resetAt: now.Add(rl.window)}
 		rl.windows[ip] = entry

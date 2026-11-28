@@ -42,12 +42,12 @@ func TestProviderDriverCannotShadowModelOrDropOutputCaps(t *testing.T) {
 			if change == "endpoint-escape" {
 				source = strings.Replace(channelProviderSource, `path:"/provider/generate"`, `path:"/other-operation"`, 1)
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "driver", Protocols: []string{"chat"}}}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, binding)
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			w := httptest.NewRecorder()
 			directMediaRouter().ServeHTTP(w, makeProxyReq("POST", "/v1/chat/completions", `{"model":"client-alias","messages":[{"role":"user","content":"hello"}],"max_tokens":16}`))
 			if w.Code != 502 || calls.Load() != 0 {
@@ -79,14 +79,14 @@ func TestInstalledProviderDriverActualHTTPJSONAndSSE(t *testing.T) {
 			defer up.Close()
 			endpoints := store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: up.URL + "/provider/generate", Auth: store.DirectAuthBearer}}
 			db, logs := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", endpoints, store.DirectProtocolChat, "")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", channelProviderSource, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", channelProviderSource, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "driver", Protocols: []string{"chat"}, Options: map[string]json.RawMessage{"mode": json.RawMessage(`"custom"`)}}}
 			if _, err := db.Exec(db.Rebind(`UPDATE upstream_channels SET request_config=?`), binding); err != nil {
 				t.Fatal(err)
 			}
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			for _, stream := range []bool{false, true} {
 				w := httptest.NewRecorder()
 				directMediaRouter().ServeHTTP(w, makeProxyReq("POST", "/v1/chat/completions", fmt.Sprintf(`{"model":"client-alias","messages":[{"role":"user","content":"hello"}],"seed":9007199254740993,"stream":%t}`, stream)))
@@ -95,7 +95,7 @@ func TestInstalledProviderDriverActualHTTPJSONAndSSE(t *testing.T) {
 				}
 				platformUsage(t, logs, "success", 7, 2)
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", channelProviderSource, false, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", channelProviderSource, false, 1); err != nil {
 				t.Fatal(err)
 			}
 			w := httptest.NewRecorder()
@@ -129,14 +129,14 @@ func TestInstalledChannelPluginActualHTTPJSONAndSSE(t *testing.T) {
 			defer up.Close()
 			endpoints := store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: up.URL + "/v1/chat/completions", Auth: store.DirectAuthBearer}}
 			db, logs := installPlatformHTTPRuntime(t, dialect, "custom", "provider-model", endpoints, store.DirectProtocolChat, "")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "fixture", channelPluginSource, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "fixture", channelPluginSource, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			config := store.DirectRequestConfig{Plugins: []store.DirectPluginBinding{{Key: "fixture", Protocols: []string{"chat"}, Options: map[string]json.RawMessage{"mode": json.RawMessage(`"custom"`)}}}}
 			if _, err := db.Exec(db.Rebind(`UPDATE upstream_channels SET request_config=?`), config); err != nil {
 				t.Fatal(err)
 			}
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			for _, stream := range []bool{false, true} {
 				r := makeProxyReq(http.MethodPost, "/v1/chat/completions", fmt.Sprintf(`{"model":"client-alias","messages":[{"role":"user","content":"hello"}],"seed":9007199254740993,"stream":%t}`, stream))
 				w := httptest.NewRecorder()
@@ -149,7 +149,7 @@ func TestInstalledChannelPluginActualHTTPJSONAndSSE(t *testing.T) {
 				}
 				platformUsage(t, logs, "success", 7, 2)
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "fixture", channelPluginSource, false, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "fixture", channelPluginSource, false, 1); err != nil {
 				t.Fatal(err)
 			}
 			w := httptest.NewRecorder()
@@ -200,14 +200,14 @@ func TestChannelPluginFailureAfterDispatchDoesNotReplay(t *testing.T) {
 			config.Set(&next)
 			t.Cleanup(func() { config.Set(previous) })
 			source := `export const meta={apiVersion:1,key:"fixture",name:"Fixture",version:"1.0.0",protocols:["chat"],hooks:["response","event"]};export function response(){throw new Error("synthetic-private-exception");}export function event(){throw new Error("synthetic-private-exception");}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "fixture", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "fixture", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectRequestConfig{Plugins: []store.DirectPluginBinding{{Key: "fixture", Protocols: []string{"chat"}}}}
 			if _, err := db.Exec(db.Rebind(`UPDATE upstream_channels SET request_config=?`), binding); err != nil {
 				t.Fatal(err)
 			}
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			w := httptest.NewRecorder()
 			directMediaRouter().ServeHTTP(w, makeProxyReq("POST", "/v1/chat/completions", fmt.Sprintf(`{"model":"client-alias","messages":[{"role":"user","content":"hello"}],"stream":%t}`, stream)))
 			if dispatched.Load() != 1 || strings.Contains(w.Body.String(), "synthetic-private-exception") {

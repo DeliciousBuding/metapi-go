@@ -81,7 +81,7 @@ func TestProviderAsyncImageStreamPublishesPartialBeforeCompletion(t *testing.T) 
 				endpoint.URL = supplier.URL + strings.TrimPrefix(path, "/v1")
 				db := installDirectMediaRuntime(t, dialect, endpoints, mask, "")
 				source := strings.ReplaceAll(streamingImageModule, "imageGeneration", protocol)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "image-operation", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				requestConfig := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "image-operation", Protocols: []string{protocol}, ImageQueries: map[string]store.DirectImageQueryEndpoint{protocol: {URL: supplier.URL + "/tasks/{taskId}", Auth: store.DirectAuthBearer}}}}
@@ -89,7 +89,7 @@ func TestProviderAsyncImageStreamPublishesPartialBeforeCompletion(t *testing.T) 
 					t.Fatal(err)
 				}
 				cfg := getUpstreamConfig()
-				cfg.ChannelPlugins = channelplugins.New(db.DB)
+				cfg.ChannelPlugins = channelplugins.New(db)
 				logs := make(chan proxy.ProxyLogEntry, 1)
 				cfg.LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error { logs <- entry; return nil }
 				downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +262,7 @@ func TestProviderImageStreamFailuresKeepOneSubmissionAndRawUsage(t *testing.T) {
 			if mode == "out-of-order" {
 				source = strings.Replace(source, `index:0`, `index:1`, 1)
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "image-operation", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			settings := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "image-operation", Protocols: []string{"imageGeneration"}, ImageQueries: map[string]store.DirectImageQueryEndpoint{"imageGeneration": {URL: vendor.URL + "/tasks/{taskId}", Auth: store.DirectAuthBearer}}}}
@@ -270,7 +270,7 @@ func TestProviderImageStreamFailuresKeepOneSubmissionAndRawUsage(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg := getUpstreamConfig()
-			cfg.ChannelPlugins = channelplugins.New(db.DB)
+			cfg.ChannelPlugins = channelplugins.New(db)
 			var entries []proxy.ProxyLogEntry
 			cfg.LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error { entries = append(entries, entry); return nil }
 			body := `{"model":"client-alias","prompt":"fixture","stream":true,"partial_images":1}`

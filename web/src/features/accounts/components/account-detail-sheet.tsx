@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary -- display-name fallback uses chained ternary */
 // metapi-go features/accounts/components — account detail side sheet.
 // Shows account metadata + the embedded TokensPanel (tokens sub-module).
 // Mirrors the legacy metapi design where tokens live inside account detail,
@@ -44,6 +43,14 @@ interface AccountDetailSheetProps {
   account: Account | null
   open: boolean
   onOpenChange: (open: boolean) => void
+}
+
+function checkinLabel(account: Account) {
+  if (!account.capabilities?.canCheckin)
+    return 'accounts.detail.checkinUnsupported'
+  return account.checkinEnabled
+    ? 'accounts.detail.checkinOn'
+    : 'accounts.detail.checkinOff'
 }
 
 export function AccountDetailSheet({
@@ -178,11 +185,7 @@ export function AccountDetailSheet({
               {formatCurrency(account.todaySpend)}
             </DetailField>
             <DetailField label={t('accounts.detail.checkin')}>
-              {account.capabilities?.canCheckin
-                ? account.checkinEnabled
-                  ? t('accounts.detail.checkinOn')
-                  : t('accounts.detail.checkinOff')
-                : t('accounts.detail.checkinUnsupported')}
+              {t(checkinLabel(account))}
             </DetailField>
             <DetailField
               label={t('accounts.detail.lastBalanceRefresh')}

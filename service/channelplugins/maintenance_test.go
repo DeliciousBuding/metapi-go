@@ -33,7 +33,7 @@ func maintenanceFixture(t *testing.T, db *store.DB) channelplugins.MaintenanceVe
 
 func maintenancePlan(t *testing.T, db *store.DB, version channelplugins.MaintenanceVersion) channelplugins.MaintenancePlan {
 	t.Helper()
-	plan, err := channelplugins.InspectMaintenancePlan(t.Context(), db.DB, []channelplugins.MaintenanceVersion{version}, []string{"video_direct_maintenance"})
+	plan, err := channelplugins.InspectMaintenancePlan(t.Context(), db, []channelplugins.MaintenanceVersion{version}, []string{"video_direct_maintenance"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestOfflineMaintenanceLegacyArchiveAndPendingCapture(t *testing.T) {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
 			version := maintenanceFixture(t, db)
-			installed, err := channelplugins.Save(t.Context(), db.DB, "prune", pruneModule, true, 0)
+			installed, err := channelplugins.Save(t.Context(), db, "prune", pruneModule, true, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,13 +70,13 @@ func TestOfflineMaintenanceLegacyArchiveAndPendingCapture(t *testing.T) {
 			if strings.Contains(string(raw), "private-") || strings.Contains(string(raw), "private.example") || strings.Contains(string(raw), "export") || len(plan.Captures[0].SnapshotSHA256) != 64 {
 				t.Fatal("inspect exposed private program/task data")
 			}
-			if err = channelplugins.PruneArchivedVersion(t.Context(), db.DB, version.Key, version.Fingerprint); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
+			if err = channelplugins.PruneArchivedVersion(t.Context(), db, version.Key, version.Fingerprint); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
 				t.Fatalf("online deletion was expanded: %v", err)
 			}
-			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, true, false); !errors.Is(err, channelplugins.ErrMaintenanceOffline) {
+			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db, plan, true, false); !errors.Is(err, channelplugins.ErrMaintenanceOffline) {
 				t.Fatalf("missing offline acknowledgement: %v", err)
 			}
-			result, err := channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, false, false)
+			result, err := channelplugins.MaintainArchivedVersions(t.Context(), db, plan, false, false)
 			if err != nil || result.Applied || result.Archives != 1 || result.Captures != 1 {
 				t.Fatalf("check: %+v %v", result, err)
 			}
@@ -86,23 +86,23 @@ func TestOfflineMaintenanceLegacyArchiveAndPendingCapture(t *testing.T) {
 			if _, err = db.Exec(`INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,direct_identity) SELECT 'video_direct_completed','vendor-completed','','',direct_identity FROM proxy_video_tasks WHERE public_id='video_direct_maintenance'`); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, true, true); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
+			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db, plan, true, true); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
 				t.Fatalf("completed reference ignored: %v", err)
 			}
 			assertMaintenanceRows(t, db, 1, 1)
 			if _, err = db.Exec(`DELETE FROM proxy_video_tasks WHERE public_id='video_direct_completed'`); err != nil {
 				t.Fatal(err)
 			}
-			result, err = channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, true, true)
+			result, err = channelplugins.MaintainArchivedVersions(t.Context(), db, plan, true, true)
 			if err != nil || !result.Applied || result.Archives != 1 || result.Captures != 1 {
 				t.Fatalf("apply: %+v %v", result, err)
 			}
 			assertMaintenanceRows(t, db, 0, 0)
-			current, err := store.LoadChannelPlugin(t.Context(), db.DB, "prune")
+			current, err := store.LoadChannelPlugin(t.Context(), db, "prune")
 			if err != nil || current != installed {
 				t.Fatal("maintenance altered the current installation")
 			}
-			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, true, true); err == nil {
+			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db, plan, true, true); err == nil {
 				t.Fatal("stale one-shot plan claimed new success")
 			}
 			// A legacy program with no task references can be reclaimed without
@@ -112,10 +112,10 @@ func TestOfflineMaintenanceLegacyArchiveAndPendingCapture(t *testing.T) {
 				t.Fatal(err)
 			}
 			archiveOnly := channelplugins.MaintenancePlan{Archives: []channelplugins.MaintenanceVersion{version}}
-			if err = channelplugins.PruneArchivedVersion(t.Context(), db.DB, version.Key, version.Fingerprint); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
+			if err = channelplugins.PruneArchivedVersion(t.Context(), db, version.Key, version.Fingerprint); !errors.Is(err, channelplugins.ErrVersionNotPrunable) {
 				t.Fatalf("legacy online contract changed: %v", err)
 			}
-			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db.DB, archiveOnly, true, true); err != nil {
+			if _, err = channelplugins.MaintainArchivedVersions(t.Context(), db, archiveOnly, true, true); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -146,7 +146,7 @@ func TestOfflineMaintenanceRejectsChangedAndUnsettledSelection(t *testing.T) {
 					if _, err := db.Exec(query); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, true, true); err == nil {
+					if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db, plan, true, true); err == nil {
 						t.Fatal("changed or corrupt row was reclaimed")
 					}
 					assertMaintenanceRows(t, db, 1, 1)
@@ -165,13 +165,13 @@ func TestOfflineMaintenanceRejectsChangedAndUnsettledSelection(t *testing.T) {
 				{Captures: []channelplugins.MaintenanceCapture{{ID: "../unrelated", SnapshotSHA256: strings.Repeat("0", 64)}}},
 				{Archives: []channelplugins.MaintenanceVersion{{Key: "prune", Fingerprint: "invalid"}}},
 			} {
-				if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db.DB, invalid, true, true); !errors.Is(err, channelplugins.ErrMaintenancePlan) {
+				if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db, invalid, true, true); !errors.Is(err, channelplugins.ErrMaintenancePlan) {
 					t.Fatalf("invalid plan accepted: %v", err)
 				}
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			if _, err := channelplugins.MaintainArchivedVersions(ctx, db.DB, plan, true, true); err == nil {
+			if _, err := channelplugins.MaintainArchivedVersions(ctx, db, plan, true, true); err == nil {
 				t.Fatal("canceled maintenance succeeded")
 			}
 			assertMaintenanceRows(t, db, 1, 1)
@@ -192,10 +192,10 @@ func TestOfflineMaintenanceCommitFailurePreservesCaptureAndArchive(t *testing.T)
 			if _, err := db.Exec(`INSERT INTO maintenance_guard(fp) VALUES(?)`, version.Fingerprint); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, false, false); err != nil {
+			if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db, plan, false, false); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db.DB, plan, true, true); err == nil {
+			if _, err := channelplugins.MaintainArchivedVersions(t.Context(), db, plan, true, true); err == nil {
 				t.Fatal("deferred FK commit failure was hidden")
 			}
 			assertMaintenanceRows(t, db, 1, 1)
@@ -231,7 +231,7 @@ func TestOfflineMaintenanceRechecksLateConfirmationAcrossConnections(t *testing.
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { _, err := channelplugins.MaintainArchivedVersions(ctx, peer.DB, plan, true, true); done <- err }()
+			go func() { _, err := channelplugins.MaintainArchivedVersions(ctx, peer, plan, true, true); done <- err }()
 			select {
 			case err := <-done:
 				t.Fatalf("maintenance escaped pending row lock: %v", err)

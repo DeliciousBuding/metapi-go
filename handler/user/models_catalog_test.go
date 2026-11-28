@@ -14,7 +14,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/pricingcatalog"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func TestUserModelReferencePricePreservesFreeUnknownAndSafeMetadata(t *testing.T) {
@@ -125,7 +124,7 @@ func TestUserPortalModelsExposeOnlyConfiguredProtocolExamples(t *testing.T) {
 				t.Fatal(err)
 			}
 			disabled := false
-			if _, err := upstream.UpdateModel(ctx, db.DB, writerModelID, upstream.ModelUpdate{Enabled: &disabled}); err != nil {
+			if _, err := upstream.UpdateModel(ctx, db, writerModelID, upstream.ModelUpdate{Enabled: &disabled}); err != nil {
 				t.Fatal(err)
 			}
 			result = get()
@@ -158,7 +157,7 @@ func createUserModelDirectRoute(t *testing.T, db *store.DB, name string, endpoin
 	t.Helper()
 	ctx := t.Context()
 	var grantID int64
-	err := upstream.Write(ctx, db.DB, func(tx *sqlx.Tx) error {
+	err := upstream.Write(ctx, db, func(tx *store.Tx) error {
 		channelID, err := upstream.InsertNative(ctx, tx, "channels", name, "generic", "private-provider", true, "https://private-source.invalid", endpoints, "", "", "", false, "", "", "", "")
 		if err != nil {
 			return err
@@ -179,7 +178,7 @@ func createUserModelDirectRoute(t *testing.T, db *store.DB, name string, endpoin
 	}
 	input := upstream.GroupCreate{Name: name, Enabled: true, Members: []upstream.MemberCreate{{GrantID: grantID}}}
 	input.Route.ModelPattern = name
-	group, err := upstream.CreateGroup(ctx, db.DB, input)
+	group, err := upstream.CreateGroup(ctx, db, input)
 	if err != nil {
 		t.Fatal(err)
 	}

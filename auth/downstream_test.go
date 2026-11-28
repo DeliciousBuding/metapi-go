@@ -8,50 +8,11 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 )
 
-// ---------------------------------------------------------------------------
-// Shared test DB helpers (used by proxy_test.go and downstream_test.go)
-// ---------------------------------------------------------------------------
-
-// setupTestDB initializes an in-memory SQLite database and registers it
-// as the singleton via store.EnsureRuntimeDatabase. Returns a cleanup function.
-func setupTestDB(t *testing.T) {
-	t.Helper()
-
-	// If already initialized from a previous subtest, close first.
-	_ = store.CloseDatabase()
-
-	cfg := &config.Config{DataDir: t.TempDir()}
-	rt := &config.RuntimeSettings{DbType: "sqlite", DbUrl: ":memory:"}
-	if err := store.EnsureRuntimeDatabase(cfg, rt); err != nil {
-		t.Fatalf("failed to init test DB: %v", err)
-	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-}
-
-// testDB returns the current active test database. Fails the test if DB is nil.
-func testDB(t *testing.T) *store.DB {
-	t.Helper()
-	db := store.GetDB()
-	if db == nil {
-		t.Fatal("test database not initialized — call setupTestDB first")
-	}
-	return db
-}
-
-// ---------------------------------------------------------------------------
-// Downstream token auth — DB-backed tests
-// ---------------------------------------------------------------------------
-
-// Ensure the DB is initialized for all tests in this file and proxy_test.go.
-// TestMain would be another option, but we use a simple init approach: each test
-// that needs the DB calls setupTestDB.
-
 func TestGetManagedKeyByToken_Found(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -66,7 +27,7 @@ func TestGetManagedKeyByToken_Found(t *testing.T) {
 		t.Fatalf("insert key: %v", err)
 	}
 
-	view, err := getManagedKeyByToken("sk-crud-found")
+	view, err := getManagedKeyByToken(db, "sk-crud-found")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken: %v", err)
 	}
@@ -82,9 +43,9 @@ func TestGetManagedKeyByToken_Found(t *testing.T) {
 }
 
 func TestGetManagedKeyByToken_NotFound(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 
-	view, err := getManagedKeyByToken("sk-does-not-exist")
+	view, err := getManagedKeyByToken(db, "sk-does-not-exist")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken should not error on not found: %v", err)
 	}
@@ -94,10 +55,10 @@ func TestGetManagedKeyByToken_NotFound(t *testing.T) {
 }
 
 func TestGetManagedKeyByToken_NoRows(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 
 	// Empty table → no rows
-	view, err := getManagedKeyByToken("any-key")
+	view, err := getManagedKeyByToken(db, "any-key")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -111,8 +72,7 @@ func TestGetManagedKeyByToken_NoRows(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestDownstreamKeyCRUD_Insert(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -132,7 +92,7 @@ func TestDownstreamKeyCRUD_Insert(t *testing.T) {
 	}
 
 	// Read back via getManagedKeyByToken (our auth function)
-	view, err := getManagedKeyByToken("sk-crud-insert")
+	view, err := getManagedKeyByToken(db, "sk-crud-insert")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken: %v", err)
 	}
@@ -165,8 +125,7 @@ func TestDownstreamKeyCRUD_Insert(t *testing.T) {
 }
 
 func TestDownstreamKeyCRUD_Update(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 
@@ -193,7 +152,7 @@ func TestDownstreamKeyCRUD_Update(t *testing.T) {
 	}
 
 	// Verify
-	view, err := getManagedKeyByToken("sk-crud-update")
+	view, err := getManagedKeyByToken(db, "sk-crud-update")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken: %v", err)
 	}
@@ -209,8 +168,7 @@ func TestDownstreamKeyCRUD_Update(t *testing.T) {
 }
 
 func TestDownstreamKeyCRUD_Delete(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -226,7 +184,7 @@ func TestDownstreamKeyCRUD_Delete(t *testing.T) {
 	}
 
 	// Verify it exists
-	view, err := getManagedKeyByToken("sk-crud-delete")
+	view, err := getManagedKeyByToken(db, "sk-crud-delete")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken before delete: %v", err)
 	}
@@ -241,7 +199,7 @@ func TestDownstreamKeyCRUD_Delete(t *testing.T) {
 	}
 
 	// Verify it no longer exists
-	view, err = getManagedKeyByToken("sk-crud-delete")
+	view, err = getManagedKeyByToken(db, "sk-crud-delete")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken after delete: %v", err)
 	}
@@ -251,8 +209,7 @@ func TestDownstreamKeyCRUD_Delete(t *testing.T) {
 }
 
 func TestDownstreamKeyCRUD_UniqueConstraint(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -286,8 +243,7 @@ func TestDownstreamKeyCRUD_UniqueConstraint(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestExpiration_PastDate(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	expiredAt := "2020-01-01T00:00:00Z" // 6+ years ago
@@ -303,7 +259,7 @@ func TestExpiration_PastDate(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-exp-past", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-exp-past", &config.RuntimeSettings{ProxyToken: "global"})
 	if result.OK {
 		t.Error("expected OK=false for past expiration")
 	}
@@ -313,8 +269,7 @@ func TestExpiration_PastDate(t *testing.T) {
 }
 
 func TestExpiration_FutureDate(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	futureExpiry := "2099-12-31T23:59:59Z"
@@ -330,7 +285,7 @@ func TestExpiration_FutureDate(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-exp-future", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-exp-future", &config.RuntimeSettings{ProxyToken: "global"})
 	if !result.OK {
 		t.Fatalf("expected OK=true for future expiration, got: %s", result.Error)
 	}
@@ -340,8 +295,7 @@ func TestExpiration_FutureDate(t *testing.T) {
 }
 
 func TestExpiration_NilExpiresAt(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -356,15 +310,14 @@ func TestExpiration_NilExpiresAt(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-exp-null", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-exp-null", &config.RuntimeSettings{ProxyToken: "global"})
 	if !result.OK {
 		t.Fatalf("expected OK=true for nil expires_at, got: %s", result.Error)
 	}
 }
 
 func TestExpiration_InvalidDateFormat(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	invalidDate := "not-a-date"
@@ -381,7 +334,7 @@ func TestExpiration_InvalidDateFormat(t *testing.T) {
 	}
 
 	// Invalid date → parse error → expiration check is skipped → key passes
-	result := AuthorizeDownstreamToken("sk-exp-invalid", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-exp-invalid", &config.RuntimeSettings{ProxyToken: "global"})
 	if !result.OK {
 		t.Fatalf("expected OK=true when expires_at is unparseable (TS: parseErr → skip), got: %s", result.Error)
 	}
@@ -392,8 +345,7 @@ func TestExpiration_InvalidDateFormat(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestCostQuota_UnderLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxCost := 100.0
@@ -409,15 +361,14 @@ func TestCostQuota_UnderLimit(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-cost-under", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-cost-under", &config.RuntimeSettings{ProxyToken: "global"})
 	if !result.OK {
 		t.Fatalf("expected OK=true for under cost limit, got: %s", result.Error)
 	}
 }
 
 func TestCostQuota_AtLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxCost := 50.0
@@ -433,7 +384,7 @@ func TestCostQuota_AtLimit(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-cost-at", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-cost-at", &config.RuntimeSettings{ProxyToken: "global"})
 	if result.OK {
 		t.Error("expected OK=false when usedCost == maxCost")
 	}
@@ -443,8 +394,7 @@ func TestCostQuota_AtLimit(t *testing.T) {
 }
 
 func TestCostQuota_OverLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxCost := 50.0
@@ -460,7 +410,7 @@ func TestCostQuota_OverLimit(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-cost-over", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-cost-over", &config.RuntimeSettings{ProxyToken: "global"})
 	if result.OK {
 		t.Error("expected OK=false for over cost limit")
 	}
@@ -470,8 +420,7 @@ func TestCostQuota_OverLimit(t *testing.T) {
 }
 
 func TestCostQuota_NilMaxCost(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -487,7 +436,7 @@ func TestCostQuota_NilMaxCost(t *testing.T) {
 	}
 
 	// nil max_cost means unlimited — should pass even with high used_cost
-	result := AuthorizeDownstreamToken("sk-cost-nil", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-cost-nil", &config.RuntimeSettings{ProxyToken: "global"})
 	if !result.OK {
 		t.Fatalf("expected OK=true for nil max_cost (unlimited), got: %s", result.Error)
 	}
@@ -498,8 +447,7 @@ func TestCostQuota_NilMaxCost(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRequestQuota_UnderLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxReqs := int64(1000)
@@ -515,15 +463,14 @@ func TestRequestQuota_UnderLimit(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-req-under", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-req-under", &config.RuntimeSettings{ProxyToken: "global"})
 	if !result.OK {
 		t.Fatalf("expected OK=true for under request limit, got: %s", result.Error)
 	}
 }
 
 func TestRequestQuota_AtLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxReqs := int64(500)
@@ -539,7 +486,7 @@ func TestRequestQuota_AtLimit(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-req-at", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-req-at", &config.RuntimeSettings{ProxyToken: "global"})
 	if result.OK {
 		t.Error("expected OK=false when usedRequests == maxRequests")
 	}
@@ -549,8 +496,7 @@ func TestRequestQuota_AtLimit(t *testing.T) {
 }
 
 func TestRequestQuota_OverLimit(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	maxReqs := int64(100)
@@ -566,7 +512,7 @@ func TestRequestQuota_OverLimit(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-req-over", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-req-over", &config.RuntimeSettings{ProxyToken: "global"})
 	if result.OK {
 		t.Error("expected OK=false for over request limit")
 	}
@@ -580,8 +526,7 @@ func TestRequestQuota_OverLimit(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestConsumeManagedKeyRequest_AtomicIncrement(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -598,9 +543,9 @@ func TestConsumeManagedKeyRequest_AtomicIncrement(t *testing.T) {
 	id, _ := res.LastInsertId()
 
 	// Call consumeManagedKeyRequest multiple times
-	consumeManagedKeyRequest(id)
-	consumeManagedKeyRequest(id)
-	consumeManagedKeyRequest(id)
+	consumeManagedKeyRequest(db, id)
+	consumeManagedKeyRequest(db, id)
+	consumeManagedKeyRequest(db, id)
 
 	// Read back used_requests
 	var usedRequests int64
@@ -624,8 +569,7 @@ func TestConsumeManagedKeyRequest_AtomicIncrement(t *testing.T) {
 }
 
 func TestConsumeManagedKeyRequest_RespectsMaxRequests(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -641,10 +585,10 @@ func TestConsumeManagedKeyRequest_RespectsMaxRequests(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	if !consumeManagedKeyRequest(id) {
+	if !consumeManagedKeyRequest(db, id) {
 		t.Fatal("expected first request reservation to succeed")
 	}
-	if consumeManagedKeyRequest(id) {
+	if consumeManagedKeyRequest(db, id) {
 		t.Fatal("expected second request reservation to fail at max_requests=1")
 	}
 
@@ -660,8 +604,7 @@ func TestConsumeManagedKeyRequest_RespectsMaxRequests(t *testing.T) {
 
 func TestConsumeManagedKeyRequest_FromNull(t *testing.T) {
 	// used_requests starts as NULL from schema default — COALESCE should handle it
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Insert with explicit NULL used_requests
@@ -678,7 +621,7 @@ func TestConsumeManagedKeyRequest_FromNull(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	consumeManagedKeyRequest(id)
+	consumeManagedKeyRequest(db, id)
 
 	var usedRequests sql.NullInt64
 	err = db.QueryRow(`SELECT used_requests FROM downstream_api_keys WHERE id = ?`, id).Scan(&usedRequests)
@@ -691,8 +634,7 @@ func TestConsumeManagedKeyRequest_FromNull(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_PositiveCost(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -708,7 +650,7 @@ func TestRecordManagedKeyCostUsage_PositiveCost(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	RecordManagedKeyCostUsage(id, 5.5)
+	RecordManagedKeyCostUsage(db, id, 5.5)
 
 	var usedCost float64
 	err = db.QueryRow(`SELECT used_cost FROM downstream_api_keys WHERE id = ?`, id).Scan(&usedCost)
@@ -722,8 +664,7 @@ func TestRecordManagedKeyCostUsage_PositiveCost(t *testing.T) {
 
 func TestRecordManagedKeyCostUsage_ZeroCost(t *testing.T) {
 	// Zero cost should be skipped (no-op)
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -739,7 +680,7 @@ func TestRecordManagedKeyCostUsage_ZeroCost(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	RecordManagedKeyCostUsage(id, 0) // should be no-op
+	RecordManagedKeyCostUsage(db, id, 0) // should be no-op
 
 	var usedCost float64
 	err = db.QueryRow(`SELECT used_cost FROM downstream_api_keys WHERE id = ?`, id).Scan(&usedCost)
@@ -752,8 +693,7 @@ func TestRecordManagedKeyCostUsage_ZeroCost(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_NegativeCost(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -769,7 +709,7 @@ func TestRecordManagedKeyCostUsage_NegativeCost(t *testing.T) {
 	}
 	id, _ := res.LastInsertId()
 
-	RecordManagedKeyCostUsage(id, -5.0) // negative → should be no-op
+	RecordManagedKeyCostUsage(db, id, -5.0) // negative → should be no-op
 
 	var usedCost float64
 	err = db.QueryRow(`SELECT used_cost FROM downstream_api_keys WHERE id = ?`, id).Scan(&usedCost)
@@ -782,8 +722,7 @@ func TestRecordManagedKeyCostUsage_NegativeCost(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_NaN(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -800,7 +739,7 @@ func TestRecordManagedKeyCostUsage_NaN(t *testing.T) {
 	id, _ := res.LastInsertId()
 
 	// NaN should be skipped (not > 0)
-	RecordManagedKeyCostUsage(id, math.NaN())
+	RecordManagedKeyCostUsage(db, id, math.NaN())
 
 	var usedCost float64
 	err = db.QueryRow(`SELECT used_cost FROM downstream_api_keys WHERE id = ?`, id).Scan(&usedCost)
@@ -813,8 +752,7 @@ func TestRecordManagedKeyCostUsage_NaN(t *testing.T) {
 }
 
 func TestRecordManagedKeyCostUsage_Inf(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := db.Exec(
@@ -831,9 +769,9 @@ func TestRecordManagedKeyCostUsage_Inf(t *testing.T) {
 	id, _ := res.LastInsertId()
 
 	// Inf should be skipped (not valid)
-	RecordManagedKeyCostUsage(id, math.Inf(1))
+	RecordManagedKeyCostUsage(db, id, math.Inf(1))
 	// Neg Inf
-	RecordManagedKeyCostUsage(id, math.Inf(-1))
+	RecordManagedKeyCostUsage(db, id, math.Inf(-1))
 
 	var usedCost float64
 	err = db.QueryRow(`SELECT used_cost FROM downstream_api_keys WHERE id = ?`, id).Scan(&usedCost)
@@ -850,8 +788,7 @@ func TestRecordManagedKeyCostUsage_Inf(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestDisabledKey_Rejected(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(
@@ -866,7 +803,7 @@ func TestDisabledKey_Rejected(t *testing.T) {
 		t.Fatalf("INSERT: %v", err)
 	}
 
-	result := AuthorizeDownstreamToken("sk-disabled", &config.RuntimeSettings{ProxyToken: "global"})
+	result := AuthorizeDownstreamToken(db, "sk-disabled", &config.RuntimeSettings{ProxyToken: "global"})
 	if result.OK {
 		t.Error("expected OK=false for disabled key")
 	}
@@ -1285,8 +1222,7 @@ func TestParseExcludedCredentialRefs_DefaultApiKey(t *testing.T) {
 // match nothing and allow refs reject every candidate. Regression guard for
 // the #1026 credential dimension.
 func TestGetManagedKeyByToken_CredentialRefsRoundtrip(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	excluded := `[{"kind":"account_token","siteId":11,"accountId":12,"tokenId":13}]`
@@ -1304,7 +1240,7 @@ func TestGetManagedKeyByToken_CredentialRefsRoundtrip(t *testing.T) {
 		t.Fatalf("insert key: %v", err)
 	}
 
-	view, err := getManagedKeyByToken("sk-cred-roundtrip")
+	view, err := getManagedKeyByToken(db, "sk-cred-roundtrip")
 	if err != nil {
 		t.Fatalf("getManagedKeyByToken: %v", err)
 	}

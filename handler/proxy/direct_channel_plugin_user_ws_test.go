@@ -112,7 +112,7 @@ func TestWebsocketPluginsRespectUserAdmissionAndRawSettlement(t *testing.T) {
 					source += `export function decodeEvent(i){` + decoder + `}`
 				}
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "user-ws", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "user-ws", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectRequestConfig{Plugins: []store.DirectPluginBinding{{Key: "user-ws", Protocols: []string{"responsesWebsocket"}}}}
@@ -122,11 +122,11 @@ func TestWebsocketPluginsRespectUserAdmissionAndRawSettlement(t *testing.T) {
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, binding)
 			prior := getUpstreamConfig()
 			t.Cleanup(func() { SetUpstreamConfig(prior); routing.SetGlobalCache(nil) })
-			SetUpstreamConfig(&UpstreamConfig{Router: routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil), ChannelPlugins: channelplugins.New(db.DB), LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-				return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+			SetUpstreamConfig(&UpstreamConfig{Router: routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil), ChannelPlugins: channelplugins.New(db), LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
+				return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 			}})
 			completed := make(chan store.GatewayRequest, 2)
-			gateway := httptest.NewServer(requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(HandleResponsesWebsocket)), func(_ context.Context, entry store.GatewayRequest) error { completed <- entry; return nil }))
+			gateway := httptest.NewServer(requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(HandleResponsesWebsocket)), func(_ context.Context, entry store.GatewayRequest) error { completed <- entry; return nil }))
 			t.Cleanup(gateway.Close)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()

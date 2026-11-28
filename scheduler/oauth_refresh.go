@@ -31,24 +31,20 @@ var leadMsByProvider = map[string]int64{
 // OAuthRefreshScheduler periodically scans OAuth accounts and refreshes
 // tokens nearing expiry. Mirrors the TS oauthRefreshScheduler.ts.
 type OAuthRefreshScheduler struct {
+	db           *store.DB
 	cfg          *config.Config
 	mu           sync.Mutex
 	passInFlight bool
 	runner       *intervalRunner
-	// ctx is the lifecycle context captured from Start. Job timeouts derive
-	// from it instead of context.Background() so Stop (which cancels it) also
-	// cancels in-flight refresh passes on shutdown. Defaults to
-	// context.Background() so behavior without Start matches the old code.
-	ctx    context.Context
-	cancel context.CancelFunc
+	cancel       context.CancelFunc
 }
 
 // NewOAuthRefreshScheduler creates a new OAuth token refresh scheduler.
-func NewOAuthRefreshScheduler(cfg *config.Config) *OAuthRefreshScheduler {
+func NewOAuthRefreshScheduler(db *store.DB, cfg *config.Config) *OAuthRefreshScheduler {
 	return &OAuthRefreshScheduler{
+		db:     db,
 		cfg:    cfg,
 		runner: &intervalRunner{},
-		ctx:    context.Background(),
 	}
 }
 
@@ -57,13 +53,19 @@ func (s *OAuthRefreshScheduler) Name() string { return "oauth-refresh" }
 func (s *OAuthRefreshScheduler) Start(ctx context.Context) error {
 	// Capture the runner lifecycle context so per-job timeouts derive from it
 	// (cancelled on Stop) instead of context.Background() (never cancelled).
-	s.ctx, s.cancel = context.WithCancel(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		return nil
+	}
+	lifecycle, cancel := context.WithCancel(ctx)
+	s.cancel = cancel
 
 	intervalMs := config.MaxInt(oauthRefreshSchedulerIntervalMs, oauthRefreshSchedulerMinIntervalMs)
 	interval := time.Duration(intervalMs) * time.Millisecond
 
 	slog.Info("oauth-refresh scheduler started", "interval_ms", intervalMs)
-	return s.runner.start(ctx, interval, true, s.runPass)
+	return s.runner.start(lifecycle, interval, true, func() { s.runPass(lifecycle) })
 }
 
 func (s *OAuthRefreshScheduler) Stop() error {
@@ -71,10 +73,14 @@ func (s *OAuthRefreshScheduler) Stop() error {
 	// job timeout derives from it aborts promptly. The runner stop then halts
 	// future ticks. Lease Release falls back to context.Background() when the
 	// job ctx is already done, so this does not strand an advisory lock.
+	s.mu.Lock()
 	if s.cancel != nil {
 		s.cancel()
+		s.cancel = nil
 	}
-	return s.runner.stop()
+	generation := s.runner.detach()
+	s.mu.Unlock()
+	return generation.drain()
 }
 
 // OAuthRefreshResult is the outcome of a single refresh pass.
@@ -94,7 +100,7 @@ func getOauthRefreshLeadMs(provider string) int64 {
 	return defaultOauthRefreshLeadMs
 }
 
-func (s *OAuthRefreshScheduler) runPass() {
+func (s *OAuthRefreshScheduler) runPass(ctx context.Context) {
 	s.mu.Lock()
 	if s.passInFlight {
 		s.mu.Unlock()
@@ -109,23 +115,21 @@ func (s *OAuthRefreshScheduler) runPass() {
 		s.mu.Unlock()
 	}()
 
-	dbw := store.GetDB()
+	dbw := s.db
 	if dbw == nil {
 		return
 	}
-	// Derive the job timeout from the lifecycle ctx (cancellable on Stop),
-	// not context.Background(). runWithSchedulerLease still releases the
-	// lease via context.Background() when this ctx is already done.
-	jobCtx, cancel := context.WithTimeout(s.ctx, oauthRefreshJobTimeout)
+	// Each pass inherits the lifecycle of the generation that dispatched it.
+	jobCtx, cancel := context.WithTimeout(ctx, oauthRefreshJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runPassLocked()
+		s.runPassLocked(jobCtx)
 	})
 }
 
-func (s *OAuthRefreshScheduler) runPassLocked() {
+func (s *OAuthRefreshScheduler) runPassLocked(ctx context.Context) {
 	nowMs := time.Now().UnixMilli()
-	rows, err := oauth.ListOAuthRefreshCandidates()
+	rows, err := oauth.ListOAuthRefreshCandidatesContext(ctx, s.db)
 	if err != nil {
 		slog.Warn("oauth-refresh: query failed", "error", err)
 		return
@@ -136,6 +140,9 @@ func (s *OAuthRefreshScheduler) runPassLocked() {
 	}
 
 	for _, row := range rows {
+		if ctx.Err() != nil {
+			return
+		}
 		// Skip if account or site is not active.
 		if row.Account.Status != "active" || row.SiteStatus != "active" {
 			result.Skipped++
@@ -160,8 +167,11 @@ func (s *OAuthRefreshScheduler) runPassLocked() {
 		}
 
 		// Token is within lead window — refresh.
-		_, err := oauth.RefreshAccessTokenSingleflight(row.Account.ID)
+		_, err := oauth.RefreshAccessTokenSingleflightContext(ctx, s.db, row.Account.ID)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			result.Failed++
 			result.FailedAccountIDs = append(result.FailedAccountIDs, row.Account.ID)
 			slog.Warn("oauth-refresh: refresh failed",

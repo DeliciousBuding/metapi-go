@@ -22,6 +22,7 @@ const (
 // Sub2APIRefreshScheduler periodically refreshes Sub2API managed authentication
 // tokens for eligible accounts via balance.RefreshBalance.
 type Sub2APIRefreshScheduler struct {
+	db           *store.DB
 	cfg          *config.Config
 	mu           sync.Mutex
 	passInFlight bool
@@ -29,8 +30,8 @@ type Sub2APIRefreshScheduler struct {
 }
 
 // NewSub2APIRefreshScheduler creates a new Sub2API refresh scheduler.
-func NewSub2APIRefreshScheduler(cfg *config.Config) *Sub2APIRefreshScheduler {
-	return &Sub2APIRefreshScheduler{cfg: cfg, runner: &intervalRunner{}}
+func NewSub2APIRefreshScheduler(db *store.DB, cfg *config.Config) *Sub2APIRefreshScheduler {
+	return &Sub2APIRefreshScheduler{db: db, cfg: cfg, runner: &intervalRunner{}}
 }
 
 func (s *Sub2APIRefreshScheduler) Name() string { return "sub2api-refresh" }
@@ -73,7 +74,7 @@ func (s *Sub2APIRefreshScheduler) runPass() {
 		s.mu.Unlock()
 	}()
 
-	dbw := store.GetDB()
+	dbw := s.db
 	if dbw == nil {
 		return
 	}
@@ -159,7 +160,7 @@ func (s *Sub2APIRefreshScheduler) runPassLocked(dbw *store.DB) {
 			// Boundary recovery: a panicking upstream adapter must not
 			// take the process down; the wg/sem defers above still run.
 			safeJob("sub2api-refresh-account", func() {
-				_, err := balance.RefreshBalance(s.cfg, dbw.DB, c.id)
+				_, err := balance.RefreshBalance(s.cfg, dbw, c.id)
 				if err != nil {
 					failed.Add(1)
 					slog.Warn("sub2api-refresh: RefreshBalance failed",

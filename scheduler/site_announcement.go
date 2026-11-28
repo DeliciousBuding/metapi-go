@@ -8,7 +8,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 const defaultSiteAnnouncementIntervalMs = 15 * 60 * 1000 // 15 minutes
@@ -28,7 +27,7 @@ type SiteAnnouncementSyncResult struct {
 // SiteAnnouncementSyncFunc runs a full announcement sync against the given DB.
 // Implementations must call real platform adapters (no invented success counts).
 // Injected from app/admin composition root so scheduler does not import handler/admin.
-type SiteAnnouncementSyncFunc func(db *sqlx.DB) SiteAnnouncementSyncResult
+type SiteAnnouncementSyncFunc func(db *store.DB) SiteAnnouncementSyncResult
 
 var (
 	defaultSiteAnnouncementSyncMu sync.RWMutex
@@ -52,6 +51,7 @@ func getDefaultSiteAnnouncementSyncFunc() SiteAnnouncementSyncFunc {
 
 // SiteAnnouncementScheduler polls site announcements periodically.
 type SiteAnnouncementScheduler struct {
+	db       *store.DB
 	cfg      *config.Config
 	mu       sync.Mutex
 	inFlight bool
@@ -61,8 +61,9 @@ type SiteAnnouncementScheduler struct {
 
 // NewSiteAnnouncementScheduler creates a new site announcement poller.
 // Picks up any process-wide SyncFunc installed via SetDefaultSiteAnnouncementSyncFunc.
-func NewSiteAnnouncementScheduler(cfg *config.Config) *SiteAnnouncementScheduler {
+func NewSiteAnnouncementScheduler(db *store.DB, cfg *config.Config) *SiteAnnouncementScheduler {
 	return &SiteAnnouncementScheduler{
+		db:       db,
 		cfg:      cfg,
 		syncFunc: getDefaultSiteAnnouncementSyncFunc(),
 		runner:   &intervalRunner{},
@@ -104,7 +105,7 @@ func (s *SiteAnnouncementScheduler) runSync() {
 		s.mu.Unlock()
 	}()
 
-	dbw := store.GetDB()
+	dbw := s.db
 	if dbw == nil {
 		return
 	}
@@ -131,7 +132,7 @@ func (s *SiteAnnouncementScheduler) runSyncLocked(dbw *store.DB) {
 	}
 
 	slog.Info("site-announcement: running sync")
-	result := fn(dbw.DB)
+	result := fn(dbw)
 	slog.Info("site-announcement: sync complete",
 		"scanned", result.ScannedSites,
 		"inserted", result.Inserted,

@@ -447,11 +447,21 @@ func TestDetectClientContext(t *testing.T) {
 		}
 	})
 
-	t.Run("detects generic context as fallback", func(t *testing.T) {
-		ctx := DetectClientContext("/unknown/path", map[string]string{}, nil)
-
-		if ctx.ClientKind != "generic" {
-			t.Errorf("expected generic kind, got %q", ctx.ClientKind)
-		}
-	})
+	for _, tc := range []struct {
+		name, path, userAgent string
+		body                  map[string]any
+	}{
+		{"unknown path", "/unknown/path", "", nil},
+		{"curl chat request", "/v1/chat/completions", "curl/8.0", map[string]any{"model": "gpt-4o"}},
+		{"OpenAI SDK chat request", "/v1/chat/completions", "OpenAI-Python/1.0", map[string]any{"model": "gpt-4o"}},
+		{"incomplete Claude Code fingerprint", "/v1/messages", "Claude-Code/1.0", map[string]any{"metadata": map[string]any{"user_id": "user-uuid"}}},
+		{"double colon Gemini path", "/v1internal::generateContent", "", map[string]any{"model": "gemini-2.5-pro"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := DetectClientContext(tc.path, map[string]string{"User-Agent": tc.userAgent}, tc.body)
+			if ctx.ClientKind != "generic" {
+				t.Errorf("expected generic kind, got %q", ctx.ClientKind)
+			}
+		})
+	}
 }

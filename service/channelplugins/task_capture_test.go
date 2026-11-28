@@ -12,15 +12,14 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
-func insertManagerCapture(ctx context.Context, tx *sqlx.Tx, key, fingerprint, vendorID, identity string) (string, error) {
+func insertManagerCapture(ctx context.Context, tx channelplugins.TaskCaptureTx, key, fingerprint, vendorID, identity string) (string, error) {
 	if identity == "" {
 		raw, _ := json.Marshal(map[string]any{"version": 3, "driverKey": key, "driverFingerprint": fingerprint})
 		identity = string(raw)
 	}
-	_, err := tx.ExecContext(ctx, tx.Rebind(`INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,direct_identity) VALUES('manager-capture',?,'','',?)`), vendorID, identity)
+	_, err := tx.ExecContext(ctx, `INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,direct_identity) VALUES('manager-capture',?,'','',?)`, vendorID, identity)
 	return "manager-capture", err
 }
 
@@ -30,15 +29,15 @@ func TestTaskCaptureRejectsMissingOrMismatchedPendingReference(t *testing.T) {
 			t.Run(dialect+"/"+mode, func(t *testing.T) {
 				db := database(t, dialect)
 				source := strings.Replace(pruneModule, `apiVersion:2,`, `apiVersion:2,taskCapture:"durable",`, 1)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "prune", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "prune", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				binding := store.DirectProviderBinding{Key: "prune", Protocols: []string{"video"}}
-				manager := channelplugins.New(db.DB)
+				manager := channelplugins.New(db)
 				if _, err := manager.ResolveTaskDriver(t.Context(), binding, "video", "api_key", ""); !errors.Is(err, channelplugins.ErrBinding) {
 					t.Fatalf("durable program accepted an unpinned resolver: %v", err)
 				}
-				_, err := manager.CaptureTaskDriver(t.Context(), binding, "video", "api_key", "json", "", func(tx *sqlx.Tx, fingerprint string) (string, error) {
+				_, err := manager.CaptureTaskDriver(t.Context(), binding, "video", "api_key", "json", "", func(tx channelplugins.TaskCaptureTx, fingerprint string) (string, error) {
 					if mode == "missing" {
 						return "missing-capture", nil
 					}
@@ -90,12 +89,12 @@ func TestTaskCaptureCommitFailureRollsBackArchiveAndReference(t *testing.T) {
 			}
 			defer func() { _, _ = db.Exec(`DROP TABLE capture_guard`); _, _ = db.Exec(`DROP TABLE capture_parent`) }()
 			source := strings.Replace(pruneModule, `apiVersion:2,`, `apiVersion:2,taskCapture:"durable",`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "prune", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "prune", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectProviderBinding{Key: "prune", Protocols: []string{"video"}}
 			callbackFinished := false
-			_, err := channelplugins.New(db.DB).CaptureTaskDriver(t.Context(), binding, "video", "api_key", "json", "", func(tx *sqlx.Tx, fingerprint string) (string, error) {
+			_, err := channelplugins.New(db).CaptureTaskDriver(t.Context(), binding, "video", "api_key", "json", "", func(tx channelplugins.TaskCaptureTx, fingerprint string) (string, error) {
 				id, err := insertManagerCapture(t.Context(), tx, "prune", fingerprint, "", "")
 				if err == nil {
 					_, err = tx.ExecContext(t.Context(), `INSERT INTO capture_guard(parent_id) VALUES(1)`)
@@ -133,7 +132,7 @@ func TestTaskCaptureAndPruneSerializeAcrossIndependentConnections(t *testing.T) 
 			}
 			defer peer.Close()
 			source := strings.Replace(pruneModule, `apiVersion:2,`, `apiVersion:2,taskCapture:"durable",`, 1)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "prune", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "prune", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			program, err := channelplugin.Compile(t.Context(), source)
@@ -161,7 +160,7 @@ func TestTaskCaptureAndPruneSerializeAcrossIndependentConnections(t *testing.T) 
 			captureDone, pruneDone := make(chan error, 1), make(chan error, 1)
 			binding := store.DirectProviderBinding{Key: "prune", Protocols: []string{"video"}}
 			go func() {
-				_, err := channelplugins.New(db.DB).CaptureTaskDriver(ctx, binding, "video", "api_key", "json", "", func(tx *sqlx.Tx, fingerprint string) (string, error) {
+				_, err := channelplugins.New(db).CaptureTaskDriver(ctx, binding, "video", "api_key", "json", "", func(tx channelplugins.TaskCaptureTx, fingerprint string) (string, error) {
 					id, err := insertManagerCapture(ctx, tx, "prune", fingerprint, "", "")
 					close(entered)
 					select {
@@ -180,7 +179,7 @@ func TestTaskCaptureAndPruneSerializeAcrossIndependentConnections(t *testing.T) 
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			go func() { pruneDone <- channelplugins.PruneArchivedVersion(ctx, peer.DB, "prune", program.Fingerprint()) }()
+			go func() { pruneDone <- channelplugins.PruneArchivedVersion(ctx, peer, "prune", program.Fingerprint()) }()
 			select {
 			case err := <-pruneDone:
 				close(release)
@@ -203,11 +202,11 @@ func TestTaskCapturePinsArchivedProgramWithoutArchivingNewInstallation(t *testin
 		for _, mode := range []string{"success", "rollback", "disabled", "missing-archive", "wrong-kind"} {
 			t.Run(dialect+"/"+mode, func(t *testing.T) {
 				db := database(t, dialect)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "prune", pruneModule, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "prune", pruneModule, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				binding := store.DirectProviderBinding{Key: "prune", Protocols: []string{"video"}}
-				manager := channelplugins.New(db.DB)
+				manager := channelplugins.New(db)
 				old, err := manager.ResolveTaskDriver(t.Context(), binding, "video", "api_key", "")
 				if err != nil {
 					t.Fatal(err)
@@ -216,7 +215,7 @@ func TestTaskCapturePinsArchivedProgramWithoutArchivingNewInstallation(t *testin
 				if upgraded == pruneModule {
 					t.Fatal("fixture did not upgrade the installation")
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "prune", upgraded, mode != "disabled", 1); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "prune", upgraded, mode != "disabled", 1); err != nil {
 					t.Fatal(err)
 				}
 				if mode == "missing-archive" {
@@ -229,7 +228,7 @@ func TestTaskCapturePinsArchivedProgramWithoutArchivingNewInstallation(t *testin
 				if mode == "wrong-kind" {
 					kind = "none"
 				}
-				pinned, err := manager.CaptureTaskDriver(t.Context(), binding, "video", kind, "json", old.Fingerprint(), func(tx *sqlx.Tx, fingerprint string) (string, error) {
+				pinned, err := manager.CaptureTaskDriver(t.Context(), binding, "video", kind, "json", old.Fingerprint(), func(tx channelplugins.TaskCaptureTx, fingerprint string) (string, error) {
 					called = true
 					if fingerprint != old.Fingerprint() {
 						return "", errors.New("capture switched program")

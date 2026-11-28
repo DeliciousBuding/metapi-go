@@ -113,7 +113,7 @@ func TestCheckinAccount_TransientRetryBackoffHonoursContext(t *testing.T) {
 	accountID := insertEdgeAccount(t, db, siteID, "some-token", buildEdgeExtraConfig(t, 1, "", ""))
 
 	start := time.Now()
-	result := CheckinAccount(cfg, db.DB, accountID, &CheckinOptions{
+	result := CheckinAccount(cfg, db, accountID, &CheckinOptions{
 		SkipEvent: true, SkipNotification: true, ScheduleMode: "manual",
 	})
 	elapsed := time.Since(start)
@@ -192,7 +192,7 @@ func TestCheckinAllContext_SameSitePacingHonoursContext(t *testing.T) {
 	}()
 
 	start := time.Now()
-	results := CheckinAllContext(ctx, cfg, db.DB, nil, "manual")
+	results := CheckinAllContext(ctx, cfg, db, nil, "manual")
 	elapsed := time.Since(start)
 
 	// 1. The pacing wait was cut short instead of running its ~1s course.
@@ -224,7 +224,7 @@ func TestCheckinAllContext_KeepsPacingWhenNotCancelled(t *testing.T) {
 	insertEdgeAccount(t, db, siteID, "token-2", buildEdgeExtraConfig(t, 2, "", ""))
 
 	start := time.Now()
-	results := CheckinAllContext(context.Background(), cfg, db.DB, nil, "manual")
+	results := CheckinAllContext(context.Background(), cfg, db, nil, "manual")
 	elapsed := time.Since(start)
 
 	// sameSitePacingDelay() floors at 1s; allow a little slack for timer

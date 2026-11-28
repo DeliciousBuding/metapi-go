@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // createUncoveredModelRoutes runs under routeRebuildMu. It materializes missing
 // literal model routes from the two availability sources, never from another
 // route's cached channels. No schema ownership flag is needed: route definitions
 // are retained on delisting, while rebuild already owns their automatic channels.
-func createUncoveredModelRoutes(ctx context.Context, db *sqlx.DB) (created, skipped int, err error) {
+func createUncoveredModelRoutes(ctx context.Context, db *store.DB) (created, skipped int, err error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return 0, 0, fmt.Errorf("begin model route creation: %w", err)
@@ -27,7 +27,7 @@ func createUncoveredModelRoutes(ctx context.Context, db *sqlx.DB) (created, skip
 		return 0, 0, fmt.Errorf("load existing route patterns: %w", err)
 	}
 	var models []string
-	if err := tx.SelectContext(ctx, &models, tx.Rebind(`
+	if err := tx.SelectContext(ctx, &models, `
         SELECT tma.model_name
         FROM token_model_availability tma
         JOIN account_tokens tok ON tok.id = tma.token_id
@@ -43,7 +43,7 @@ func createUncoveredModelRoutes(ctx context.Context, db *sqlx.DB) (created, skip
         WHERE ma.available = ? AND a.status = ? AND s.status = ?
           AND (TRIM(COALESCE(a.api_token, '')) <> '' OR
                (TRIM(COALESCE(a.oauth_provider, '')) <> '' AND TRIM(COALESCE(a.access_token, '')) <> ''))
-        ORDER BY model_name`), true, true, "active", "active", true, "active", "active"); err != nil {
+        ORDER BY model_name`, true, true, "active", "active", true, "active", "active"); err != nil {
 		return 0, 0, fmt.Errorf("load models for automatic routes: %w", err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -68,10 +68,10 @@ func createUncoveredModelRoutes(ctx context.Context, db *sqlx.DB) (created, skip
 		if covered {
 			continue
 		}
-		result, err := tx.ExecContext(ctx, tx.Rebind(`
+		result, err := tx.ExecContext(ctx, `
             INSERT INTO token_routes (model_pattern, display_name, route_mode, routing_strategy, enabled, created_at, updated_at)
             SELECT ?, ?, 'pattern', 'weighted', ?, ?, ?
-            WHERE NOT EXISTS (SELECT 1 FROM token_routes WHERE model_pattern = ?)`), model, model, true, now, now, model)
+            WHERE NOT EXISTS (SELECT 1 FROM token_routes WHERE model_pattern = ?)`, model, model, true, now, now, model)
 		if err != nil {
 			return 0, 0, fmt.Errorf("create model route: %w", err)
 		}

@@ -15,6 +15,30 @@ import { currentPriceSchema, priceCompareResponseSchema } from '../../types'
 import { AccountModelPrice, CurrentPrices } from '../current-prices'
 
 const state = vi.hoisted(() => ({ refresh: vi.fn() }))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    to,
+    search,
+    children,
+    ...rest
+  }: {
+    to?: string
+    search?: Record<string, unknown>
+    children?: React.ReactNode
+    [key: string]: unknown
+  }) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(search ?? {})) {
+      if (value !== undefined && value !== null) params.set(key, String(value))
+    }
+    const qs = params.toString()
+    return (
+      <a href={qs ? `${to}?${qs}` : (to ?? '')} {...rest}>
+        {children}
+      </a>
+    )
+  },
+}))
 vi.mock('@/lib/api', () => ({ api: { refreshAccountPricing: state.refresh } }))
 afterEach(() => {
   cleanup()
@@ -79,6 +103,8 @@ describe('published prices', () => {
     await i18n.changeLanguage('en')
   })
   it('keeps free prices visible, unknown ratios blank, and stale snapshots labeled', () => {
+    const firstGroup = row.groups[0]
+    if (!firstGroup) throw new Error('Expected sample group fixture')
     render(
       <AccountModelPrice
         row={{
@@ -86,7 +112,7 @@ describe('published prices', () => {
           lastError: 'upstream_error',
           groups: [
             {
-              ...row.groups[0]!,
+              ...firstGroup,
               multiplier: null,
               rates: { ...rates, input: 0, output: null },
               relative: { ...rates, input: null, output: null },
@@ -101,6 +127,8 @@ describe('published prices', () => {
     expect(screen.getAllByText('—').length).toBeGreaterThan(1)
   })
   it('renders conditional billing as text, and keeps per-call units separate', () => {
+    const firstGroup = row.groups[0]
+    if (!firstGroup) throw new Error('Expected sample group fixture')
     const { rerender } = render(
       <AccountModelPrice
         row={{
@@ -122,7 +150,7 @@ describe('published prices', () => {
           pricing: { ...row.pricing, quotaType: 1, pricePerRequest: 0.05 },
           groups: [
             {
-              ...row.groups[0]!,
+              ...firstGroup,
               rates: {
                 input: null,
                 output: null,

@@ -8,7 +8,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/handler/admin/payloads"
 	"github.com/deliciousbuding/metapi-go/service"
 	balanceService "github.com/deliciousbuding/metapi-go/service/balance"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func (h *accountsHandler) healthRefresh(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +90,7 @@ func (h *accountsHandler) healthRefresh(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func listAccountIDsForHealthRefresh(db *sqlx.DB) ([]int64, error) {
+func listAccountIDsForHealthRefresh(db *store.DB) ([]int64, error) {
 	var ids []int64
 	if err := db.Select(&ids, "SELECT id FROM accounts ORDER BY id"); err != nil {
 		return nil, err

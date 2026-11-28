@@ -11,7 +11,6 @@ import (
 	proxyhandler "github.com/deliciousbuding/metapi-go/handler/proxy"
 	"github.com/deliciousbuding/metapi-go/service/catalogsync"
 	"github.com/deliciousbuding/metapi-go/service/pricingcatalog"
-	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // TestConfigureProxyUpstreamWiresPricingCatalogResolver verifies the wiring
@@ -19,8 +18,8 @@ import (
 // manager, the manager syncs the registered sources, and a seeded third-party
 // relay site is honestly labeled catalog_estimate (never catalog).
 func TestConfigureProxyUpstreamWiresPricingCatalogResolver(t *testing.T) {
-	_ = store.CloseDatabase()
 	cfg := testProxyConfig(t)
+	db := openProxyTestDB(t, config.RuntimeSafe())
 	cfg.PricingCatalogEnabled = true
 	cfg.PricingCatalogURL = ""
 	cfg.PricingCatalogRefreshMin = 0      // no periodic ticker in tests
@@ -31,7 +30,6 @@ func TestConfigureProxyUpstreamWiresPricingCatalogResolver(t *testing.T) {
 		pricingCatalogMu.Lock()
 		pricingCatalogManager = nil
 		pricingCatalogMu.Unlock()
-		_ = store.CloseDatabase()
 	})
 
 	const catalogPayload = `{"openai":{"id":"openai","models":{"gpt-real":{"id":"gpt-real","cost":{"input":2.5,"output":10}}}}}`
@@ -41,16 +39,12 @@ func TestConfigureProxyUpstreamWiresPricingCatalogResolver(t *testing.T) {
 	t.Cleanup(catalogServer.Close)
 
 	config.Set(cfg)
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
-	db := store.GetDB()
 	seedProxyRoute(t, db, "http://relay.test/v1", "gpt-real", "upstream-token")
 
 	// Pre-seed the registry with a single custom source pointing at the test
 	// server so EnsureDefaults does not seed the internet presets (and the
 	// initial sync stays hermetic).
-	if _, err := catalogsync.NewStore(db.DB).CreateSource(context.Background(), catalogsync.SourceInput{
+	if _, err := catalogsync.NewStore(db).CreateSource(context.Background(), catalogsync.SourceInput{
 		Name:    "test-catalog",
 		URL:     catalogServer.URL,
 		Enabled: boolPtr(true),
@@ -58,7 +52,7 @@ func TestConfigureProxyUpstreamWiresPricingCatalogResolver(t *testing.T) {
 		t.Fatalf("seed catalog source: %v", err)
 	}
 
-	if err := ConfigureProxyUpstream(cfg); err != nil {
+	if err := ConfigureProxyUpstream(db, cfg); err != nil {
 		t.Fatalf("ConfigureProxyUpstream: %v", err)
 	}
 
@@ -77,6 +71,11 @@ func TestConfigureProxyUpstreamWiresPricingCatalogResolver(t *testing.T) {
 			t.Fatal("catalog manager did not publish the test catalog within 5s")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+
+	bill := proxyhandler.EstimateBillingCostFromUsage("gpt-real", "openai", proxyhandler.ParsedUsage{Found: true, PromptTokens: 1000, CompletionTokens: 1000})
+	if bill.EstimatedCost != 0.0125 {
+		t.Fatalf("loaded catalog cost = %v, want 0.0125", bill.EstimatedCost)
 	}
 
 	var siteID int64

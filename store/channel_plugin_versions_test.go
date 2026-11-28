@@ -83,7 +83,7 @@ func TestCapturedPluginVersionsAreImmutableBoundedAndNotPortable(t *testing.T) {
 			if err = archive(otherVersion(512)); err == nil {
 				t.Fatal("global executable archive bound bypassed")
 			}
-			loaded, err := store.LoadChannelPluginVersion(t.Context(), db.DB, first.Key, first.Fingerprint)
+			loaded, err := store.LoadChannelPluginVersion(t.Context(), db, first.Key, first.Fingerprint)
 			if err != nil || loaded.Source != first.Source || loaded.Manifest != first.Manifest {
 				t.Fatal("immutable capture changed")
 			}

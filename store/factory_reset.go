@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-
-	"github.com/jmoiron/sqlx"
 )
 
 // FactoryReset wipes every business table and restarts the auto-increment
@@ -23,12 +21,8 @@ import (
 // It returns the per-table row count deleted, for the API response and audit
 // log. Deletion happens in one transaction in FK-safe order (children before
 // parents) so a failure leaves the database untouched rather than half wiped.
-// The handle is the plain *sqlx.DB rather than *store.DB because the admin
-// endpoint that calls it is registered with the same handle the router already
-// carries; nothing else in the operation needs the dialect field (see
-// isPostgresConn).
-func FactoryReset(db *sqlx.DB) (map[string]int64, error) {
-	if db == nil {
+func FactoryReset(db *DB) (map[string]int64, error) {
+	if db == nil || db.DB == nil {
 		return nil, fmt.Errorf("store: FactoryReset: nil database")
 	}
 	if err := schemaRegistryErr(); err != nil {
@@ -54,7 +48,7 @@ func FactoryReset(db *sqlx.DB) (map[string]int64, error) {
 		deleted[table] = count
 	}
 
-	if err := resetSequences(db, tx, isPostgresConn(db)); err != nil {
+	if err := resetSequences(tx, db.DriverName() == "pgx"); err != nil {
 		return nil, err
 	}
 
@@ -71,19 +65,12 @@ func FactoryReset(db *sqlx.DB) (map[string]int64, error) {
 // while a transaction is open would wait for a connection the transaction
 // itself owns.
 //
-// isPostgresConn reports whether the handle talks to PostgreSQL. A *store.DB
-// carries Dialect, but a bare *sqlx.DB only carries the driver name store.Open
-// registered ("pgx" for PostgreSQL, "sqlite" for the pure-Go driver).
-func isPostgresConn(db *sqlx.DB) bool {
-	return db != nil && db.DriverName() == "pgx"
-}
-
 // SQLite keeps the counters in sqlite_sequence, which only exists once an
 // AUTOINCREMENT table has taken a row — hence the existence probe (a factory
 // reset on a never-used database must not fail). PostgreSQL counters are
 // per-table and ALTER SEQUENCE IF EXISTS is a no-op for the text-PK tables
 // that have none.
-func resetSequences(db *sqlx.DB, tx *sql.Tx, postgres bool) error {
+func resetSequences(tx *sql.Tx, postgres bool) error {
 	if postgres {
 		for _, table := range FactoryResetTableNames() {
 			if !tableHasSerialID(table) {
@@ -110,4 +97,31 @@ func resetSequences(db *sqlx.DB, tx *sql.Tx, postgres bool) error {
 		return fmt.Errorf("store: factory reset sqlite_sequence: %w", err)
 	}
 	return nil
+}
+
+// ClearUsage clears the log and resets counters in the legacy operation order.
+func (db *DB) ClearUsage() (int64, error) {
+	var deletedProxyLogs int64
+	if err := db.Get(&deletedProxyLogs, "SELECT COUNT(*) FROM proxy_logs"); err != nil {
+		return 0, fmt.Errorf("failed to read proxy_logs: %w", err)
+	}
+	if _, err := db.Exec("DELETE FROM proxy_logs"); err != nil {
+		return 0, fmt.Errorf("failed to clear proxy_logs: %w", err)
+	}
+
+	// Reset route channel stats
+	if _, err := db.Exec(`UPDATE route_channels SET
+		success_count = 0, fail_count = 0, total_latency_ms = 0, total_cost = 0,
+		last_used_at = NULL, last_selected_at = NULL, last_fail_at = NULL,
+		consecutive_fail_count = 0, cooldown_level = 0, cooldown_until = NULL,
+		cooldown_reason_code = NULL, cooldown_reason = NULL, cooldown_reason_at = NULL`); err != nil {
+		return 0, fmt.Errorf("failed to clear route_channels stats: %w", err)
+	}
+
+	// Reset account balanceUsed
+	if _, err := db.Exec("UPDATE accounts SET balance_used = 0"); err != nil {
+		return 0, fmt.Errorf("failed to clear account balance usage: %w", err)
+	}
+
+	return deletedProxyLogs, nil
 }

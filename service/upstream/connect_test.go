@@ -67,14 +67,14 @@ func TestProviderConnectUsesSavedDefaultsAndAuthoritativeCatalog(t *testing.T) {
 				}))
 				t.Cleanup(server.Close)
 				source := strings.Replace(providerCatalogSource, `version:"1.0.0"`, `version:"1.0.0",defaults:{endpoints:{chat:{path:"/native/generate",auth:"bearer"}},catalog:{path:"/inventory",auth:"bearer"}}`, 1)
-				if _, err := channelplugins.Save(t.Context(), db.DB, "catalog", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "catalog", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				input := connectInput(server.URL)
 				input.Channel.Endpoints = store.DirectEndpoints{}
 				input.Channel.RequestConfig = store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "catalog", Protocols: []string{"chat"}}}
 				input.RecommendedModels = []string{"not-authoritative"}
-				out, err := upstream.Connect(t.Context(), db.DB, input)
+				out, err := upstream.Connect(t.Context(), db, input)
 				want := 1
 				if empty {
 					want = 0
@@ -128,7 +128,7 @@ func TestConnectAtomicGraphAndExistingRoute(t *testing.T) {
 			db := connectDatabase(t, dialect)
 			input := connectInput(server.URL)
 			input.AutoName = true
-			result, err := upstream.Connect(t.Context(), db.DB, input)
+			result, err := upstream.Connect(t.Context(), db, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -151,7 +151,7 @@ func TestConnectAtomicGraphAndExistingRoute(t *testing.T) {
 			if _, err := db.Exec(`UPDATE upstream_group_items SET priority=5,weight=7`); err != nil {
 				t.Fatal(err)
 			}
-			second, err := upstream.Connect(t.Context(), db.DB, input)
+			second, err := upstream.Connect(t.Context(), db, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,7 +211,7 @@ func TestConnectRollsBackLateFailure(t *testing.T) {
 				})
 			}
 			before := connectCounts(t, db)
-			if _, err := upstream.Connect(t.Context(), db.DB, connectInput(server.URL)); err == nil {
+			if _, err := upstream.Connect(t.Context(), db, connectInput(server.URL)); err == nil {
 				t.Fatal("late fixture failure unexpectedly committed")
 			}
 			if got := connectCounts(t, db); !reflect.DeepEqual(got, before) {
@@ -231,13 +231,13 @@ func TestConnectDiscoveryFallbacks(t *testing.T) {
 					defer server.Close()
 					input := connectInput(server.URL)
 					input.RecommendedModels = []string{"recommended"}
-					result, err := upstream.Connect(t.Context(), db.DB, input)
+					result, err := upstream.Connect(t.Context(), db, input)
 					if err != nil || result.Discovery.Status != "preset" || result.ModelCount != 1 {
 						t.Fatalf("preset result=%+v err=%v", result, err)
 					}
 					input.Channel.Name = "Empty"
 					input.RecommendedModels = nil
-					result, err = upstream.Connect(t.Context(), db.DB, input)
+					result, err = upstream.Connect(t.Context(), db, input)
 					if err != nil || result.Discovery.Status != "empty" || result.ModelCount != 0 || result.RouteCount != 0 {
 						t.Fatalf("empty result=%+v err=%v", result, err)
 					}
@@ -349,7 +349,7 @@ func TestConnectDiscoveryProxyAndNativeCatalogs(t *testing.T) {
 				input.Channel.UseSystemProxy = true
 				config.UpdateRuntime(func(rt *config.RuntimeSettings) { rt.SystemProxyUrl = proxy.URL })
 			}
-			if _, err := upstream.Connect(t.Context(), db.DB, input); err != nil {
+			if _, err := upstream.Connect(t.Context(), db, input); err != nil {
 				t.Fatal(err)
 			}
 			if requests.Load() != 1 {
@@ -392,7 +392,7 @@ func TestConnectDiscoveryProxyAndNativeCatalogs(t *testing.T) {
 			case "anthropic":
 				input.Channel.Endpoints = store.DirectEndpoints{Messages: &store.DirectEndpoint{URL: server.URL + "/v1/messages", Auth: store.DirectAuthAPIKey}}
 			}
-			out, err := upstream.Connect(t.Context(), db.DB, input)
+			out, err := upstream.Connect(t.Context(), db, input)
 			if err != nil || out.ModelCount != 1 || out.Discovery.Status != "discovered" {
 				t.Fatalf("native discovery %+v err=%v", out, err)
 			}
@@ -451,7 +451,7 @@ func TestConnectVertexGCPCredential(t *testing.T) {
 					if mode == "invalid-custom-headers" {
 						input.Channel.CustomHeaders = `[fixture-invalid-header]`
 					}
-					out, err := upstream.Connect(t.Context(), db.DB, input)
+					out, err := upstream.Connect(t.Context(), db, input)
 					if requests.Load() != 0 {
 						t.Fatal("GCP quick connect must defer authenticated discovery")
 					}
@@ -488,7 +488,7 @@ func TestConnectVertexGCPCredential(t *testing.T) {
 							resolutions.Add(1)
 							return "fixture-exchanged-token", nil
 						}
-						preview, err := upstream.PreviewCatalogRefresh(t.Context(), db.DB, out.ID, resolve)
+						preview, err := upstream.PreviewCatalogRefresh(t.Context(), db, out.ID, resolve)
 						if err != nil || preview.Discovery.Status != "discovered" || strings.Join(preview.Added, ",") != "discovered-after-connect" || resolutions.Load() != 1 || requests.Load() != 1 {
 							t.Fatalf("refresh after deferred discovery=%+v resolutions=%d requests=%d err=%v", preview, resolutions.Load(), requests.Load(), err)
 						}

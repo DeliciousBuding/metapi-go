@@ -9,13 +9,13 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/service/oauth"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
-	"github.com/jmoiron/sqlx"
 )
 
 // RegisterUpstreamCatalogRoutes adds explicit native catalog creation without
 // taking over the imported connection/member maintenance endpoints.
-func RegisterUpstreamCatalogRoutes(r chi.Router, db *sqlx.DB) {
+func RegisterUpstreamCatalogRoutes(r chi.Router, db *store.DB) {
 	h := &upstreamCatalogHandler{db: db}
 	r.Post("/api/imported-upstreams", h.createChannel)
 	r.Post("/api/imported-upstreams/connect", h.connect)
@@ -33,7 +33,7 @@ func RegisterUpstreamCatalogRoutes(r chi.Router, db *sqlx.DB) {
 	r.Post("/api/imported-upstreams/groups/{id}/members", h.createMember)
 }
 
-type upstreamCatalogHandler struct{ db *sqlx.DB }
+type upstreamCatalogHandler struct{ db *store.DB }
 
 func catalogError(w http.ResponseWriter, err error) {
 	if errors.Is(err, channelplugins.ErrUnavailable) || errors.Is(err, channelplugins.ErrBinding) {

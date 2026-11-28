@@ -12,7 +12,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ImportOctopusV5 remaps every source PK through external_source_ids inside a
@@ -41,7 +40,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 		if len(unsupported) == 0 {
 			return nil, errors.New("Octopus v5 requires explicit channels-only acknowledgement for group relay policy adaptations")
 		}
-		return nil, fmt.Errorf("Octopus v5 backup contains unsupported non-empty sections: %s", strings.Join(sortedSectionNames(unsupported), ", "))
+		return nil, fmt.Errorf("Octopus v5 backup contains unsupported non-empty sections: %s", strings.Join(sortedStringKeys(unsupported), ", "))
 	}
 	if db == nil {
 		return nil, errors.New("database is unavailable")
@@ -54,7 +53,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 	if err = upstream.LockLifecycleTx(context.Background(), tx); err != nil {
 		return nil, err
 	}
-	removalPlan, err := octopusDeletionPlan(tx, db, d, originKey)
+	removalPlan, err := octopusDeletionPlan(tx, d, originKey)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +67,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 	if _, err = upstream.ApplyDeletionTx(context.Background(), tx, removalPlan); err != nil {
 		return nil, err
 	}
-	statsRecords, err := persistOctopusStats(db, tx, originKey, d)
+	statsRecords, err := persistOctopusStats(tx, originKey, d)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +88,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 		} else if channelProxy == "" {
 			channelProxy = proxyURL
 		}
-		id, e := upsertMapped(db, tx, originKey, "channels", c.ID, "upstream_channels", []string{"name", "dialect", "enabled", "base_url", "openai_chat_completion_path", "openai_response_path", "anthropic_message_path", "proxy", "channel_proxy", "custom_header", "param_override", "match_regex"}, []any{c.Name, c.Dialect, c.Enabled, c.BaseURL, defaultPath(c.ChatPath, "/v1/chat/completions"), defaultPath(c.ResponsesPath, "/v1/responses"), defaultPath(c.AnthropicPath, "/v1/messages"), c.Proxy, channelProxy, custom, c.ParamOverride, c.MatchRegex})
+		id, e := upsertMapped(tx, originKey, "channels", c.ID, "upstream_channels", []string{"name", "dialect", "enabled", "base_url", "openai_chat_completion_path", "openai_response_path", "anthropic_message_path", "proxy", "channel_proxy", "custom_header", "param_override", "match_regex"}, []any{c.Name, c.Dialect, c.Enabled, c.BaseURL, defaultPath(c.ChatPath, "/v1/chat/completions"), defaultPath(c.ResponsesPath, "/v1/responses"), defaultPath(c.AnthropicPath, "/v1/messages"), c.Proxy, channelProxy, custom, c.ParamOverride, c.MatchRegex})
 		if e != nil {
 			return nil, e
 		}
@@ -97,7 +96,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 		counts["channels"]++
 	}
 	for _, k := range d.Credentials {
-		id, e := upsertMapped(db, tx, originKey, "channel_keys", k.ID, "upstream_credentials", []string{"channel_id", "name", "secret", "enabled"}, []any{ids["channels"][k.ChannelID], k.Name, k.Key, k.Enabled})
+		id, e := upsertMapped(tx, originKey, "channel_keys", k.ID, "upstream_credentials", []string{"channel_id", "name", "secret", "enabled"}, []any{ids["channels"][k.ChannelID], k.Name, k.Key, k.Enabled})
 		if e != nil {
 			return nil, e
 		}
@@ -105,7 +104,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 		counts["channelKeys"]++
 	}
 	for _, m := range d.Models {
-		id, e := upsertMapped(db, tx, originKey, "channel_models", m.ID, "upstream_models", []string{"channel_id", "name", "enabled"}, []any{ids["channels"][m.ChannelID], m.Name, true})
+		id, e := upsertMapped(tx, originKey, "channel_models", m.ID, "upstream_models", []string{"channel_id", "name", "enabled"}, []any{ids["channels"][m.ChannelID], m.Name, true})
 		if e != nil {
 			return nil, e
 		}
@@ -113,7 +112,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 		counts["channelModels"]++
 	}
 	for _, g := range d.Grants {
-		id, e := upsertMapped(db, tx, originKey, "channel_grants", g.ID, "upstream_grants", []string{"model_id", "credential_id", "protocols", "enabled"}, []any{ids["channel_models"][g.ChannelModelID], ids["channel_keys"][g.ChannelKeyID], g.Protocols, true})
+		id, e := upsertMapped(tx, originKey, "channel_grants", g.ID, "upstream_grants", []string{"model_id", "credential_id", "protocols", "enabled"}, []any{ids["channel_models"][g.ChannelModelID], ids["channel_keys"][g.ChannelKeyID], g.Protocols, true})
 		if e != nil {
 			return nil, e
 		}
@@ -129,22 +128,22 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 			// Avoid retaining a source runtime policy that Metapi will not execute.
 			relay = "{}"
 		}
-		id, e := upsertMapped(db, tx, originKey, "groups", g.ID, "upstream_groups", []string{"name", "mode", "active_item_id", "relay_config", "enabled"}, []any{g.Name, g.Mode, int64(0), relay, true})
+		id, e := upsertMapped(tx, originKey, "groups", g.ID, "upstream_groups", []string{"name", "mode", "active_item_id", "relay_config", "enabled"}, []any{g.Name, g.Mode, int64(0), relay, true})
 		if e != nil {
 			return nil, e
 		}
 		ids["groups"][g.ID] = id
 		counts["groups"]++
-		routeID, routeErr := upsertOctopusRoute(db, tx, originKey, g.ID, g.Name)
+		routeID, routeErr := upsertOctopusRoute(tx, originKey, g.ID, g.Name)
 		if routeErr != nil {
 			return nil, routeErr
 		}
-		if _, routeErr = tx.Exec(db.Rebind(`INSERT INTO upstream_route_groups (route_id, group_id) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET group_id=excluded.group_id`), routeID, id); routeErr != nil {
+		if _, routeErr = tx.Exec(`INSERT INTO upstream_route_groups (route_id, group_id) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET group_id=excluded.group_id`, routeID, id); routeErr != nil {
 			return nil, fmt.Errorf("link imported group to model route: %w", routeErr)
 		}
 	}
 	for _, i := range d.GroupItems {
-		id, e := upsertMapped(db, tx, originKey, "group_items", i.ID, "upstream_group_items", []string{"group_id", "grant_id", "priority", "weight"}, []any{ids["groups"][i.GroupID], ids["channel_grants"][i.GrantID], i.Priority, i.Weight})
+		id, e := upsertMapped(tx, originKey, "group_items", i.ID, "upstream_group_items", []string{"group_id", "grant_id", "priority", "weight"}, []any{ids["groups"][i.GroupID], ids["channel_grants"][i.GrantID], i.Priority, i.Weight})
 		if e != nil {
 			return nil, e
 		}
@@ -160,7 +159,7 @@ func ImportOctopusV5WithUnsupportedMode(db *store.DB, raw []byte, originKey stri
 		if targetItem == 0 {
 			return nil, fmt.Errorf("Octopus group %d active item mapping is missing", g.ID)
 		}
-		if _, e := tx.Exec(db.Rebind("UPDATE upstream_groups SET active_item_id = ? WHERE id = ?"), targetItem, targetGroup); e != nil {
+		if _, e := tx.Exec("UPDATE upstream_groups SET active_item_id = ? WHERE id = ?", targetItem, targetGroup); e != nil {
 			return nil, fmt.Errorf("update imported group selection: %w", e)
 		}
 	}
@@ -204,8 +203,8 @@ func octopusHasPolicyAdaptations(d *OctopusV5Dump) bool {
 	return false
 }
 
-func persistOctopusStats(db *store.DB, tx *sqlx.Tx, origin string, d *OctopusV5Dump) (int64, error) {
-	if _, err := tx.Exec(db.Rebind(`DELETE FROM upstream_import_stats WHERE origin_key = ?`), origin); err != nil {
+func persistOctopusStats(tx *store.Tx, origin string, d *OctopusV5Dump) (int64, error) {
+	if _, err := tx.Exec(`DELETE FROM upstream_import_stats WHERE origin_key = ?`, origin); err != nil {
 		return 0, fmt.Errorf("replace imported Octopus statistics: %w", err)
 	}
 	type statRow struct {
@@ -256,25 +255,25 @@ func persistOctopusStats(db *store.DB, tx *sqlx.Tx, origin string, d *OctopusV5D
 		}
 	}
 	for _, row := range rows {
-		if _, err := tx.Exec(db.Rebind(`INSERT INTO upstream_import_stats (origin_key, section, record_key, data_json) VALUES (?, ?, ?, ?) ON CONFLICT(origin_key, section, record_key) DO UPDATE SET data_json=excluded.data_json`), origin, row.section, row.key, string(row.data)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO upstream_import_stats (origin_key, section, record_key, data_json) VALUES (?, ?, ?, ?) ON CONFLICT(origin_key, section, record_key) DO UPDATE SET data_json=excluded.data_json`, origin, row.section, row.key, string(row.data)); err != nil {
 			return 0, fmt.Errorf("preserve Octopus statistics: %w", err)
 		}
 	}
 	return int64(len(rows)), nil
 }
 
-func upsertOctopusRoute(db *store.DB, tx *sqlx.Tx, origin string, sourceID int64, name string) (int64, error) {
+func upsertOctopusRoute(tx *store.Tx, origin string, sourceID int64, name string) (int64, error) {
 	if !routing.IsExactRouteModelPattern(name) {
 		return 0, fmt.Errorf("Octopus group name %q contains model-pattern syntax and cannot be imported as an exact route", name)
 	}
 	var routeID int64
-	err := tx.Get(&routeID, db.Rebind(`SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type=? AND source_id=?`), origin, "token_routes", sourceID)
+	err := tx.Get(&routeID, `SELECT target_id FROM external_source_ids WHERE origin_key=? AND entity_type=? AND source_id=?`, origin, "token_routes", sourceID)
 	if err == nil {
 		if err = upstream.ValidateSourceReferencesTx(context.Background(), tx, origin, []upstream.Reference{{Kind: upstream.KindRoute, ID: routeID}}); err != nil {
 			return 0, fmt.Errorf("%w: %v", ErrImportedEntityConflict, err)
 		}
 		var pattern string
-		if err = tx.Get(&pattern, db.Rebind(`SELECT model_pattern FROM token_routes WHERE id=?`), routeID); err != nil {
+		if err = tx.Get(&pattern, `SELECT model_pattern FROM token_routes WHERE id=?`, routeID); err != nil {
 			return 0, fmt.Errorf("load imported model route: %w", err)
 		}
 		if pattern != name {
@@ -286,16 +285,16 @@ func upsertOctopusRoute(db *store.DB, tx *sqlx.Tx, origin string, sourceID int64
 		return 0, fmt.Errorf("lookup imported model route mapping: %w", err)
 	}
 	var conflicts int
-	if err = tx.Get(&conflicts, db.Rebind(`SELECT COUNT(*) FROM token_routes WHERE model_pattern=? AND enabled=?`), name, true); err != nil {
+	if err = tx.Get(&conflicts, `SELECT COUNT(*) FROM token_routes WHERE model_pattern=? AND enabled=?`, name, true); err != nil {
 		return 0, err
 	}
 	if conflicts > 0 {
 		return 0, fmt.Errorf("model route %q already exists and cannot be claimed by an Octopus import", name)
 	}
-	if err = tx.Get(&routeID, db.Rebind(`INSERT INTO token_routes (model_pattern,route_mode,routing_strategy,enabled,created_at,updated_at) VALUES (?, 'pattern','weighted',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`), name, true); err != nil {
+	if err = tx.Get(&routeID, `INSERT INTO token_routes (model_pattern,route_mode,routing_strategy,enabled,created_at,updated_at) VALUES (?, 'pattern','weighted',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id`, name, true); err != nil {
 		return 0, fmt.Errorf("create imported model route: %w", err)
 	}
-	if _, err = tx.Exec(db.Rebind(`INSERT INTO external_source_ids (origin_key,entity_type,source_id,target_id) VALUES (?,?,?,?)`), origin, "token_routes", sourceID, routeID); err != nil {
+	if _, err = tx.Exec(`INSERT INTO external_source_ids (origin_key,entity_type,source_id,target_id) VALUES (?,?,?,?)`, origin, "token_routes", sourceID, routeID); err != nil {
 		return 0, fmt.Errorf("save imported model route mapping: %w", err)
 	}
 	return routeID, nil
@@ -308,16 +307,16 @@ func defaultPath(v, fallback string) string {
 	return v
 }
 
-func upsertMapped(db *store.DB, tx *sqlx.Tx, origin, entity string, sourceID int64, table string, columns []string, values []any) (int64, error) {
+func upsertMapped(tx *store.Tx, origin, entity string, sourceID int64, table string, columns []string, values []any) (int64, error) {
 	var id int64
-	err := tx.Get(&id, db.Rebind("SELECT target_id FROM external_source_ids WHERE origin_key = ? AND entity_type = ? AND source_id = ?"), origin, entity, sourceID)
+	err := tx.Get(&id, "SELECT target_id FROM external_source_ids WHERE origin_key = ? AND entity_type = ? AND source_id = ?", origin, entity, sourceID)
 	if err == nil {
 		sets := make([]string, len(columns))
 		for i, c := range columns {
 			sets[i] = c + " = ?"
 		}
 		args := append(append([]any{}, values...), id, origin, sourceID)
-		result, updateErr := tx.Exec(db.Rebind("UPDATE "+table+" SET "+strings.Join(sets, ",")+" WHERE id = ? AND origin_key=? AND source_id=?"), args...)
+		result, updateErr := tx.Exec("UPDATE "+table+" SET "+strings.Join(sets, ",")+" WHERE id = ? AND origin_key=? AND source_id=?", args...)
 		if updateErr != nil {
 			return 0, importedUpsertError(entity, updateErr)
 		}
@@ -337,10 +336,10 @@ func upsertMapped(db *store.DB, tx *sqlx.Tx, origin, entity string, sourceID int
 	marks := strings.TrimRight(strings.Repeat("?,", len(cols)), ",")
 	args := append([]any{origin, sourceID}, values...)
 	q := "INSERT INTO " + table + " (" + strings.Join(cols, ",") + ") VALUES (" + marks + ") RETURNING id"
-	if err = tx.Get(&id, db.Rebind(q), args...); err != nil {
+	if err = tx.Get(&id, q, args...); err != nil {
 		return 0, importedUpsertError(entity, err)
 	}
-	if _, err = tx.Exec(db.Rebind("INSERT INTO external_source_ids (origin_key,entity_type,source_id,target_id) VALUES (?,?,?,?)"), origin, entity, sourceID, id); err != nil {
+	if _, err = tx.Exec("INSERT INTO external_source_ids (origin_key,entity_type,source_id,target_id) VALUES (?,?,?,?)", origin, entity, sourceID, id); err != nil {
 		return 0, fmt.Errorf("save imported %s mapping: %w", entity, err)
 	}
 	return id, nil

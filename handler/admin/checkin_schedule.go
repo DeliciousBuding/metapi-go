@@ -1,14 +1,16 @@
 package admin
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
 
 	"github.com/deliciousbuding/metapi-go/app"
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/scheduler"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/service/settingsmigration"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 type checkinSchedulePatch struct {
@@ -18,7 +20,7 @@ type checkinSchedulePatch struct {
 	// E1: random-window mode bounds (HH:mm, 24h).
 	WindowStart *string
 	WindowEnd   *string
-	Schedule    *scheduler.ScheduleSpec
+	Schedule    *schedulespec.ScheduleSpec
 }
 
 type checkinScheduleState struct {
@@ -30,7 +32,7 @@ type checkinScheduleState struct {
 	WindowEnd   string
 }
 
-func applyCheckinScheduleSettings(db *sqlx.DB, rt *config.RuntimeSettings, patch checkinSchedulePatch) (checkinScheduleState, error) {
+func applyCheckinScheduleSettings(db *store.DB, rt *config.RuntimeSettings, patch checkinSchedulePatch) (checkinScheduleState, error) {
 	state := resolveCheckinScheduleState(rt, patch)
 	if state.Mode == "" {
 		return checkinScheduleState{}, fmt.Errorf("mode must be cron, interval or window")
@@ -50,56 +52,28 @@ func applyCheckinScheduleSettings(db *sqlx.DB, rt *config.RuntimeSettings, patch
 	}
 	// E1: window mode requires valid HH:mm bounds with start <= end.
 	if patch.WindowStart != nil || patch.WindowEnd != nil || state.Mode == "window" {
-		if _, err := scheduler.RandomCronInWindow(state.WindowStart, state.WindowEnd); err != nil {
+		if _, _, err := schedulespec.WindowBounds(state.WindowStart, state.WindowEnd); err != nil {
 			return checkinScheduleState{}, err
 		}
 	}
 
-	tx, err := db.Beginx()
-	if err != nil {
-		return checkinScheduleState{}, fmt.Errorf("settings: begin checkin schedule update: %w", err)
-	}
-	defer tx.Rollback()
-
-	if err := upsertSettingTx(db, tx, "checkin_schedule_mode", state.Mode); err != nil {
-		return checkinScheduleState{}, err
-	}
-	if err := upsertSettingTx(db, tx, "checkin_cron", state.Cron); err != nil {
-		return checkinScheduleState{}, err
-	}
-	if err := upsertSettingTx(db, tx, "checkin_interval_hours", state.IntervalHours); err != nil {
-		return checkinScheduleState{}, err
-	}
-	// E1: persist window bounds whenever window mode is involved.
-	if state.Mode == "window" {
-		if err := upsertSettingTx(db, tx, "checkin_window_start", state.WindowStart); err != nil {
-			return checkinScheduleState{}, err
-		}
-		if err := upsertSettingTx(db, tx, "checkin_window_end", state.WindowEnd); err != nil {
-			return checkinScheduleState{}, err
-		}
-	}
-	v2 := scheduler.ScheduleSpec{Version: scheduler.ScheduleSpecVersion}
+	v2 := schedulespec.ScheduleSpec{Version: schedulespec.ScheduleSpecVersion}
 	if patch.Schedule != nil {
 		v2 = *patch.Schedule
-		v2.Version = scheduler.ScheduleSpecVersion
+		v2.Version = schedulespec.ScheduleSpecVersion
 	} else {
 		switch state.Mode {
 		case "window":
-			v2 = scheduler.ScheduleSpec{Version: scheduler.ScheduleSpecVersion, Type: "window", WindowStart: state.WindowStart, WindowEnd: state.WindowEnd, Cron: state.Cron}
+			v2 = schedulespec.ScheduleSpec{Version: schedulespec.ScheduleSpecVersion, Type: "window", WindowStart: state.WindowStart, WindowEnd: state.WindowEnd, Cron: state.Cron}
 		case "interval":
-			v2 = scheduler.ScheduleSpec{Version: scheduler.ScheduleSpecVersion, Type: "interval", EveryHours: state.IntervalHours, Cron: state.Cron}
+			v2 = schedulespec.ScheduleSpec{Version: schedulespec.ScheduleSpecVersion, Type: "interval", EveryHours: state.IntervalHours, Cron: state.Cron}
 		default:
-			v2 = scheduler.CronToSchedule(state.Cron)
+			v2 = schedulespec.CronToSchedule(state.Cron)
 		}
 	}
 	v2.Cron = state.Cron
-	if err := upsertSettingTx(db, tx, "checkin_schedule_v2", v2); err != nil {
+	if err := settingsmigration.SaveCheckinSchedule(db, v2, state.Mode, state.Cron, state.IntervalHours, state.WindowStart, state.WindowEnd); err != nil {
 		return checkinScheduleState{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return checkinScheduleState{}, fmt.Errorf("settings: commit checkin schedule update: %w", err)
 	}
 
 	config.UpdateRuntime(func(r *config.RuntimeSettings) {
@@ -175,28 +149,15 @@ func normalizeCheckinScheduleMode(mode string) string {
 	}
 }
 
-func upsertSettingTx(db *sqlx.DB, tx *sqlx.Tx, key string, value any) error {
-	jsonValue, err := json.Marshal(value)
-	if err != nil {
-		return fmt.Errorf("settings: marshal %q: %w", key, err)
-	}
-	query := db.Rebind(`INSERT INTO settings (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
-	if _, err := tx.Exec(query, key, string(jsonValue)); err != nil {
-		return fmt.Errorf("settings: upsert %q: %w", key, err)
-	}
-	return nil
-}
-
 // scheduleSpecForCheckin derives the semantic ScheduleSpec shown by GET
 // /api/settings/runtime for the checkin task, honouring its mode.
-func scheduleSpecForCheckin(rt *config.RuntimeSettings) scheduler.ScheduleSpec {
+func scheduleSpecForCheckin(rt *config.RuntimeSettings) schedulespec.ScheduleSpec {
 	switch rt.CheckinScheduleMode {
 	case "window":
-		return scheduler.ScheduleSpec{Version: scheduler.ScheduleSpecVersion, Type: "window", WindowStart: rt.CheckinWindowStart, WindowEnd: rt.CheckinWindowEnd, Cron: rt.CheckinCron}
+		return schedulespec.ScheduleSpec{Version: schedulespec.ScheduleSpecVersion, Type: "window", WindowStart: rt.CheckinWindowStart, WindowEnd: rt.CheckinWindowEnd, Cron: rt.CheckinCron}
 	case "interval":
-		return scheduler.ScheduleSpec{Version: scheduler.ScheduleSpecVersion, Type: "interval", EveryHours: rt.CheckinIntervalHours, Cron: rt.CheckinCron}
+		return schedulespec.ScheduleSpec{Version: schedulespec.ScheduleSpecVersion, Type: "interval", EveryHours: rt.CheckinIntervalHours, Cron: rt.CheckinCron}
 	default:
-		return scheduler.CronToSchedule(rt.CheckinCron)
+		return schedulespec.CronToSchedule(rt.CheckinCron)
 	}
 }

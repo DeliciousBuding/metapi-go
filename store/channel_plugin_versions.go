@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin/contract"
-	"github.com/jmoiron/sqlx"
 )
 
 // Only programs actually captured for persistent operations enter this archive.
@@ -28,21 +27,21 @@ func buildChannelPluginVersionsDDL(string) string {
 	)`
 }
 
-func LoadChannelPluginVersion(ctx context.Context, db sqlx.ExtContext, key, fingerprint string) (ChannelPluginVersion, error) {
+func LoadChannelPluginVersion(ctx context.Context, db RowGetter, key, fingerprint string) (ChannelPluginVersion, error) {
 	var row ChannelPluginVersion
-	err := sqlx.GetContext(ctx, db, &row, db.Rebind(`SELECT plugin_key,fingerprint,source,manifest FROM channel_plugin_versions WHERE plugin_key=? AND fingerprint=?`), key, fingerprint)
+	err := db.GetContext(ctx, &row, `SELECT plugin_key,fingerprint,source,manifest FROM channel_plugin_versions WHERE plugin_key=? AND fingerprint=?`, key, fingerprint)
 	return row, err
 }
 
 // Caller holds LockChannelPluginBindings in the same transaction. Archive rows
 // are immutable; an already-captured version is not counted or rewritten again.
-func ArchiveChannelPluginVersion(ctx context.Context, tx *sqlx.Tx, row ChannelPluginVersion) error {
+func ArchiveChannelPluginVersion(ctx context.Context, tx *Tx, row ChannelPluginVersion) error {
 	digest := sha256.Sum256([]byte(row.Source + "\x00" + row.Manifest))
 	if !contract.ValidKey(row.Key) || !contract.ValidFingerprint(row.Fingerprint) || hex.EncodeToString(digest[:]) != row.Fingerprint || len(row.Source) == 0 || len(row.Source) > 256<<10 || len(row.Manifest) > 256<<10 {
 		return fmt.Errorf("invalid_channel_plugin_version")
 	}
 	var existing int
-	if err := tx.GetContext(ctx, &existing, tx.Rebind(`SELECT COUNT(*) FROM channel_plugin_versions WHERE fingerprint=?`), row.Fingerprint); err != nil {
+	if err := tx.GetContext(ctx, &existing, `SELECT COUNT(*) FROM channel_plugin_versions WHERE fingerprint=?`, row.Fingerprint); err != nil {
 		return err
 	}
 	if existing != 0 {
@@ -56,7 +55,7 @@ func ArchiveChannelPluginVersion(ctx context.Context, tx *sqlx.Tx, row ChannelPl
 	if err := tx.GetContext(ctx, &total, `SELECT COUNT(*) FROM channel_plugin_versions`); err != nil {
 		return err
 	}
-	if err := tx.GetContext(ctx, &perKey, tx.Rebind(`SELECT COUNT(*) FROM channel_plugin_versions WHERE plugin_key=?`), row.Key); err != nil {
+	if err := tx.GetContext(ctx, &perKey, `SELECT COUNT(*) FROM channel_plugin_versions WHERE plugin_key=?`, row.Key); err != nil {
 		return err
 	}
 	// This bounds durable executable storage, not user tasks or plugin upgrades.
@@ -64,6 +63,6 @@ func ArchiveChannelPluginVersion(ctx context.Context, tx *sqlx.Tx, row ChannelPl
 	if total >= 512 || perKey >= 32 {
 		return fmt.Errorf("channel_plugin_version_limit")
 	}
-	_, err := tx.ExecContext(ctx, tx.Rebind(`INSERT INTO channel_plugin_versions(fingerprint,plugin_key,source,manifest) VALUES(?,?,?,?)`), row.Fingerprint, row.Key, row.Source, row.Manifest)
+	_, err := tx.ExecContext(ctx, `INSERT INTO channel_plugin_versions(fingerprint,plugin_key,source,manifest) VALUES(?,?,?,?)`, row.Fingerprint, row.Key, row.Source, row.Manifest)
 	return err
 }

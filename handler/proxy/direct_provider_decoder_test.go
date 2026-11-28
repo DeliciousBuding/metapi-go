@@ -63,12 +63,12 @@ func TestProviderDecoderActualJSONAndSSEObservesBeforeHooks(t *testing.T) {
 					if mode == "case-shadow-usage" {
 						source = strings.Replace(source, `JSON.parse(i.body).vendor.native`, `JSON.parse(i.body).vendor.native.slice(0,-1)+',"Usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}'`, 1)
 					}
-					if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", source, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "decoder", source, true, 0); err != nil {
 						t.Fatalf("provider decoder cannot be installed: %v", err)
 					}
 					binding := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "decoder", Protocols: []string{"chat"}}}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, binding)
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					for _, stream := range []bool{false, true} {
 						w := httptest.NewRecorder()
 						directMediaRouter().ServeHTTP(w, makeProxyReq("POST", "/v1/chat/completions", fmt.Sprintf(`{"model":"client-alias","messages":[{"role":"user","content":"hello"}],"stream":%t}`, stream)))
@@ -126,11 +126,11 @@ func TestProviderDecoderFlatVendorFields(t *testing.T) {
 			source := strings.ReplaceAll(providerDecoderSource, "/vendor/meter/", "/meter/")
 			source = strings.ReplaceAll(source, "/vendor/model", "/engine")
 			source = strings.ReplaceAll(source, `return {body:JSON.parse(i.body).vendor.native};`, `const p=JSON.parse(i.body);const choice=i.stream?{index:0,delta:{content:p.reply},finish_reason:p.finished?"stop":null}:{index:0,message:{role:"assistant",content:p.reply},finish_reason:"stop"};return {body:JSON.stringify({id:p.request_id,object:i.stream?"chat.completion.chunk":"chat.completion",model:p.engine,choices:[choice],usage:{prompt_tokens:p.meter.in,completion_tokens:p.meter.out,total_tokens:p.meter.total}})};`)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "decoder", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "decoder", Protocols: []string{"chat"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			for _, stream := range []bool{false, true} {
 				w := httptest.NewRecorder()
 				directMediaRouter().ServeHTTP(w, makeProxyReq("POST", "/v1/chat/completions", fmt.Sprintf(`{"model":"client-alias","messages":[{"role":"user","content":"hello"}],"stream":%t}`, stream)))
@@ -149,10 +149,10 @@ func TestProviderDecoderFlatVendorFields(t *testing.T) {
 func TestProviderDecoderLimitRetainsKnownNativeUsage(t *testing.T) {
 	// Use a real manager snapshot instead of a public program override.
 	db := installDirectMediaRuntime(t, store.DialectSQLite, store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: "https://fixture.invalid/generate", Auth: store.DirectAuthBearer}}, store.DirectProtocolChat, "")
-	if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", providerDecoderSource, true, 0); err != nil {
+	if _, err := channelplugins.Save(t.Context(), db, "decoder", providerDecoderSource, true, 0); err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := channelplugins.New(db.DB).ResolveDriver(t.Context(), store.DirectProviderBinding{Key: "decoder", Protocols: []string{"chat"}}, "chat", store.DirectCredentialAPIKey)
+	invocation, err := channelplugins.New(db).ResolveDriver(t.Context(), store.DirectProviderBinding{Key: "decoder", Protocols: []string{"chat"}}, "chat", store.DirectCredentialAPIKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,11 +186,11 @@ func TestProviderDecoderRequiredStreamAggregationRetainsRawFacts(t *testing.T) {
 					if fail {
 						source = strings.Replace(source, `return {body:JSON.parse(i.body).vendor.native};`, `throw new Error("synthetic-private-decoder");`, 1)
 					}
-					if _, err := channelplugins.Save(t.Context(), db.DB, "decoder", source, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "decoder", source, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?,stream_policy='require'`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "decoder", Protocols: []string{"chat"}}})
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					prior := config.GetSafe()
 					next := *prior
 					next.ProxyMaxChannelAttempts = 4

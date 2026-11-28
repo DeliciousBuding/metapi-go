@@ -640,8 +640,11 @@ func TestPrePushManagedShellUsesSameGate(t *testing.T) {
 	for _, failure := range []string{"", "bun-check"} {
 		t.Run(failure, func(t *testing.T) {
 			cmd, tmp := projectGateCommand(t, map[string]string{"STUB_FAIL": failure}, "")
-			cmd.Path = "/bin/sh"
-			cmd.Args[0] = "/bin/sh"
+			shell, err := exec.LookPath("sh")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Path, cmd.Args[0] = shell, shell
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != (failure == "") {
 				t.Fatalf("managed shell lost gate status: %v\n%s", err, output)

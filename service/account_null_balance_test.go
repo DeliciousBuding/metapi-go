@@ -18,7 +18,7 @@ func TestGetAccountByID_NullBalanceDoesNotError(t *testing.T) {
 		t.Fatalf("null the numeric columns: %v", err)
 	}
 
-	account, err := GetAccountByID(db.DB, accountID)
+	account, err := GetAccountByID(db, accountID)
 	if err != nil {
 		t.Fatalf("GetAccountByID with NULL numeric columns: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestGetAccountWithSiteByID_NullBalanceDoesNotError(t *testing.T) {
 		t.Fatalf("null the numeric columns: %v", err)
 	}
 
-	aws, err := GetAccountWithSiteByID(db.DB, accountID)
+	aws, err := GetAccountWithSiteByID(db, accountID)
 	if err != nil {
 		t.Fatalf("GetAccountWithSiteByID with NULL numeric columns: %v", err)
 	}

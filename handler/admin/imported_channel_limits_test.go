@@ -37,7 +37,7 @@ func TestImportedChannelRateLimitsAdminAndPortableBackup(t *testing.T) {
 			for _, invalid := range []string{`{"rateLimit":{"rpm":-1}}`, `{"rateLimit":null}`, `{"rateLimit":{"unknown":0}}`, `{"rateLimit":{"rpm":1,"rpm":2}}`} {
 				catalogCall(t, router, "PATCH", path, invalid, 400)
 			}
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestImportedChannelRateLimitsAdminAndPortableBackup(t *testing.T) {
 			if _, err := db.Exec(db.Rebind(`DELETE FROM upstream_channels WHERE id=?`), id); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := importBackupTables(db.DB, tables, true); err != nil {
+			if _, err := importBackupTables(db, tables, true); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.Get(&actual, db.Rebind(`SELECT rate_limit FROM upstream_channels WHERE id=?`), id); err != nil || actual.RPM != 3 || actual.TPM != 200 || actual.MaxConcurrent != 2 || actual.QueueSize != 4 || actual.QueueTimeoutMs != 20 {

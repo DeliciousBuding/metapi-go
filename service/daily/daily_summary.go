@@ -5,8 +5,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -45,7 +43,7 @@ type DailySummaryMetrics struct {
 
 // CollectDailySummaryMetrics aggregates daily metrics from the database.
 // Mirrors TS collectDailySummaryMetrics().
-func CollectDailySummaryMetrics(db *sqlx.DB, now time.Time) (*DailySummaryMetrics, error) {
+func CollectDailySummaryMetrics(db *store.DB, now time.Time) (*DailySummaryMetrics, error) {
 	dayRange := service.GetLocalDayRangeUTC(now)
 	timeZone, _ := now.Zone()
 
@@ -81,14 +79,14 @@ func CollectDailySummaryMetrics(db *sqlx.DB, now time.Time) (*DailySummaryMetric
 		store.CheckinLog
 		AccountID int64 `db:"account_id"`
 	}
-	err = db.Select(&checkinRows, db.Rebind(`
+	err = db.Select(&checkinRows, `
 		SELECT cl.* FROM checkin_logs cl
 		INNER JOIN accounts a ON cl.account_id = a.id
 		INNER JOIN sites s ON a.site_id = s.id
 		WHERE `+legacyCreatedAtExpr("cl")+` >= ?
 		AND `+legacyCreatedAtExpr("cl")+` < ?
 		AND s.status = 'active'
-	`), dayRange.StartUTC, dayRange.EndUTC)
+	`, dayRange.StartUTC, dayRange.EndUTC)
 	if err != nil {
 		return nil, fmt.Errorf("load local-day checkin logs: %w", err)
 	}
@@ -145,7 +143,7 @@ func CollectDailySummaryMetrics(db *sqlx.DB, now time.Time) (*DailySummaryMetric
 		TotalCost          *float64 `db:"total_cost"`
 	}
 	var agg proxyLogAgg
-	err = db.Get(&agg, db.Rebind(`
+	err = db.Get(&agg, `
 		SELECT
 			COALESCE(SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END), 0) AS count,
 			COALESCE(SUM(CASE WHEN s.status = 'active' AND pl.status = 'success' THEN 1 ELSE 0 END), 0) AS success_count,
@@ -163,7 +161,7 @@ func CollectDailySummaryMetrics(db *sqlx.DB, now time.Time) (*DailySummaryMetric
 		LEFT JOIN accounts a ON a.id = pl.account_id
 		LEFT JOIN sites s ON s.id = a.site_id
 		WHERE pl.created_at >= ? AND pl.created_at < ?
-	`), dayRange.StartUTC, dayRange.EndUTC)
+	`, dayRange.StartUTC, dayRange.EndUTC)
 	if err != nil {
 		return nil, fmt.Errorf("load local-day proxy metrics: %w", err)
 	}

@@ -44,9 +44,9 @@ func setupEdgeTest(t *testing.T) (*store.DB, chi.Router, *config.Config) {
 	t.Cleanup(func() { config.SetRuntime(nil) })
 
 	r := chi.NewRouter()
-	RegisterSitesRoutes(r, db.DB)
-	RegisterAccountsRoutes(r, db.DB, cfg)
-	RegisterSettingsRoutes(r, db.DB, cfg)
+	RegisterSitesRoutes(r, db)
+	RegisterAccountsRoutes(r, db, cfg)
+	RegisterSettingsRoutes(r, db, cfg)
 	return db, r, cfg
 }
 
@@ -705,15 +705,13 @@ func TestEdge_UpsertSettingDB_ConcurrentWrites(t *testing.T) {
 // RebuildRoutesBestEffort now performs real channel recompose under a process mutex.
 func TestEdge_RebuildRoutesConcurrent(t *testing.T) {
 	db, _, _ := setupEdgeTest(t)
-	service.SetRouteRebuildDB(db.DB)
-	t.Cleanup(func() { service.SetRouteRebuildDB(nil) })
 
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			service.RebuildRoutesBestEffort()
+			service.RebuildRoutesBestEffort(db)
 		}()
 	}
 	wg.Wait()

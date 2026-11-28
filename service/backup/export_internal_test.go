@@ -12,17 +12,10 @@ import (
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
-	"github.com/jmoiron/sqlx"
 )
 
-func setupInternalBackupDB(t *testing.T) *sqlx.DB {
-	t.Helper()
-
-	return sqlitetest.Open(t).DB
-}
-
 func TestQueryTableAsJSONRejectsUnknownTable(t *testing.T) {
-	db := setupInternalBackupDB(t)
+	db := sqlitetest.Open(t)
 
 	for _, table := range []string{
 		"settings; DROP TABLE settings",
@@ -43,7 +36,7 @@ func TestQueryTableAsJSONRejectsUnknownTable(t *testing.T) {
 }
 
 func TestQueryTableAsJSONReadsAKnownTable(t *testing.T) {
-	db := setupInternalBackupDB(t)
+	db := sqlitetest.Open(t)
 
 	if _, err := db.Exec(`INSERT INTO settings (key, value) VALUES ('theme', '"dark"')`); err != nil {
 		t.Fatalf("seed setting: %v", err)
@@ -62,7 +55,7 @@ func TestQueryTableAsJSONReadsAKnownTable(t *testing.T) {
 // WebDAV backup would then fail forever until someone manually cleaned the
 // row. The export truncates the cell, keeps going, and records a warning.
 func TestBuildPayloadTruncatesOversizedCells(t *testing.T) {
-	db := setupInternalBackupDB(t)
+	db := sqlitetest.Open(t)
 	oldMax := MaxExportCellBytes
 	MaxExportCellBytes = 64
 	t.Cleanup(func() { MaxExportCellBytes = oldMax })

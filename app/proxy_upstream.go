@@ -25,9 +25,9 @@ import (
 // ConfigureProxyUpstream wires the /v1 data plane to the runtime database.
 // Without this, proxy handlers can parse requests but cannot select real channels.
 // Also publishes the TokenRouter / RouteDecisionService for admin decision APIs.
-func ConfigureProxyUpstream(cfg *config.Config) error {
-	db := store.GetDB()
+func ConfigureProxyUpstream(db *store.DB, cfg *config.Config) error {
 	if db == nil {
+		proxyhandler.SetBillingCatalogProvider(nil)
 		proxyhandler.SetUpstreamConfig(nil)
 		setTokenRouteDecisionRuntime(nil, nil)
 		return fmt.Errorf("proxy upstream: database is not initialized")
@@ -46,36 +46,43 @@ func ConfigureProxyUpstream(cfg *config.Config) error {
 	auth.ConfigureSharedAdmissionFromRedisURL(cfg.RedisURL)
 
 	routingStore := service.NewProxyRoutingStore(db)
-	router := routing.NewTokenRouter(routingStore, cfg, pricingCatalogResolver(cfg, db), proxyLoadProvider{})
+	var resolver routing.CatalogPricingResolver
+	if catalog := pricingCatalogResolver(cfg, db); catalog != nil {
+		resolver = catalog
+		proxyhandler.SetBillingCatalogProvider(catalog.Snapshot)
+	} else {
+		proxyhandler.SetBillingCatalogProvider(nil)
+	}
+	router := routing.NewTokenRouter(routingStore, cfg, resolver, proxyLoadProvider{})
 	decisionService := routing.NewRouteDecisionService(router, routingStore)
 	setTokenRouteDecisionRuntime(router, decisionService)
 	proxyhandler.SetUpstreamConfig(&proxyhandler.UpstreamConfig{
+		DB:             db,
 		Router:         router,
 		Executor:       proxy.NewRuntimeExecutor(requestTimeout),
-		ChannelPlugins: channelplugins.New(db.DB),
+		ChannelPlugins: channelplugins.New(db),
 		ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-			return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+			return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 		},
 		// Persist successful/failed proxy attempts (token usage when available).
 		// EnqueueProxyLog routes through the async batch writer when
 		// PROXY_LOG_ASYNC is enabled (default), falling back to a synchronous
-		// InsertProxyLog in sync mode and under channel backpressure. The
-		// writer resolves store.GetDB() at flush time so runtime overrides in
-		// tests are honored.
+		// InsertProxyLog in sync mode and under channel backpressure.
 		LogProxy: func(ctx context.Context, entry proxy.ProxyLogEntry) error {
-			return proxyhandler.EnqueueProxyLog(ctx, entry)
+			return proxyhandler.EnqueueProxyLog(ctx, db, entry)
 		},
 	})
 	// Configure the proxy_log batch writer from env. Idempotent: a reconfigure
 	// first drains the previous writer so no goroutine or in-flight entry leaks.
 	proxyhandler.ConfigureProxyLogWriter(
+		db,
 		cfg.ProxyLogAsync,
 		cfg.ProxyLogBatchSize,
 		cfg.ProxyLogFlushIntervalMs,
 	)
 	// Remember router for ModelProbeScheduler health recording.
 	// Wire global scheduler if already started (reconfigure / test paths).
-	rememberProbeRouter(cfg, router)
+	rememberProbeRouter(proxy.NewChannelHealthProbeExecutor(db, cfg), router)
 	WireGlobalModelProbeScheduler()
 	return nil
 }
@@ -137,7 +144,7 @@ var (
 // wired into the TokenRouter as the cold-start cost signal, or nil when
 // PRICING_CATALOG_ENABLED=false. Reconfigure calls reuse the existing
 // manager (and its sync loop) instead of stacking duplicate tickers.
-func pricingCatalogResolver(cfg *config.Config, db *store.DB) routing.CatalogPricingResolver {
+func pricingCatalogResolver(cfg *config.Config, db *store.DB) *catalogsync.Manager {
 	if cfg == nil || !cfg.PricingCatalogEnabled {
 		return nil
 	}
@@ -146,7 +153,7 @@ func pricingCatalogResolver(cfg *config.Config, db *store.DB) routing.CatalogPri
 	if pricingCatalogManager != nil {
 		return pricingCatalogManager
 	}
-	manager, err := catalogsync.NewManager(db.DB, catalogsync.Options{
+	manager, err := catalogsync.NewManager(db, catalogsync.Options{
 		Interval:            time.Duration(cfg.PricingCatalogRefreshMin) * time.Minute,
 		LegacyURL:           cfg.PricingCatalogURL,
 		SiteSnapshotSource:  &siteSnapshotSource{db: db},
@@ -199,6 +206,7 @@ func (s *siteSnapshotSource) GetSiteSnapshot(ctx context.Context, siteID int64) 
 // an app OnClose hook during server startup; no-op when the catalog was never
 // enabled.
 func ShutdownPricingCatalog() {
+	proxyhandler.SetBillingCatalogProvider(nil)
 	pricingCatalogMu.Lock()
 	manager := pricingCatalogManager
 	pricingCatalogMu.Unlock()

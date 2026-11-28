@@ -10,7 +10,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func TestOAuthPublicationRecoversStorageFailureWithoutReexchange(t *testing.T) {
@@ -27,7 +26,7 @@ func TestOAuthPublicationRecoversStorageFailureWithoutReexchange(t *testing.T) {
 							_, _ = fmt.Fprint(w, `{"access_token":"synthetic-publication-access","refresh_token":"synthetic-publication-rotated","expires_in":3600}`)
 						})
 						invoke = func() error {
-							result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+							result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 							if err != nil {
 								return err
 							}
@@ -68,7 +67,7 @@ func TestOAuthPublicationRecoversStorageFailureWithoutReexchange(t *testing.T) {
 						}
 					}
 					originalCommit := commitRefreshPublication
-					commitRefreshPublication = func(tx *sqlx.Tx) error {
+					commitRefreshPublication = func(tx *store.Tx) error {
 						if commits.Add(1) == 1 {
 							if acknowledgementLost {
 								if err := tx.Commit(); err != nil {

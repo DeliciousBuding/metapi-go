@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
@@ -19,14 +20,14 @@ func newPathTraversalHarness(t *testing.T) (chi.Router, *atomic.Int32) {
 	// Path validation and ownership are independent gates: these tests target
 	// the former, so seed a valid owner for the ids whose "allowed shape" case
 	// must reach the upstream.
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file-abc_123", testOwner())
-	SaveProxyVideoTask(&ProxyVideoTask{
+	SaveProxyVideoTask(db, &ProxyVideoTask{
 		PublicID:        "video_abc-123",
 		UpstreamVideoID: "video_abc-123",
 		Owner:           testOwner(),
 	})
-	t.Cleanup(func() { DeleteProxyVideoTaskByPublicID("video_abc-123") })
+	t.Cleanup(func() { DeleteProxyVideoTaskByPublicID(db, "video_abc-123") })
 
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +49,7 @@ func newPathTraversalHarness(t *testing.T) (chi.Router, *atomic.Int32) {
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 
 	r := chi.NewRouter()
-	r.Use(injectAuth)
+	r.Use(RequestLifecycle(db), injectAuth)
 	r.Route("/v1", func(r chi.Router) {
 		RegisterProxyRoutes(r)
 	})

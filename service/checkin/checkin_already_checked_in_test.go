@@ -82,7 +82,7 @@ func checkinAlreadyAnsweredOnce(t *testing.T, upstreamAnswer string) {
 	}
 	accountID, _ := acctRes.LastInsertId()
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{ScheduleMode: "manual"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{ScheduleMode: "manual"})
 	if !result.Success {
 		t.Fatalf("result.Success = false, want true: today's check-in already happening is not a failure")
 	}

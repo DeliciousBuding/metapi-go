@@ -47,7 +47,7 @@ func TestImportedRequestOperationsAdminAndPortableBackup(t *testing.T) {
 			}
 			catalogCall(t, router, "PATCH", path, map[string]any{"requestTransformSummary": map[string]any{}}, 400)
 			catalogCall(t, router, "PATCH", path, `{"requestTransform":{"body":[{"op":"set","path":"model","value":"other"}]}}`, 400)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,7 +63,7 @@ func TestImportedRequestOperationsAdminAndPortableBackup(t *testing.T) {
 			if _, err := db.Exec(db.Rebind(`DELETE FROM upstream_channels WHERE id=?`), id); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := importBackupTables(db.DB, tables, true); err != nil {
+			if _, err := importBackupTables(db, tables, true); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.Get(&actual, db.Rebind(`SELECT request_config FROM upstream_channels WHERE id=?`), id); err != nil {

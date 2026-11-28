@@ -28,11 +28,11 @@ func TestProviderMediaNativeFailureKeepsRawTaskUsage(t *testing.T) {
 			defer upstream.Close()
 			db, server, _ := directVideoFixture(t, dialect, upstream.URL)
 			const source = `export const meta={apiVersion:2,kind:"provider",key:"raw-task",name:"Raw task",version:"1.0.0",protocols:["video"],credentialKinds:["api_key"],hooks:["submit","query","content","taskResult"]};export function submit(i){return {method:"POST",body:i.body};}export function query(){return {method:"GET"};}export function content(){return {method:"GET"};}export function taskResult(i){if(i.taskId)throw new Error("fixture-private-decoder");return {body:i.body};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "raw-task", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "raw-task", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "raw-task", Protocols: []string{"video"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			status, _, body := videoHTTP(t, server, "POST", "/v1/videos", `{"model":"client-alias","prompt":"fixture"}`, "client-one")
 			var created struct {
 				ID string `json:"id"`
@@ -95,11 +95,11 @@ func TestProviderMediaVendorIdentityAndFailedDecoderAccounting(t *testing.T) {
 				if mode == "forged-usage" {
 					source = strings.Replace(source, `return {body:JSON.parse(i.body).vendor.native};`, `const n=JSON.parse(i.body).vendor.native;return {body:i.taskId?n.replace('"total_tokens":9','"total_tokens":90'):n};`, 1)
 				}
-				if _, err := channelplugins.Save(t.Context(), db.DB, "media", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), db, "media", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "media", Protocols: []string{"video"}}})
-				getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+				getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 				status, _, body := videoHTTP(t, server, "POST", "/v1/videos", `{"model":"client-alias","prompt":"fixture"}`, "client-one")
 				var created struct {
 					ID string `json:"id"`
@@ -143,11 +143,11 @@ func TestProviderMediaFailedSubmissionRetainsObservedTask(t *testing.T) {
 			defer upstream.Close()
 			db, server, _ := directVideoFixture(t, dialect, upstream.URL)
 			const source = `export const meta={apiVersion:2,kind:"provider",key:"raw-task",name:"Raw task",version:"1.0.0",protocols:["video"],credentialKinds:["api_key"],hooks:["submit","query","content","taskResult"]};export function submit(i){return {method:"POST",body:i.body};}export function query(){return {method:"GET"};}export function content(){return {method:"GET"};}export function taskResult(i){if(!i.taskId)throw new Error("fixture-private-create");return {body:i.body};}`
-			if _, err := channelplugins.Save(t.Context(), db.DB, "raw-task", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "raw-task", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "raw-task", Protocols: []string{"video"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			status, _, body := videoHTTP(t, server, "POST", "/v1/videos", `{"model":"client-alias","prompt":"fixture"}`, "client-one")
 			if status != 502 || calls.Load() != 1 || strings.Contains(string(body), "fixture-private") {
 				t.Fatalf("create decoder failure replayed/succeeded: %d %s", status, body)

@@ -45,14 +45,13 @@ func testOAuthMemberCooldown(t *testing.T, db *store.DB) {
 			t.Fatal(err)
 		}
 	}
-	previous, previousRuntime := store.GetDB(), config.RuntimeSafe()
-	store.OverrideDB(db)
+	previousRuntime := config.RuntimeSafe()
 	config.SetRuntime(&config.RuntimeSettings{})
-	t.Cleanup(func() { store.OverrideDB(previous); config.SetRuntime(previousRuntime); routing.SetGlobalCache(nil) })
+	t.Cleanup(func() { config.SetRuntime(previousRuntime); routing.SetGlobalCache(nil) })
 	engine := routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{TokenRouterCacheTtlMs: 60000}, nil, nil)
 	r := chi.NewRouter()
-	RegisterOauthRoutes(r, db.DB)
-	RegisterTokenRoutesWithDeps(r, db.DB, TokenRoutesDeps{Router: engine})
+	RegisterOauthRoutes(r, db)
+	RegisterTokenRoutesWithDeps(r, db, TokenRoutesDeps{Router: engine})
 	check := func(want string) {
 		t.Helper()
 		resp := httptest.NewRecorder()

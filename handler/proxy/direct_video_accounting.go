@@ -44,18 +44,19 @@ func accountDirectVideoUsage(requestCtx context.Context, ctx *Ctx, selected *rou
 	usage := store.VideoTaskUsage{Found: observed.Found, PromptTokens: observed.PromptTokens,
 		CompletionTokens: observed.CompletionTokens, TotalTokens: observed.TotalTokens,
 		CacheReadTokens: observed.CacheReadTokens, CacheCreationTokens: observed.CacheCreationTokens, ReasoningTokens: observed.ReasoningTokens}
-	cost := EstimateBillingCostFromUsage(task.RequestedModel, selectedBillingPlatform(selected), observed).EstimatedCost
+	cost := EstimateBillingCostFromUsageWithCatalog(task.RequestedModel, selectedBillingPlatform(selected), observed, currentBillingCatalog(), selectedBillingClass(requestCtx, selected)).EstimatedCost
 	// The upstream work has already happened. Client cancellation must not
 	// cancel the short local ledger transaction and make consumption disappear.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 5*time.Second)
 	defer cancel()
-	result, err := store.AccountVideoTask(writeCtx, store.GetDB(), task.PublicID, directVideoOwner(ctx.Auth), task.Identity.GrantID, keyID, usage, cost)
+	db := ctx.db
+	result, err := store.AccountVideoTask(writeCtx, db, task.PublicID, directVideoOwner(ctx.Auth), task.Identity.GrantID, keyID, usage, cost)
 	if err != nil {
 		ctx.videoAccountingError = fmt.Errorf("video task accounting is unavailable")
-		if keyID > 0 && store.GetDB() != nil {
+		if keyID > 0 && db != nil {
 			// Match durable quota accounting's fail-closed policy. Do not let a
 			// missing billable event increase the key's remaining budget.
-			_, _ = store.GetDB().ExecContext(writeCtx, `UPDATE downstream_api_keys SET enabled=? WHERE id=?`, false, keyID)
+			_, _ = db.ExecContext(writeCtx, `UPDATE downstream_api_keys SET enabled=? WHERE id=?`, false, keyID)
 		}
 		return observed, ctx.videoAccountingError
 	}
@@ -88,8 +89,9 @@ func applyDirectVideoAccounting(ctx *Ctx, observed ParsedUsage) ParsedUsage {
 	return out
 }
 
-func directVideoBillingResult(model, platform string, usage ParsedUsage) BillingCostResult {
-	billing := EstimateBillingCostFromUsage(model, platform, usage)
+func directVideoBillingResult(ctx context.Context, model string, selected *routing.SelectedChannel, usage ParsedUsage) BillingCostResult {
+	platform, snapshot, class := selectedBillingPlatform(selected), currentBillingCatalog(), selectedBillingClass(ctx, selected)
+	billing := EstimateBillingCostFromUsageWithCatalog(model, platform, usage, snapshot, class)
 	if accounting := usage.videoAccounting; accounting != nil {
 		billing.EstimatedCost = accounting.CostDelta
 		observed := accounting.Observed
@@ -99,7 +101,7 @@ func directVideoBillingResult(model, platform string, usage ParsedUsage) Billing
 			"cacheReadTokens": observed.CacheReadTokens, "cacheCreationTokens": observed.CacheCreationTokens,
 			"reasoningTokens": observed.ReasoningTokens, "upstreamReportedModel": observed.UpstreamReportedModel,
 		}
-		billing.BillingDetails["observedEstimatedCost"] = EstimateBillingCostFromUsage(model, platform, accounting.Observed).EstimatedCost
+		billing.BillingDetails["observedEstimatedCost"] = EstimateBillingCostFromUsageWithCatalog(model, platform, accounting.Observed, snapshot, class).EstimatedCost
 		billing.BillingDetails["accountedCost"] = accounting.CostDelta
 		billing.BillingDetails["videoTaskId"] = accounting.TaskID
 		billing.BillingDetails["accountingMode"] = "task_cumulative"

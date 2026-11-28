@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 const NativeOrigin = "native:local"
@@ -47,7 +47,7 @@ func normalizeError(err error) error {
 // Write uses the graph lifecycle lock before reads, serializing mutations with
 // deletion previews and preventing SQLite read-snapshot upgrade races.
 // Invalidating only after commit keeps failed mutations invisible to routing.
-func Write(ctx context.Context, db *sqlx.DB, apply func(*sqlx.Tx) error) error {
+func Write(ctx context.Context, db *store.DB, apply func(*store.Tx) error) error {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return normalizeError(err)
@@ -70,14 +70,14 @@ func Write(ctx context.Context, db *sqlx.DB, apply func(*sqlx.Tx) error) error {
 // The database owns identity allocation; the staging source ID never escapes
 // the transaction. Multi-entity callers insert channel, credential, model,
 // grant, group, member in that order, avoiding inverted unique-key waits.
-func InsertNative(ctx context.Context, tx *sqlx.Tx, entity string, values ...any) (int64, error) {
+func InsertNative(ctx context.Context, tx *store.Tx, entity string, values ...any) (int64, error) {
 	return InsertWithOrigin(ctx, tx, NativeOrigin, entity, values...)
 }
 
 // InsertWithOrigin is InsertNative with an explicit origin. Discovery-managed
 // rows (origin discovery:<channelID>) are attribution the catalog refresh
 // diff relies on; operator-created rows keep NativeOrigin.
-func InsertWithOrigin(ctx context.Context, tx *sqlx.Tx, origin, entity string, values ...any) (int64, error) {
+func InsertWithOrigin(ctx context.Context, tx *store.Tx, origin, entity string, values ...any) (int64, error) {
 	var columns string
 	switch entity {
 	case "channels":
@@ -101,14 +101,14 @@ func InsertWithOrigin(ctx context.Context, tx *sqlx.Tx, origin, entity string, v
 	args := append([]any{origin, int64(0)}, values...)
 	query := `INSERT INTO upstream_` + entity + ` (origin_key,source_id,` + columns + `) VALUES (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) RETURNING id`
 	var id int64
-	if err := tx.GetContext(ctx, &id, tx.Rebind(query), args...); err != nil {
+	if err := tx.GetContext(ctx, &id, query, args...); err != nil {
 		return 0, err
 	}
-	_, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_`+entity+` SET source_id=? WHERE id=?`), -id, id)
+	_, err := tx.ExecContext(ctx, `UPDATE upstream_`+entity+` SET source_id=? WHERE id=?`, -id, id)
 	return id, err
 }
 
-func lockQuery(tx *sqlx.Tx, query string) string {
+func lockQuery(tx *store.Tx, query string) string {
 	if tx.DriverName() == "pgx" {
 		return query + " FOR UPDATE"
 	}

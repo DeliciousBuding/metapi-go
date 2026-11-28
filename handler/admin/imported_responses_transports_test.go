@@ -28,7 +28,7 @@ func TestImportedResponsesTransportsAdminAndPortableBackup(t *testing.T) {
 				t.Fatalf("transport readback lost: %d %s", out.Code, out.Body.String())
 			}
 			catalogCall(t, router, "PATCH", path, map[string]any{"endpointConfig": map[string]any{"responsesWebsocket": map[string]any{"url": "wss://169.254.169.254/latest", "auth": "bearer"}}}, 400)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +40,7 @@ func TestImportedResponsesTransportsAdminAndPortableBackup(t *testing.T) {
 			if _, err := db.Exec(db.Rebind(`DELETE FROM upstream_channels WHERE id=?`), id); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := importBackupTables(db.DB, tables, true); err != nil {
+			if _, err := importBackupTables(db, tables, true); err != nil {
 				t.Fatal(err)
 			}
 			var loaded store.DirectEndpoints

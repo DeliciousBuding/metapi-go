@@ -7,7 +7,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // RuntimeHealthState is the health state of an account at runtime.
@@ -54,10 +53,10 @@ type RuntimeHealthInput struct {
 
 // SetAccountRuntimeHealth writes runtime health state into the account's extraConfig.
 // Mirrors TS setAccountRuntimeHealth().
-func SetAccountRuntimeHealth(db *sqlx.DB, accountID int64, entry RuntimeHealthEntry) error {
+func SetAccountRuntimeHealth(db accountQueryExecer, accountID int64, entry RuntimeHealthEntry) error {
 	// Fetch current extraConfig
 	var extraConfig *string
-	err := db.Get(&extraConfig, db.Rebind("SELECT extra_config FROM accounts WHERE id = ?"), accountID)
+	err := db.Get(&extraConfig, "SELECT extra_config FROM accounts WHERE id = ?", accountID)
 	if err != nil {
 		return err
 	}
@@ -79,10 +78,10 @@ func SetAccountRuntimeHealth(db *sqlx.DB, accountID int64, entry RuntimeHealthEn
 	})
 	if newConfig == nil {
 		// Keep empty config as null
-		_, err = db.Exec(db.Rebind("UPDATE accounts SET extra_config = NULL, updated_at = ? WHERE id = ?"),
+		_, err = db.Exec("UPDATE accounts SET extra_config = NULL, updated_at = ? WHERE id = ?",
 			time.Now().UTC().Format(time.RFC3339), accountID)
 	} else {
-		_, err = db.Exec(db.Rebind("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ?"),
+		_, err = db.Exec("UPDATE accounts SET extra_config = ?, updated_at = ? WHERE id = ?",
 			*newConfig, time.Now().UTC().Format(time.RFC3339), accountID)
 	}
 	return err

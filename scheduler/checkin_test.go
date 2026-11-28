@@ -10,7 +10,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ---- checkin_test.go: interval-mode filterDue, stopLocked close-once,
@@ -30,7 +29,7 @@ func newTestCheckinScheduler(t *testing.T, intervalHours int) *CheckinScheduler 
 		CheckinIntervalHours: intervalHours,
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	return NewCheckinScheduler(&config.Config{})
+	return NewCheckinScheduler(nil, &config.Config{})
 }
 
 // equalIDSets reports whether a and b contain the same IDs regardless of order.
@@ -172,11 +171,7 @@ func TestFilterDue_ClampsIntervalHours(t *testing.T) {
 
 	config.SetRuntime(&config.RuntimeSettings{CheckinIntervalHours: 0})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	s := &CheckinScheduler{
-		cfg:              &config.Config{},
-		attemptByAccount: make(map[int64]int64),
-		checkinAll:       checkin.CheckinAllContext,
-	}
+	s := NewCheckinScheduler(nil, &config.Config{})
 	got := s.filterDue([]intervalCandidate{{id: 1, lastCheckinAt: strPtr(recent)}}, now)
 	if len(got) != 0 {
 		t.Errorf("with clamped interval=1h, recent checkin should not be due, got %v", got)
@@ -347,13 +342,13 @@ func TestRunIntervalPassLocked_CallsCheckinForDueAccountsOnly(t *testing.T) {
 		CheckinIntervalHours: 6,
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	s := NewCheckinScheduler(&config.Config{})
+	s := NewCheckinScheduler(db, &config.Config{})
 
 	var (
 		calledIDs []int64
 		callCount int32
 	)
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, ids []int64, mode string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, ids []int64, mode string) []checkin.CheckinAllResult {
 		atomic.AddInt32(&callCount, 1)
 		calledIDs = make([]int64, len(ids))
 		copy(calledIDs, ids)
@@ -402,10 +397,10 @@ func TestRunIntervalPassLocked_NoDueAccountsDoesNotCallCheckin(t *testing.T) {
 		CheckinIntervalHours: 6,
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	s := NewCheckinScheduler(&config.Config{})
+	s := NewCheckinScheduler(db, &config.Config{})
 
 	var callCount int32
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, _ []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, _ []int64, _ string) []checkin.CheckinAllResult {
 		atomic.AddInt32(&callCount, 1)
 		return nil
 	}
@@ -434,9 +429,9 @@ func TestRunIntervalPassLocked_FailedResultsStillUpdateAttemptMap(t *testing.T) 
 		CheckinIntervalHours: 6,
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	s := NewCheckinScheduler(&config.Config{})
+	s := NewCheckinScheduler(db, &config.Config{})
 
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, ids []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, ids []int64, _ string) []checkin.CheckinAllResult {
 		results := make([]checkin.CheckinAllResult, 0, len(ids))
 		for _, id := range ids {
 			results = append(results, checkin.CheckinAllResult{
@@ -456,17 +451,10 @@ func TestRunIntervalPassLocked_FailedResultsStillUpdateAttemptMap(t *testing.T) 
 	}
 }
 
-// ---- runIntervalPass via store.OverrideDB + mock ----
-//
-// Exercises the public runIntervalPass entry point, which acquires the
-// scheduler lease and then delegates to runIntervalPassLocked. With
-// store.OverrideDB pointing at an in-memory SQLite DB and the lease using
-// local (non-Postgres) semantics, this path is fully testable.
+// Exercise runIntervalPass with an in-memory SQLite DB and a local scheduler lease.
 
-func TestRunIntervalPass_OverridesDBAndCallsCheckin(t *testing.T) {
+func TestRunIntervalPass_UsesInjectedDBAndCallsCheckin(t *testing.T) {
 	db := setupIntervalTestDB(t)
-	store.OverrideDB(db)
-	t.Cleanup(func() { store.OverrideDB(nil) })
 
 	activeSite := insertIntervalTestSite(t, db, "override-site", "active")
 	dueID := insertIntervalTestAccount(t, db, activeSite, "override-due", "active", "", true)
@@ -476,10 +464,10 @@ func TestRunIntervalPass_OverridesDBAndCallsCheckin(t *testing.T) {
 		CheckinIntervalHours: 6,
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	s := NewCheckinScheduler(&config.Config{})
+	s := NewCheckinScheduler(db, &config.Config{})
 
 	var calledIDs []int64
-	s.checkinAll = func(_ context.Context, _ *config.Config, _ *sqlx.DB, ids []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(_ context.Context, _ *config.Config, _ *store.DB, ids []int64, _ string) []checkin.CheckinAllResult {
 		calledIDs = append(calledIDs, ids...)
 		return nil
 	}
@@ -501,8 +489,6 @@ func TestRunIntervalPass_OverridesDBAndCallsCheckin(t *testing.T) {
 // assertion on the outside would pass for the wrong reason).
 func TestRunIntervalPass_RoundContextDiesWithTheSchedulerLifecycle(t *testing.T) {
 	db := setupIntervalTestDB(t)
-	store.OverrideDB(db)
-	t.Cleanup(func() { store.OverrideDB(nil) })
 
 	activeSite := insertIntervalTestSite(t, db, "lifecycle-site", "active")
 	insertIntervalTestAccount(t, db, activeSite, "lifecycle-due", "active", "", true)
@@ -513,7 +499,7 @@ func TestRunIntervalPass_RoundContextDiesWithTheSchedulerLifecycle(t *testing.T)
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
 
-	s := NewCheckinScheduler(&config.Config{})
+	s := NewCheckinScheduler(db, &config.Config{})
 	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	defer lifeCancel()
 	s.ctx = lifeCtx
@@ -521,7 +507,7 @@ func TestRunIntervalPass_RoundContextDiesWithTheSchedulerLifecycle(t *testing.T)
 
 	problems := make(chan string, 4)
 	called := make(chan struct{}, 1)
-	s.checkinAll = func(ctx context.Context, _ *config.Config, _ *sqlx.DB, _ []int64, _ string) []checkin.CheckinAllResult {
+	s.checkinAll = func(ctx context.Context, _ *config.Config, _ *store.DB, _ []int64, _ string) []checkin.CheckinAllResult {
 		called <- struct{}{}
 		if ctx == nil || ctx == context.Background() {
 			problems <- "the round ran on a bare context.Background(): Stop() cannot end its pacing wait"

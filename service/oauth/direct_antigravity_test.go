@@ -48,7 +48,7 @@ func TestDirectAntigravityLazyRefreshProjectAndRotation(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+			result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 			if err != nil || result == nil || result.ProjectID != "synthetic-project" || result.AccessToken != "synthetic-access" {
 				t.Errorf("lazy resolve lost project/token: %v", err)
 			}
@@ -58,7 +58,7 @@ func TestDirectAntigravityLazyRefreshProjectAndRotation(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("concurrent lazy requests exchanged %d times", calls.Load())
 	}
-	if _, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, true); err != nil {
+	if _, err := ResolveDirectCredential(context.Background(), db, id, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	var persisted store.DirectOAuthState
@@ -110,10 +110,10 @@ func TestDirectAntigravityRefreshCASPreservesReplacementProject(t *testing.T) {
 	})
 	defer server.Close()
 	withAntigravityEndpointSwap(t, server.URL, "http://127.0.0.1:1", "http://127.0.0.1:1")
-	if _, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false); !errors.Is(err, ErrDirectCredentialChanged) {
+	if _, err := ResolveDirectCredential(context.Background(), db, id, nil, false); !errors.Is(err, ErrDirectCredentialChanged) {
 		t.Fatalf("changed project/credential was not rejected: %v", err)
 	}
-	result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+	result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 	if err != nil || result.ProjectID != replacement.ProjectID || result.AccessToken != "synthetic-new-access" {
 		t.Fatal("refresh overwrote replacement identity")
 	}

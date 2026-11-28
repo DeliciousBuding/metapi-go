@@ -51,7 +51,8 @@ Two tracks authenticate the same admin surface:
   always `HttpOnly` and `SameSite=Strict`, and `Secure` whenever the request
   is HTTPS (or forced by configuration). Sessions slide on activity
   (`ADMIN_SESSION_TTL_MINUTES`, default 720) and every session is revoked when
-  the master token rotates.
+  the master token rotates. Rotation commits the token and session revocation in one transaction.
+  A failed logout returns 503 and retains the cookie so the client can retry.
 - **Bearer track (automation).** `Authorization: Bearer <master token>`
   remains available for scripts. The UI never stores the master token.
 
@@ -60,7 +61,9 @@ surface, including the public session lifecycle routes and OAuth callbacks.
 `/health`, `/ready` and `/metrics` are registered outside that middleware and
 are intentionally not gated by it. Forwarded client IP headers are ignored
 unless the direct peer matches `TRUSTED_PROXY_CIDRS`, so a client cannot forge
-its identity to satisfy the allowlist.
+its identity to satisfy the allowlist. Saving a valid list applies it immediately.
+An empty list permits any source IP. If a stored list is malformed, access is
+denied until the operator repairs the `admin_ip_allowlist` setting and restarts.
 
 Rate limits run before authentication: failed authentication consumes the
 per-IP bucket. The admin bucket defaults to 100 rps / 200 burst; `/api/auth/*`

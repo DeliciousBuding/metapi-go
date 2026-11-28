@@ -1,10 +1,10 @@
 import { gatewayOverviewFieldsSchema } from './gateway-requests'
-/* eslint-disable no-nested-ternary -- legacy chained ternary in refresh fallback */
 import { request, buildQueryString } from './transport'
 import type {
   OverviewPeriod,
   OverviewReport,
   SchedulerRunStatus,
+  TrafficFlowResponse,
   TriggerModelProbeResponse,
   ModelCostDistributionResponse,
   LatencyHistogramResponse,
@@ -20,6 +20,12 @@ import type {
   ProxyLogsQuery,
   ProxyLogsResponse,
 } from './types'
+
+function normalizeRefresh(refresh: boolean | number | undefined) {
+  if (refresh === true) return 1
+  if (typeof refresh === 'number') return refresh
+  return undefined
+}
 
 export const statsApi = {
   getOverviewReport: async (period: OverviewPeriod) => {
@@ -53,18 +59,11 @@ export const statsApi = {
       refresh?: number | boolean
     }
   ) => {
-    const refresh =
-      params?.refresh === true
-        ? 1
-        : typeof params?.refresh === 'number'
-          ? params.refresh
-          : undefined
     const queryParams = {
       ...params,
       view: 'meta',
-      ...(refresh !== undefined ? { refresh } : {}),
-    } as Record<string, string | number | boolean | null | undefined>
-    if (refresh === undefined) delete queryParams.refresh
+      refresh: normalizeRefresh(params?.refresh),
+    }
     return request(
       `/api/stats/proxy-logs${buildQueryString(queryParams)}`
     ) as Promise<{
@@ -82,6 +81,13 @@ export const statsApi = {
     minLatencyMs?: number
     hours?: number
   }) => request(`/api/stats/slow-requests${buildQueryString(params)}`),
+  getTrafficFlow: (params?: { period?: OverviewPeriod; topN?: number }) =>
+    request<TrafficFlowResponse>(
+      `/api/stats/flow${buildQueryString({
+        period: params?.period ?? '24h',
+        topN: params?.topN ?? 20,
+      })}`
+    ),
   getSiteDistribution: () => request('/api/stats/site-distribution'),
   getSiteTrend: (days = 7) => request(`/api/stats/site-trend?days=${days}`),
   getBalanceHistory: (accountId: number, days = 30) =>

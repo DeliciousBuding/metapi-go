@@ -133,12 +133,23 @@ describe('OnboardingChecklist', () => {
   it('advances the CTA to the key step once sites, accounts and routes exist', async () => {
     // Distinct counts per step, so the assertions below cannot pass by
     // reading a neighbouring row's number.
-    testState.routes = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }]
+    testState.routes = [
+      { id: 1, modelPattern: 'gpt-5-mini', enabled: true },
+      { id: 2, modelPattern: 'claude-*', enabled: true },
+      { id: 3 },
+      { id: 4 },
+      { id: 5 },
+    ]
     givenKeys([])
     renderChecklist({ siteCount: 2, accountCount: 3 })
 
     const cta = await screen.findByRole('link', { name: /Issue key/i })
     expect(cta).toHaveAttribute('href', '/downstream-keys')
+    const testCta = screen.getByRole('link', {
+      name: /Send first test request/i,
+    })
+    expect(testCta).toHaveAttribute('href', '/model-tester')
+    expect(testCta).toHaveAttribute('data-search', '{"model":"gpt-5-mini"}')
     // The configured milestones report their stored resource counts.
     expect(screen.getAllByText('Configured')).toHaveLength(2)
     expect(screen.getAllByText('To do')).toHaveLength(1)

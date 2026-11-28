@@ -106,7 +106,7 @@ func TestCheckinAccount_RewardProvenance(t *testing.T) {
 			if tc.refreshBefore {
 				// Obtain a trustworthy baseline through the same balance
 				// service that owns the last_balance_refresh marker.
-				if _, err := balance.RefreshBalance(&config.Config{}, db.DB, accountID); err != nil {
+				if _, err := balance.RefreshBalance(&config.Config{}, db, accountID); err != nil {
 					t.Fatalf("confirm baseline: %v", err)
 				}
 			}
@@ -120,7 +120,7 @@ func TestCheckinAccount_RewardProvenance(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{ScheduleMode: "manual"})
+			result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{ScheduleMode: "manual"})
 			if !result.Success || result.Status != CheckinSuccess || result.Skipped {
 				t.Fatalf("CheckinAccount = %+v; want success, never SKIP", result)
 			}

@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/routing"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Enrichment presentation limits and the panel deep link appended to
@@ -39,7 +39,7 @@ type siteChannelCount struct {
 //
 // A nil db or any query failure degrades to the original message so alert
 // delivery never depends on enrichment success.
-func enrichAlertMessage(db *sqlx.DB, base string, scope alertEnrichmentScope) string {
+func enrichAlertMessage(db *store.DB, base string, scope alertEnrichmentScope) string {
 	if db == nil {
 		return base
 	}
@@ -50,7 +50,7 @@ func enrichAlertMessage(db *sqlx.DB, base string, scope alertEnrichmentScope) st
 	return base + "\n" + strings.Join(lines, "\n")
 }
 
-func buildEnrichmentLines(db *sqlx.DB, scope alertEnrichmentScope) ([]string, error) {
+func buildEnrichmentLines(db *store.DB, scope alertEnrichmentScope) ([]string, error) {
 	routes, routeIDs, err := loadAffectedRoutes(db, scope)
 	if err != nil {
 		return nil, err
@@ -76,22 +76,22 @@ type routeRow struct {
 // wired routes) or by the failing model (enabled dispatch routes whose
 // pattern/display name matches). The second return value carries route ids
 // so the alternative-site lookup can reuse them for model-scoped alerts.
-func loadAffectedRoutes(db *sqlx.DB, scope alertEnrichmentScope) ([]string, []int64, error) {
+func loadAffectedRoutes(db *store.DB, scope alertEnrichmentScope) ([]string, []int64, error) {
 	var rows []routeRow
 	var err error
 	if scope.accountID != nil {
-		err = db.Select(&rows, db.Rebind(`
+		err = db.Select(&rows, `
 			SELECT DISTINCT tr.id, tr.model_pattern, tr.display_name
 			FROM route_channels rc
 			JOIN token_routes tr ON tr.id = rc.route_id
 			WHERE rc.account_id = ?
-			ORDER BY tr.id`), *scope.accountID)
+			ORDER BY tr.id`, *scope.accountID)
 	} else {
-		err = db.Select(&rows, db.Rebind(`
+		err = db.Select(&rows, `
 			SELECT id, model_pattern, display_name
 			FROM token_routes
 			WHERE enabled = ?
-			ORDER BY id`), true)
+			ORDER BY id`, true)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -128,12 +128,12 @@ type altSiteRow struct {
 // affected routes. Account-scoped alerts exclude the failing account's own
 // site; model-scoped alerts use the matched route ids directly. Sites are
 // ordered by usable channel count descending.
-func loadAlternativeSites(db *sqlx.DB, scope alertEnrichmentScope, routeIDs []int64) ([]siteChannelCount, error) {
+func loadAlternativeSites(db *store.DB, scope alertEnrichmentScope, routeIDs []int64) ([]siteChannelCount, error) {
 	var rows []altSiteRow
 	if scope.accountID != nil {
 		// The failing account's site is excluded so candidates are truly
 		// "other sites"; channels must sit on a route the account serves.
-		err := db.Select(&rows, db.Rebind(`
+		err := db.Select(&rows, `
 			SELECT s.name, COUNT(rc.id) AS channel_count
 			FROM route_channels rc
 			JOIN accounts a ON a.id = rc.account_id
@@ -150,12 +150,17 @@ func loadAlternativeSites(db *sqlx.DB, scope alertEnrichmentScope, routeIDs []in
 			      WHERE rc2.account_id = ? AND rc2.route_id = rc.route_id
 			  )
 			GROUP BY s.id, s.name
-			ORDER BY channel_count DESC, s.name`), true, *scope.accountID, *scope.accountID)
+			ORDER BY channel_count DESC, s.name`, true, *scope.accountID, *scope.accountID)
 		if err != nil {
 			return nil, err
 		}
 	} else if len(routeIDs) > 0 {
-		query, args, err := sqlx.In(`
+		args := []any{true}
+		for _, id := range routeIDs {
+			args = append(args, id)
+		}
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(routeIDs)), ",")
+		query := `
 			SELECT s.name, COUNT(rc.id) AS channel_count
 			FROM route_channels rc
 			JOIN accounts a ON a.id = rc.account_id
@@ -163,13 +168,10 @@ func loadAlternativeSites(db *sqlx.DB, scope alertEnrichmentScope, routeIDs []in
 			WHERE rc.enabled = ?
 			  AND a.status = 'active'
 			  AND s.status = 'active'
-			  AND rc.route_id IN (?)
+			  AND rc.route_id IN (` + marks + `)
 			GROUP BY s.id, s.name
-			ORDER BY channel_count DESC, s.name`, true, routeIDs)
-		if err != nil {
-			return nil, err
-		}
-		if err := db.Select(&rows, db.Rebind(query), args...); err != nil {
+			ORDER BY channel_count DESC, s.name`
+		if err := db.Select(&rows, query, args...); err != nil {
 			return nil, err
 		}
 	}

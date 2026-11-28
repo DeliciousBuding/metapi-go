@@ -15,7 +15,7 @@ func TestImageQueryDefaultsRemainExplicitAndDoNotFollowProgramUpgrade(t *testing
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "image-task", imageQuerySource, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "image-task", imageQuerySource, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectProviderBinding{Key: "image-task", Protocols: []string{"imageGeneration"}}
@@ -23,29 +23,29 @@ func TestImageQueryDefaultsRemainExplicitAndDoNotFollowProgramUpgrade(t *testing
 			if endpoints.Scan(`{"imageGeneration":{"url":"https://selected.example/custom/images/generations","auth":"bearer"}}`) != nil {
 				t.Fatal("invalid fixture endpoint")
 			}
-			manager := channelplugins.New(db.DB)
+			manager := channelplugins.New(db)
 			if _, err := manager.ResolveDriver(t.Context(), binding, "imageGeneration", "api_key"); err == nil {
 				t.Fatal("missing query target did not block dispatch")
 			}
 			config := store.DirectRequestConfig{Provider: &binding}
-			if err := channelplugins.FillDefaults(t.Context(), db.DB, "https://unselected.example/base", &endpoints, &config); err != nil {
+			if err := channelplugins.FillDefaults(t.Context(), db, "https://unselected.example/base", &endpoints, &config); err != nil {
 				t.Fatal(err)
 			}
 			query := config.Provider.ImageQueries["imageGeneration"]
 			if query.URL != "https://selected.example/tasks/{taskId}" || query.Auth != "bearer" || len(binding.ImageQueries) != 0 {
 				t.Fatalf("defaults changed source binding or used unselected origin: %+v", query)
 			}
-			if err := channelplugins.ValidateBindings(t.Context(), db.DB, config, endpoints); err != nil {
+			if err := channelplugins.ValidateBindings(t.Context(), db, config, endpoints); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := manager.ResolveDriver(t.Context(), *config.Provider, "imageGeneration", "api_key"); err != nil {
 				t.Fatal(err)
 			}
 			// The saved operation is independent of future template defaults.
-			if _, err := channelplugins.Save(t.Context(), db.DB, "image-task", strings.Replace(imageQuerySource, `/tasks/{taskId}`, `/changed/{taskId}`, 1), true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "image-task", strings.Replace(imageQuerySource, `/tasks/{taskId}`, `/changed/{taskId}`, 1), true, 1); err != nil {
 				t.Fatal(err)
 			}
-			if channelplugins.FillDefaults(t.Context(), db.DB, "https://unselected.example/base", &endpoints, &config) != nil || config.Provider.ImageQueries["imageGeneration"] != query {
+			if channelplugins.FillDefaults(t.Context(), db, "https://unselected.example/base", &endpoints, &config) != nil || config.Provider.ImageQueries["imageGeneration"] != query {
 				t.Fatal("program upgrade moved the saved query target")
 			}
 			encoded, err := json.Marshal(config)

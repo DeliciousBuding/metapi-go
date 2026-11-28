@@ -19,7 +19,7 @@ func TestListSites_NullBalanceDoesNotError(t *testing.T) {
 		t.Fatalf("set balance NULL: %v", err)
 	}
 
-	sites, err := ListSites(db.DB)
+	sites, err := ListSites(db)
 	if err != nil {
 		t.Fatalf("ListSites with NULL balance account: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestListSites_NullBalanceWithSiblingSumsCorrectly(t *testing.T) {
 		t.Fatalf("set normal account balance: %v", err)
 	}
 
-	sites, err := ListSites(db.DB)
+	sites, err := ListSites(db)
 	if err != nil {
 		t.Fatalf("ListSites with mixed balances: %v", err)
 	}

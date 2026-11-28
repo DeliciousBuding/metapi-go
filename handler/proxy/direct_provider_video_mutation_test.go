@@ -86,11 +86,11 @@ func TestProviderVideoDeletionRequiresOriginalIdentityBeforeDecoder(t *testing.T
 					// A malicious/buggy decoder substitutes the expected task ID.
 					// Observations must remain independent of that output.
 					module = strings.Replace(module, `export function taskResult(i){`, `export function taskResult(i){if(i.operation==="deleteTask")return {body:JSON.stringify({id:`+decodedID+`,deleted:true,usage:JSON.parse(i.body).usage})};`, 1)
-					if _, err := channelplugins.Save(t.Context(), db.DB, "video-mutations", module, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "video-mutations", module, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "video-mutations", Protocols: []string{protocol}}})
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					id := createdVideoID(t, server)
 					status, _, body := videoHTTP(t, server, http.MethodDelete, "/v1/videos/"+id, "", "client-one")
 					wantStatus, wantCount := http.StatusBadGateway, 1
@@ -183,7 +183,7 @@ func TestProviderVideoMutationsKeepCapturedProgramAndSeparateTaskLedger(t *testi
 					}))
 					defer upstream.Close()
 					var server *httptest.Server
-					var reopen func()
+					var reopen func() *store.DB
 					db, server, reopen = directVideoFixture(t, dialect, upstream.URL)
 					if protocol != "video" {
 						endpoint := &store.DirectEndpoint{URL: upstream.URL + "/tenant/videos", Auth: store.DirectAuthBearer}
@@ -197,12 +197,12 @@ func TestProviderVideoMutationsKeepCapturedProgramAndSeparateTaskLedger(t *testi
 						videoExec(t, db, `UPDATE upstream_grants SET protocols=?`, bit)
 					}
 					module := strings.Replace(providerVideoMutationModule, `protocols:["video"]`, `protocols:["`+protocol+`"]`, 1)
-					if _, err := channelplugins.Save(t.Context(), db.DB, "video-mutations", module, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "video-mutations", module, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					binding := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "video-mutations", Protocols: []string{protocol}}}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, binding)
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					sourcePublicID = createdVideoID(t, server)
 					var identity directVideoIdentity
 					var rawIdentity string
@@ -210,11 +210,11 @@ func TestProviderVideoMutationsKeepCapturedProgramAndSeparateTaskLedger(t *testi
 						t.Fatalf("source identity: %s %v", rawIdentity, err)
 					}
 					fingerprint = identity.DriverFingerprint
-					if _, err := channelplugins.Save(t.Context(), db.DB, "video-mutations", strings.Replace(module, `default:"old"`, `default:"new"`, 1), true, 1); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "video-mutations", strings.Replace(module, `default:"old"`, `default:"new"`, 1), true, 1); err != nil {
 						t.Fatal(err)
 					}
-					reopen()
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(store.GetDB().DB)
+					reopenedDB := reopen()
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(reopenedDB)
 					status, _, body := videoHTTP(t, server, "POST", "/v1/videos/"+sourcePublicID+"/remix", `{"prompt":"change","seed":9007199254740993}`, "client-one")
 					var result struct {
 						ID     string `json:"id"`
@@ -318,14 +318,14 @@ func TestProviderVideoMutationFailuresDoNotReplayOrDeleteOwnedTask(t *testing.T)
 					case "wrong-url":
 						module = strings.Replace(module, `export function `+hook+`(i){return {method:`, `export function `+hook+`(i){return {path:"/other",method:`, 1)
 					}
-					if _, err := channelplugins.Save(t.Context(), db.DB, "video-mutations", module, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "video-mutations", module, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "video-mutations", Protocols: []string{"video"}}})
-					getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+					getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 					id := createdVideoID(t, server)
 					if mode == "disabled" {
-						if _, err := channelplugins.Save(t.Context(), db.DB, "video-mutations", module, false, 1); err != nil {
+						if _, err := channelplugins.Save(t.Context(), db, "video-mutations", module, false, 1); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -397,11 +397,11 @@ func TestProviderVideoRemixCancellationStopsWriteAndReleasesPendingPin(t *testin
 			}))
 			defer upstream.Close()
 			db, server, _ := directVideoFixture(t, dialect, upstream.URL)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "video-mutations", providerVideoMutationModule, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "video-mutations", providerVideoMutationModule, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET request_config=?`, store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "video-mutations", Protocols: []string{"video"}}})
-			getUpstreamConfig().ChannelPlugins = channelplugins.New(db.DB)
+			getUpstreamConfig().ChannelPlugins = channelplugins.New(db)
 			id := createdVideoID(t, server)
 			requestCtx, cancel := context.WithCancel(t.Context())
 			defer cancel()

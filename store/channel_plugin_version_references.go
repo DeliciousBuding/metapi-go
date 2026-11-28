@@ -19,7 +19,7 @@ type ChannelPluginVersionReference struct {
 // Completed tasks still need their program for later content retrieval. This
 // is a diagnostic/recovery index, NOT proof that a zero-reference row is safe
 // to delete: an in-flight submit may have captured it before persisting a task.
-func ChannelPluginVersionReferences(ctx context.Context, db sqlx.ExtContext) (map[ChannelPluginVersionReference]int64, error) {
+func ChannelPluginVersionReferences(ctx context.Context, db sqlx.QueryerContext) (map[ChannelPluginVersionReference]int64, error) {
 	rows, err := db.QueryContext(ctx, `SELECT direct_identity FROM proxy_video_tasks WHERE direct_identity IS NOT NULL`)
 	if err != nil {
 		return nil, err

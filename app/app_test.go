@@ -12,13 +12,11 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	proxyhandler "github.com/deliciousbuding/metapi-go/handler/proxy"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func TestHealthAndReadySemantics(t *testing.T) {
-	_ = store.CloseDatabase()
-	defer store.CloseDatabase()
-
 	rec := httptest.NewRecorder()
 	Health(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if rec.Code != http.StatusOK {
@@ -29,26 +27,15 @@ func TestHealthAndReadySemantics(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	Ready(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	Ready(nil)(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("ready without db: got %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
 
-	dataDir := t.TempDir()
-	cfg := &config.Config{
-		DataDir: dataDir,
-	}
-	config.SetRuntime(&config.RuntimeSettings{
-		DbType: store.DialectSQLite,
-		DbUrl:  filepath.Join(dataDir, "ready.db"),
-	})
-	t.Cleanup(func() { config.SetRuntime(nil) })
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
+	db := sqlitetest.Open(t)
 
 	rec = httptest.NewRecorder()
-	Ready(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	Ready(db)(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ready with db: got %d, want %d body=%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -68,8 +55,9 @@ func TestShutdownDrainsBeforeCleanupAndRunsCleanupOnce(t *testing.T) {
 		DbUrl:  filepath.Join(dataDir, "shutdown.db"),
 	})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
+	db, err := store.OpenRuntimeDatabase(cfg, config.RuntimeSafe())
+	if err != nil {
+		t.Fatalf("OpenRuntimeDatabase: %v", err)
 	}
 	t.Cleanup(func() {
 		_ = store.CloseDatabase()
@@ -126,7 +114,7 @@ func TestShutdownDrainsBeforeCleanupAndRunsCleanupOnce(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	Ready(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	Ready(db)(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"status":"draining"`) {
 		t.Fatalf("ready during shutdown = %d %s, want 503 draining", rec.Code, rec.Body.String())
 	}

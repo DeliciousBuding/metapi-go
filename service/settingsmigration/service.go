@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/scheduler"
+	"github.com/deliciousbuding/metapi-go/internal/schedulespec"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Settings schema version bookkeeping. The settings table keeps the legacy
@@ -29,11 +28,11 @@ const (
 
 // MigrationItem describes one legacy -> v2 schedule conversion.
 type MigrationItem struct {
-	Task        string                 `json:"task"`
-	LegacyKey   string                 `json:"legacyKey"`
-	LegacyValue string                 `json:"legacyValue"`
-	V2Key       string                 `json:"v2Key"`
-	Schedule    scheduler.ScheduleSpec `json:"schedule"`
+	Task        string                    `json:"task"`
+	LegacyKey   string                    `json:"legacyKey"`
+	LegacyValue string                    `json:"legacyValue"`
+	V2Key       string                    `json:"v2Key"`
+	Schedule    schedulespec.ScheduleSpec `json:"schedule"`
 }
 
 // MigrationPlan is the top-level flat preview of a pending migration.
@@ -59,7 +58,7 @@ var failAfterWrites = -1
 
 // BuildPlan computes the append-only migration plan from the current settings
 // table. It never writes and never modifies legacy keys.
-func BuildPlan(db *sqlx.DB) (MigrationPlan, error) {
+func BuildPlan(db *store.DB) (MigrationPlan, error) {
 	settings, err := readSettings(db)
 	if err != nil {
 		return MigrationPlan{}, err
@@ -85,7 +84,7 @@ func BuildPlan(db *sqlx.DB) (MigrationPlan, error) {
 // Apply writes the pending v2 schedule keys and the schema version in a single
 // transaction. It only appends (never deletes or modifies legacy keys), skips
 // already-present v2 keys, and is a no-op when everything is already migrated.
-func Apply(db *sqlx.DB) (MigrationResult, error) {
+func Apply(db *store.DB) (MigrationResult, error) {
 	settings, err := readSettings(db)
 	if err != nil {
 		return MigrationResult{}, err
@@ -105,8 +104,8 @@ func Apply(db *sqlx.DB) (MigrationResult, error) {
 		if failAfterWrites >= 0 && writes >= failAfterWrites {
 			return MigrationResult{}, fmt.Errorf("settings migration: injected failure after %d writes", writes)
 		}
-		if err := upsertTx(db, tx, it.V2Key, it.Schedule); err != nil {
-			return MigrationResult{}, err
+		if err := upsertScheduleTx(tx, it.V2Key, it.Schedule); err != nil {
+			return MigrationResult{}, fmt.Errorf("settings migration: %w", err)
 		}
 		writes++
 		applied++
@@ -115,8 +114,8 @@ func Apply(db *sqlx.DB) (MigrationResult, error) {
 		if failAfterWrites >= 0 && writes >= failAfterWrites {
 			return MigrationResult{}, fmt.Errorf("settings migration: injected failure after %d writes", writes)
 		}
-		if err := upsertTx(db, tx, SchemaVersionKey, CurrentSchemaVersion); err != nil {
-			return MigrationResult{}, err
+		if err := upsertScheduleTx(tx, SchemaVersionKey, CurrentSchemaVersion); err != nil {
+			return MigrationResult{}, fmt.Errorf("settings migration: %w", err)
 		}
 		applied++
 	}
@@ -131,7 +130,7 @@ func Apply(db *sqlx.DB) (MigrationResult, error) {
 	return MigrationResult{MigrationPlan: plan, Applied: applied}, nil
 }
 
-func readSettings(db *sqlx.DB) (map[string]string, error) {
+func readSettings(db *store.DB) (map[string]string, error) {
 	rows, err := db.Query("SELECT key, value FROM settings")
 	if err != nil {
 		return nil, fmt.Errorf("settings migration: read settings: %w", err)
@@ -208,29 +207,29 @@ func buildCheckinItem(settings map[string]string) (MigrationItem, bool) {
 	windowStart := jsonString(settings["checkin_window_start"], "00:00")
 	windowEnd := jsonString(settings["checkin_window_end"], "23:59")
 
-	var spec scheduler.ScheduleSpec
+	var spec schedulespec.ScheduleSpec
 	switch strings.ToLower(mode) {
 	case "window":
-		spec = scheduler.ScheduleSpec{
-			Version:     scheduler.ScheduleSpecVersion,
+		spec = schedulespec.ScheduleSpec{
+			Version:     schedulespec.ScheduleSpecVersion,
 			Type:        "window",
 			WindowStart: windowStart,
 			WindowEnd:   windowEnd,
 			Cron:        cron,
 		}
-		if err := spec.Validate(); err != nil {
+		if err := spec.Validate(config.ValidateCronExpr); err != nil {
 			spec.WindowStart = "00:00"
 			spec.WindowEnd = "23:59"
 		}
 	case "interval":
-		spec = scheduler.ScheduleSpec{
-			Version:    scheduler.ScheduleSpecVersion,
+		spec = schedulespec.ScheduleSpec{
+			Version:    schedulespec.ScheduleSpecVersion,
 			Type:       "interval",
 			EveryHours: intervalHours,
 			Cron:       cron,
 		}
 	default:
-		spec = scheduler.CronToSchedule(cron)
+		spec = schedulespec.CronToSchedule(cron)
 	}
 	return MigrationItem{
 		Task:        "checkin",
@@ -254,19 +253,23 @@ func buildCronItem(task, v2Key, legacyKey string, settings map[string]string) (M
 		LegacyKey:   legacyKey,
 		LegacyValue: cron,
 		V2Key:       v2Key,
-		Schedule:    scheduler.CronToSchedule(cron),
+		Schedule:    schedulespec.CronToSchedule(cron),
 	}, true
 }
 
-func upsertTx(db *sqlx.DB, tx *sqlx.Tx, key string, value any) error {
+type scheduleWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func upsertScheduleTx(tx scheduleWriter, key string, value any) error {
 	jsonValue, err := json.Marshal(value)
 	if err != nil {
-		return fmt.Errorf("settings migration: marshal %q: %w", key, err)
+		return fmt.Errorf("marshal %q: %w", key, err)
 	}
-	query := db.Rebind(`INSERT INTO settings (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+	query := `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	if _, err := tx.Exec(query, key, string(jsonValue)); err != nil {
-		return fmt.Errorf("settings migration: upsert %q: %w", key, err)
+		return fmt.Errorf("upsert %q: %w", key, err)
 	}
 	return nil
 }

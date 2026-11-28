@@ -96,7 +96,7 @@ func TestGCPCredentialResolveExchangeAndCache(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO upstream_channels(id,origin_key,source_id,name,dialect,provider,enabled,base_url,openai_chat_completion_path,openai_response_path,anthropic_message_path,proxy,channel_proxy,custom_header,param_override,match_regex) VALUES(1,'fixture',1,'vertex-fixture','generic','gemini',1,'https://region-aiplatform.googleapis.com','/v1/chat/completions','/v1/responses','/v1/messages',0,'','[]','','')`); err != nil {
 		t.Fatal(err)
 	}
-	created, err := CreateDirectCredential(t.Context(), db.DB, 1, DirectCredentialCreate{
+	created, err := CreateDirectCredential(t.Context(), db, 1, DirectCredentialCreate{
 		Name:              "GCP SA",
 		Enabled:           true,
 		Kind:              store.DirectCredentialGCPServiceAccount,
@@ -107,7 +107,7 @@ func TestGCPCredentialResolveExchangeAndCache(t *testing.T) {
 	}
 
 	// Management projection must not leak material or any token.
-	summaries, err := ListDirectCredentials(t.Context(), db.DB, 1)
+	summaries, err := ListDirectCredentials(t.Context(), db, 1)
 	if err != nil || len(summaries) != 1 {
 		t.Fatalf("list: %v %#v", err, summaries)
 	}
@@ -116,7 +116,7 @@ func TestGCPCredentialResolveExchangeAndCache(t *testing.T) {
 		t.Fatalf("management projection leaks material: %s", raw)
 	}
 
-	got, err := ResolveDirectCredential(t.Context(), db.DB, created.ID, nil, false)
+	got, err := ResolveDirectCredential(t.Context(), db, created.ID, nil, false)
 	if err != nil || got == nil || got.AccessToken != "fixture-gcp-token" {
 		t.Fatalf("first resolve: %v %#v", err, got)
 	}
@@ -125,13 +125,13 @@ func TestGCPCredentialResolveExchangeAndCache(t *testing.T) {
 	}
 
 	// Cached token within freshness window: no second exchange.
-	again, err := ResolveDirectCredential(t.Context(), db.DB, created.ID, nil, false)
+	again, err := ResolveDirectCredential(t.Context(), db, created.ID, nil, false)
 	if err != nil || again.AccessToken != "fixture-gcp-token" || exchanges.Load() != 1 {
 		t.Fatalf("cached resolve: %v %#v exchanges=%d", err, again, exchanges.Load())
 	}
 
 	// Force bypasses the cache.
-	if _, err := ResolveDirectCredential(t.Context(), db.DB, created.ID, nil, true); err != nil || exchanges.Load() != 2 {
+	if _, err := ResolveDirectCredential(t.Context(), db, created.ID, nil, true); err != nil || exchanges.Load() != 2 {
 		t.Fatalf("force resolve: %v exchanges=%d", err, exchanges.Load())
 	}
 }
@@ -155,7 +155,7 @@ func TestGCPCredentialRejectedMaterial(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO upstream_channels(id,origin_key,source_id,name,dialect,provider,enabled,base_url,openai_chat_completion_path,openai_response_path,anthropic_message_path,proxy,channel_proxy,custom_header,param_override,match_regex) VALUES(1,'fixture',1,'vertex-fixture','generic','gemini',1,'https://region-aiplatform.googleapis.com','/v1/chat/completions','/v1/responses','/v1/messages',0,'','[]','','')`); err != nil {
 		t.Fatal(err)
 	}
-	created, err := CreateDirectCredential(t.Context(), db.DB, 1, DirectCredentialCreate{
+	created, err := CreateDirectCredential(t.Context(), db, 1, DirectCredentialCreate{
 		Name:              "GCP SA",
 		Enabled:           true,
 		Kind:              store.DirectCredentialGCPServiceAccount,
@@ -164,7 +164,7 @@ func TestGCPCredentialRejectedMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	_, err = ResolveDirectCredential(t.Context(), db.DB, created.ID, nil, false)
+	_, err = ResolveDirectCredential(t.Context(), db, created.ID, nil, false)
 	if !errors.Is(err, ErrDirectCredentialRevoked) {
 		t.Fatalf("rejected material: got %v, want ErrDirectCredentialRevoked", err)
 	}
@@ -188,7 +188,7 @@ func TestGCPExchangeCannotPublishIntoReplacedCredential(t *testing.T) {
 						material := strings.Replace(gcpTestMaterial(pemText, tokenServer.URL), "fixture@example", "replacement@example", 1)
 						// The real management owner clears the cache to its same
 						// empty initial values; token-only CAS cannot see this edit.
-						err = UpdateDirectCredential(r.Context(), db.DB, credentialID, DirectCredentialUpdate{Kind: store.DirectCredentialGCPServiceAccount, GCPServiceAccount: &material})
+						err = UpdateDirectCredential(r.Context(), db, credentialID, DirectCredentialUpdate{Kind: store.DirectCredentialGCPServiceAccount, GCPServiceAccount: &material})
 					case "origin":
 						_, err = db.Exec(`UPDATE upstream_channels SET origin_key='replacement-origin' WHERE id=1`)
 					case "endpoint":
@@ -204,11 +204,11 @@ func TestGCPExchangeCannotPublishIntoReplacedCredential(t *testing.T) {
 				}))
 				t.Cleanup(tokenServer.Close)
 				credentialID = 1
-				err := UpdateDirectCredential(t.Context(), db.DB, credentialID, DirectCredentialUpdate{Kind: store.DirectCredentialGCPServiceAccount, GCPServiceAccount: ptrString(gcpTestMaterial(pemText, tokenServer.URL))})
+				err := UpdateDirectCredential(t.Context(), db, credentialID, DirectCredentialUpdate{Kind: store.DirectCredentialGCPServiceAccount, GCPServiceAccount: ptrString(gcpTestMaterial(pemText, tokenServer.URL))})
 				if err != nil {
 					t.Fatal(err)
 				}
-				result, err := ResolveDirectCredential(t.Context(), db.DB, credentialID, nil, false)
+				result, err := ResolveDirectCredential(t.Context(), db, credentialID, nil, false)
 				if result != nil || !errors.Is(err, ErrDirectCredentialChanged) {
 					t.Errorf("superseded GCP exchange published: result=%v err=%v", result, err)
 				}
@@ -241,14 +241,14 @@ func TestGCPCredentialKindConfusionRejected(t *testing.T) {
 
 	// gcp kind without material field, material on the wrong kind, and both
 	// key+material set are all invalid.
-	if _, err := CreateDirectCredential(t.Context(), db.DB, 1, DirectCredentialCreate{Name: "a", Kind: store.DirectCredentialGCPServiceAccount}); !errors.Is(err, ErrInvalidDirectCredential) {
+	if _, err := CreateDirectCredential(t.Context(), db, 1, DirectCredentialCreate{Name: "a", Kind: store.DirectCredentialGCPServiceAccount}); !errors.Is(err, ErrInvalidDirectCredential) {
 		t.Fatalf("gcp without material: %v", err)
 	}
-	if _, err := CreateDirectCredential(t.Context(), db.DB, 1, DirectCredentialCreate{Name: "a", Kind: store.DirectCredentialAPIKey, GCPServiceAccount: &material}); !errors.Is(err, ErrInvalidDirectCredential) {
+	if _, err := CreateDirectCredential(t.Context(), db, 1, DirectCredentialCreate{Name: "a", Kind: store.DirectCredentialAPIKey, GCPServiceAccount: &material}); !errors.Is(err, ErrInvalidDirectCredential) {
 		t.Fatalf("material on api_key kind: %v", err)
 	}
 	key := "sk-other"
-	if _, err := CreateDirectCredential(t.Context(), db.DB, 1, DirectCredentialCreate{Name: "a", Kind: store.DirectCredentialGCPServiceAccount, APIKey: &key, GCPServiceAccount: &material}); !errors.Is(err, ErrInvalidDirectCredential) {
+	if _, err := CreateDirectCredential(t.Context(), db, 1, DirectCredentialCreate{Name: "a", Kind: store.DirectCredentialGCPServiceAccount, APIKey: &key, GCPServiceAccount: &material}); !errors.Is(err, ErrInvalidDirectCredential) {
 		t.Fatalf("key+material both set: %v", err)
 	}
 }

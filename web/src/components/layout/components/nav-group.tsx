@@ -11,7 +11,7 @@
 
 import { Link, useLocation, type LinkProps } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import { type ReactNode, useState, useEffect } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -56,39 +56,27 @@ export function NavGroup({ title, items }: NavGroupProps) {
 
   return (
     <SidebarGroup className='px-2 py-1'>
-      <SidebarGroupLabel className='text-muted-foreground px-2 text-xs font-semibold tracking-normal'>
+      <SidebarGroupLabel className='text-muted-foreground/90 h-7 px-2 text-xs font-medium tracking-normal'>
         {t(title)}
       </SidebarGroupLabel>
-      <SidebarMenu>
+      <SidebarMenu className='gap-0.5'>
         {items.map((item) => {
           const key = `${item.title}-${item.url}`
 
           // If no sub-items, render regular link
           if (!item.items) {
-            return (
-              <SidebarMenuLink key={key} item={item as NavLink} href={href} />
-            )
+            return <SidebarMenuLink key={key} item={item} href={href} />
           }
 
           // In collapsed state on non-mobile, render dropdown menu
           if (state === 'collapsed' && !isMobile) {
             return (
-              <SidebarMenuCollapsedDropdown
-                key={key}
-                item={item as NavCollapsible}
-                href={href}
-              />
+              <SidebarMenuCollapsedDropdown key={key} item={item} href={href} />
             )
           }
 
           // Render collapsible menu
-          return (
-            <SidebarMenuCollapsible
-              key={key}
-              item={item as NavCollapsible}
-              href={href}
-            />
-          )
+          return <SidebarMenuCollapsible key={key} item={item} href={href} />
         })}
       </SidebarMenu>
     </SidebarGroup>
@@ -183,11 +171,13 @@ function SidebarNavLink({
  */
 function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
   const { t } = useTranslation()
+  const isActive = checkIsActive(href, item)
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        isActive={checkIsActive(href, item)}
+        isActive={isActive}
         tooltip={t(item.title)}
+        className='rounded-lg transition-colors data-active:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_18%,transparent)]'
         render={(props) => (
           <SidebarNavLink
             to={item.url}
@@ -196,7 +186,16 @@ function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
           />
         )}
       >
-        {item.icon && <item.icon className='shrink-0' />}
+        {item.icon && (
+          <item.icon
+            className={cn(
+              'shrink-0 transition-colors',
+              isActive
+                ? 'text-sidebar-accent-foreground'
+                : 'text-muted-foreground'
+            )}
+          />
+        )}
         <span className='min-w-0 flex-1 truncate'>{t(item.title)}</span>
         {item.badge && <NavBadge labelKey={item.badge} />}
       </SidebarMenuButton>
@@ -216,19 +215,19 @@ function SidebarMenuCollapsible({
 }) {
   const { t } = useTranslation()
   const isSubItemActive = checkIsActive(href, item)
-  const [isOpen, setIsOpen] = useState(() => isSubItemActive)
-
-  useEffect(() => {
-    if (isSubItemActive) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsOpen(true)
-    }
-  }, [isSubItemActive])
+  const [group, setGroup] = useState({
+    active: isSubItemActive,
+    open: isSubItemActive,
+  })
+  // Entering a group opens it. Leaving or navigating within it preserves the manual toggle.
+  if (group.active !== isSubItemActive) {
+    setGroup({ active: isSubItemActive, open: isSubItemActive || group.open })
+  }
 
   return (
     <Collapsible
-      open={isOpen}
-      onOpenChange={setIsOpen}
+      open={group.open}
+      onOpenChange={(open) => setGroup({ active: isSubItemActive, open })}
       className='group/collapsible'
       render={<SidebarMenuItem />}
     >

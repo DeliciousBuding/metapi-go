@@ -158,14 +158,14 @@ func TestShutdownUnderStreamingLoad(t *testing.T) {
 	// Admin routes.
 	r.Group(func(r chi.Router) {
 		r.Use(auth.AdminAuth(nil))
-		admin.RegisterSitesRoutes(r, db.DB)
-		admin.RegisterAccountsRoutes(r, db.DB, cfg)
-		admin.RegisterAccountTokensRoutes(r, db.DB)
+		admin.RegisterSitesRoutes(r, db)
+		admin.RegisterAccountsRoutes(r, db, cfg)
+		admin.RegisterAccountTokensRoutes(r, db)
 	})
 
 	// Proxy routes.
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 
@@ -502,12 +502,12 @@ func TestShutdownRejectsNewConnections(t *testing.T) {
 
 	r.Group(func(r chi.Router) {
 		r.Use(auth.AdminAuth(nil))
-		admin.RegisterSitesRoutes(r, db.DB)
-		admin.RegisterAccountsRoutes(r, db.DB, cfg)
-		admin.RegisterAccountTokensRoutes(r, db.DB)
+		admin.RegisterSitesRoutes(r, db)
+		admin.RegisterAccountsRoutes(r, db, cfg)
+		admin.RegisterAccountTokensRoutes(r, db)
 	})
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 

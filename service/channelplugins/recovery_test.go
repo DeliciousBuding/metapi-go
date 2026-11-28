@@ -29,7 +29,7 @@ func TestArchivedVersionRecoverySerializesDuplicateRestores(t *testing.T) {
 			failures := make(chan error, 8)
 			for range 8 {
 				wg.Go(func() {
-					failures <- channelplugins.RestoreArchivedVersion(t.Context(), db.DB, "restore-race", program.Fingerprint(), module)
+					failures <- channelplugins.RestoreArchivedVersion(t.Context(), db, "restore-race", program.Fingerprint(), module)
 				})
 			}
 			wg.Wait()
@@ -46,14 +46,14 @@ func TestArchivedVersionRecoverySerializesDuplicateRestores(t *testing.T) {
 			if err = db.Get(&count, `SELECT COUNT(*) FROM channel_plugins`); err != nil || count != 0 {
 				t.Fatal("archive recovery installed an untrusted current plugin")
 			}
-			row, err := store.LoadChannelPluginVersion(t.Context(), db.DB, "restore-race", program.Fingerprint())
+			row, err := store.LoadChannelPluginVersion(t.Context(), db, "restore-race", program.Fingerprint())
 			metadata, _ := json.Marshal(program.Manifest())
 			if err != nil || row.Source != module || row.Manifest != string(metadata) {
 				t.Fatal("immutable program replaced")
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			if err = channelplugins.RestoreArchivedVersion(ctx, db.DB, "restore-race", program.Fingerprint(), module); err == nil {
+			if err = channelplugins.RestoreArchivedVersion(ctx, db, "restore-race", program.Fingerprint(), module); err == nil {
 				t.Fatal("canceled recovery claimed success")
 			}
 		})

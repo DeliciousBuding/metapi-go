@@ -47,7 +47,7 @@ func setupOAuthCatalog(t *testing.T, dialect string) *oauthCatalogFixture {
 		_, _ = fmt.Fprint(w, `{"data":[{"id":"existing-model"},{"id":"new-model"}]}`)
 	}))
 	t.Cleanup(server.Close)
-	out, err := upstream.Connect(t.Context(), f.db.DB, connectInput(server.URL))
+	out, err := upstream.Connect(t.Context(), f.db, connectInput(server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func setupOAuthCatalog(t *testing.T, dialect string) *oauthCatalogFixture {
 
 func (f *oauthCatalogFixture) resolve(ctx context.Context, id int64, proxyURL *string) (string, error) {
 	f.resolverCalls.Add(1)
-	result, err := oauth.ResolveDirectCredential(ctx, f.db.DB, id, proxyURL, false)
+	result, err := oauth.ResolveDirectCredential(ctx, f.db, id, proxyURL, false)
 	if err != nil {
 		return "", err
 	}
@@ -100,7 +100,7 @@ func TestProviderCatalogUsesCurrentOAuthAndRevalidatesAfterExchange(t *testing.T
 				}
 				source := strings.Replace(providerCatalogSource, `credentialKinds:["api_key"]`, `credentialKinds:["oauth"]`, 1)
 				source = strings.Replace(source, `models:value.items`, `models:value.data.map(item=>item.id)`, 1)
-				if _, err := channelplugins.Save(t.Context(), fixture.db.DB, "catalog", source, true, 0); err != nil {
+				if _, err := channelplugins.Save(t.Context(), fixture.db, "catalog", source, true, 0); err != nil {
 					t.Fatal(err)
 				}
 				binding := &store.DirectProviderBinding{Key: "catalog", Protocols: []string{"chat"}, Catalog: &store.DirectCatalogEndpoint{URL: strings.TrimSuffix(endpoints.Chat.URL, "/chat/completions") + "/models", Auth: store.DirectAuthBearer}}
@@ -120,7 +120,7 @@ func TestProviderCatalogUsesCurrentOAuthAndRevalidatesAfterExchange(t *testing.T
 						return "", errors.New("synthetic rejected token")
 					}
 				}
-				preview, err := upstream.PreviewCatalogRefresh(t.Context(), fixture.db.DB, fixture.id, resolve)
+				preview, err := upstream.PreviewCatalogRefresh(t.Context(), fixture.db, fixture.id, resolve)
 				if mode != "refresh-and-reuse" {
 					if err == nil || fixture.catalogCalls.Load() != 0 {
 						t.Fatalf("stale/rejected credential sent catalog request: calls=%d %v", fixture.catalogCalls.Load(), err)
@@ -130,7 +130,7 @@ func TestProviderCatalogUsesCurrentOAuthAndRevalidatesAfterExchange(t *testing.T
 				if err != nil || fixture.refresh.Load() != 1 || fixture.catalogCalls.Load() != 1 || preview.UpstreamCount != 2 {
 					t.Fatalf("provider OAuth refresh not used: %+v refresh=%d calls=%d %v", preview, fixture.refresh.Load(), fixture.catalogCalls.Load(), err)
 				}
-				if _, err := upstream.ApplyCatalogRefresh(t.Context(), fixture.db.DB, fixture.id, preview.BasisToken, fixture.resolve); err != nil {
+				if _, err := upstream.ApplyCatalogRefresh(t.Context(), fixture.db, fixture.id, preview.BasisToken, fixture.resolve); err != nil {
 					t.Fatal(err)
 				}
 				if fixture.refresh.Load() != 1 || fixture.catalogCalls.Load() != 2 {
@@ -145,14 +145,14 @@ func TestCatalogRefreshOAuthUsesCurrentCredentialLifecycle(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			fixture := setupOAuthCatalog(t, dialect)
-			preview, err := upstream.PreviewCatalogRefresh(t.Context(), fixture.db.DB, fixture.id, fixture.resolve)
+			preview, err := upstream.PreviewCatalogRefresh(t.Context(), fixture.db, fixture.id, fixture.resolve)
 			if err != nil {
 				t.Fatalf("OAuth catalog did not refresh before HTTP discovery: %v", err)
 			}
 			if len(preview.Added) != 1 || preview.Added[0] != "new-model" {
 				t.Fatal("OAuth catalog did not return the observed model diff")
 			}
-			if _, err := upstream.ApplyCatalogRefresh(t.Context(), fixture.db.DB, fixture.id, preview.BasisToken, fixture.resolve); err != nil {
+			if _, err := upstream.ApplyCatalogRefresh(t.Context(), fixture.db, fixture.id, preview.BasisToken, fixture.resolve); err != nil {
 				t.Fatal(err)
 			}
 			if fixture.refresh.Load() != 1 || fixture.resolverCalls.Load() != 2 || fixture.catalogCalls.Load() != 2 {
@@ -194,7 +194,7 @@ func TestCatalogRefreshOAuthNeverFallsBackToStoredToken(t *testing.T) {
 						return err
 					}
 				}
-				_, err := upstream.PreviewCatalogRefresh(t.Context(), fixture.db.DB, fixture.id, resolve)
+				_, err := upstream.PreviewCatalogRefresh(t.Context(), fixture.db, fixture.id, resolve)
 				if err == nil || strings.Contains(err.Error(), "synthetic-private-") || fixture.catalogCalls.Load() != 0 {
 					t.Fatal("OAuth catalog sent a stale token or exposed a provider failure")
 				}

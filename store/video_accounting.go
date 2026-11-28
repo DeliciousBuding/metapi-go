@@ -54,8 +54,8 @@ func AccountVideoTask(ctx context.Context, db *DB, publicID, owner string, grant
 	defer tx.Rollback()
 	var raw sql.NullString
 	var created, identity string
-	err = tx.QueryRowContext(ctx, db.Rebind(`UPDATE proxy_video_tasks SET accounting_state=accounting_state
-		WHERE public_id=? AND direct_identity IS NOT NULL RETURNING accounting_state,created_at,direct_identity`), publicID).Scan(&raw, &created, &identity)
+	err = tx.QueryRowContext(ctx, `UPDATE proxy_video_tasks SET accounting_state=accounting_state
+		WHERE public_id=? AND direct_identity IS NOT NULL RETURNING accounting_state,created_at,direct_identity`, publicID).Scan(&raw, &created, &identity)
 	if err != nil {
 		return result, err
 	}
@@ -104,7 +104,7 @@ func AccountVideoTask(ctx context.Context, db *DB, publicID, owner string, grant
 	if err != nil {
 		return result, err
 	}
-	if _, err := tx.ExecContext(ctx, db.Rebind(`UPDATE proxy_video_tasks SET accounting_state=? WHERE public_id=?`), string(encoded), publicID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE proxy_video_tasks SET accounting_state=? WHERE public_id=?`, string(encoded), publicID); err != nil {
 		return result, err
 	}
 	if keyID > 0 {
@@ -112,18 +112,18 @@ func AccountVideoTask(ctx context.Context, db *DB, publicID, owner string, grant
 		if state.Usage.Found {
 			tokens, cost = state.Usage.TotalTokens, state.Cost
 		}
-		_, err = tx.ExecContext(ctx, db.Rebind(`INSERT INTO downstream_quota_usage(key_id,event_key,occurred_at,requests,total_tokens,cost)
-			VALUES (?,?,?,1,?,?) ON CONFLICT(key_id,event_key) DO UPDATE SET total_tokens=excluded.total_tokens,cost=excluded.cost`),
+		_, err = tx.ExecContext(ctx, `INSERT INTO downstream_quota_usage(key_id,event_key,occurred_at,requests,total_tokens,cost)
+			VALUES (?,?,?,1,?,?) ON CONFLICT(key_id,event_key) DO UPDATE SET total_tokens=excluded.total_tokens,cost=excluded.cost`,
 			keyID, "video:"+publicID, createdAt.UnixMilli(), tokens, cost)
 		if err != nil {
 			return result, err
 		}
-		updated, err := tx.ExecContext(ctx, db.Rebind(`UPDATE downstream_api_keys SET used_cost=COALESCE(used_cost,0)+? WHERE id=?`), result.CostDelta, keyID)
+		updated, err := tx.ExecContext(ctx, `UPDATE downstream_api_keys SET used_cost=COALESCE(used_cost,0)+? WHERE id=?`, result.CostDelta, keyID)
 		if err := requireVideoAccountingRow(updated, err); err != nil {
 			return result, err
 		}
 	}
-	updated, err := tx.ExecContext(ctx, db.Rebind(`UPDATE upstream_grants SET total_cost=total_cost+? WHERE id=?`), result.CostDelta, grantID)
+	updated, err := tx.ExecContext(ctx, `UPDATE upstream_grants SET total_cost=total_cost+? WHERE id=?`, result.CostDelta, grantID)
 	if err := requireVideoAccountingRow(updated, err); err != nil {
 		return result, err
 	}

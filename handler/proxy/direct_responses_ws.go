@@ -37,7 +37,7 @@ func (s *responsesWSSession) sendDirectResponsesWSS(ctx context.Context, body ma
 		return reject(400, "Invalid Responses request")
 	}
 	request := s.req.WithContext(auth.WithProxyAuth(ctx, s.auth))
-	proxyCtx := &Ctx{Auth: s.auth, Body: body, RawBody: raw, RequestedModel: model, DownstreamPath: "/v1/responses", IsStream: true, lifecycle: requestLifecycleFromContext(ctx)}
+	proxyCtx := &Ctx{Auth: s.auth, Body: body, RawBody: raw, RequestedModel: model, DownstreamPath: "/v1/responses", IsStream: true, proxyRequestScope: proxyScopeFromContext(ctx)}
 	if s.auth != nil {
 		proxyCtx.Policy = s.auth.Policy
 	}
@@ -82,7 +82,7 @@ func (s *responsesWSSession) sendDirectResponsesWSS(ctx context.Context, body ma
 	if err != nil || credential == nil || credential.AccessToken == "" || (credential.Kind != store.DirectCredentialAPIKey && credential.Kind != store.DirectCredentialOAuth) {
 		return reject(503, "Selected direct credential is unavailable")
 	}
-	if status, err := revalidateDirectCredentialDispatch(request, proxyCtx, cfg, selected, &policy); err != nil {
+	if status, err := revalidateDirectCredentialDispatch(request, proxyCtx, cfg, selected, credential.Kind, &policy); err != nil {
 		return reject(status, err.Error())
 	}
 	s.auth = proxyCtx.Auth

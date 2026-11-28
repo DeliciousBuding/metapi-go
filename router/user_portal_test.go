@@ -68,14 +68,17 @@ func newPortalFixture(t *testing.T, dialect string) *portalFixture {
 	cfg := &config.Config{RequestBodyLimit: config.DefaultRequestBodyLimit, DataDir: dataDir, AdminRateLimitRPS: 1000, AdminRateLimitBurst: 1000, AuthRateLimitRPS: 1000, AuthRateLimitBurst: 1000}
 	config.SetRuntime(&config.RuntimeSettings{AuthToken: portalAdminToken, DbType: dialect, DbUrl: dsn})
 	t.Cleanup(func() { config.SetRuntime(nil) })
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
+	db, err := store.Open(dialect, dsn, false)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-	f := &portalFixture{t: t, db: store.GetDB()}
-	f.router = New(cfg, web.Dist)
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.AutoMigrate(db); err != nil {
+		t.Fatal(err)
+	}
+	f := &portalFixture{t: t, db: db}
+	f.router = New(db, cfg, web.Dist)
 	users := store.NewGatewayUserStore(f.db)
-	var err error
 	f.group, err = users.CreateUserGroup(context.Background(), "portal", "Portal", true)
 	if err != nil {
 		t.Fatal(err)
@@ -265,10 +268,10 @@ func TestUserPortalRouterOwnerAndRevocation(t *testing.T) {
 			if rotatedKey == key || rotatedItem["id"] != item["id"] || rotatedItem["name"] != item["name"] || rotatedItem["keyMasked"] == item["keyMasked"] || rotatedItem["usedRequests"] != float64(3) || rotatedItem["usedCost"] != float64(2) || rotatedItem["key"] != nil {
 				t.Fatalf("unsafe rotation DTO: %+v", rotated)
 			}
-			if old := auth.AuthorizeDownstreamToken(key, nil); old.OK || old.StatusCode != 401 {
+			if old := auth.AuthorizeDownstreamToken(f.db, key, nil); old.OK || old.StatusCode != 401 {
 				t.Fatalf("old key remained valid: %+v", old)
 			}
-			if next := auth.AuthorizeDownstreamToken(rotatedKey, nil); !next.OK || next.Key == nil || next.Key.ID != keyID {
+			if next := auth.AuthorizeDownstreamToken(f.db, rotatedKey, nil); !next.OK || next.Key == nil || next.Key.ID != keyID {
 				t.Fatalf("rotated key did not authenticate: %+v", next)
 			}
 			afterRotate := f.call("GET", "/api/user/keys", "", cookie, nil)

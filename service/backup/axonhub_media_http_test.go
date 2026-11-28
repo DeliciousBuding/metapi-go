@@ -36,7 +36,12 @@ func installAxonHubMediaHTTP(t *testing.T, provider, base, format, path, kind st
 	return installAxonHubHTTPFixture(t, provider, base, format, path, kind, nil)
 }
 
-func installAxonHubHTTPFixture(t *testing.T, provider, base, format, path, kind string, configure func(map[string]any)) http.Handler {
+type axonHubHTTPFixture struct {
+	http.Handler
+	db *store.DB
+}
+
+func installAxonHubHTTPFixture(t *testing.T, provider, base, format, path, kind string, configure func(map[string]any)) axonHubHTTPFixture {
 	t.Helper()
 	dialect, dsn := store.DialectSQLite, ":memory:"
 	if pgDSN := os.Getenv("PG_TEST_DSN"); pgDSN != "" {
@@ -80,8 +85,6 @@ func installAxonHubHTTPFixture(t *testing.T, provider, base, format, path, kind 
 		t.Fatalf("media fixture import: %v counts=%v", err, counts)
 	}
 	previousConfig, previousRuntime := config.GetSafe(), config.RuntimeSafe()
-	previousDB := store.GetDB()
-	store.OverrideDB(db)
 	cfg, runtime := config.Load(map[string]string{"AUTH_TOKEN": "fixture-admin-token", "ACCOUNT_CREDENTIAL_SECRET": "fixture-credential-secret"})
 	config.Set(cfg)
 	config.SetRuntime(runtime)
@@ -89,20 +92,20 @@ func installAxonHubHTTPFixture(t *testing.T, provider, base, format, path, kind 
 		proxyhandler.SetUpstreamConfig(nil)
 		config.Set(previousConfig)
 		config.SetRuntime(previousRuntime)
-		store.OverrideDB(previousDB)
 		routing.SetGlobalCache(nil)
 	})
 	proxyhandler.SetUpstreamConfig(&proxyhandler.UpstreamConfig{
 		Router:   routing.NewTokenRouter(service.NewProxyRoutingStore(db), cfg, nil, nil),
 		LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },
 		ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-			return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+			return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 		},
 	})
 	router := chi.NewRouter()
+	router.Use(proxyhandler.RequestLifecycle(db))
 	router.Route("/v1", proxyhandler.RegisterProxyRoutes)
 	proxyhandler.RegisterNonV1ProxyRoutes(router)
-	return router
+	return axonHubHTTPFixture{Handler: router, db: db}
 }
 
 func requestAxonHubMediaHTTP(router http.Handler, path, contentType string, body io.Reader) *httptest.ResponseRecorder {

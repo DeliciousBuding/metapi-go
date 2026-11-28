@@ -57,7 +57,7 @@ func runDisabledSitePersistenceLifecycle(t *testing.T, db *store.DB, suffix stri
 		_, _ = db.Exec("DELETE FROM sites WHERE id = ?", siteID)
 	})
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true})
 	if !result.Success || result.Status != CheckinSkipped || result.Reason != "site_disabled" {
 		t.Fatalf("CheckinAccount result = %+v, want skipped site_disabled success", result)
 	}
@@ -95,7 +95,7 @@ func runDisabledAccountPersistenceLifecycle(t *testing.T, db *store.DB, suffix s
 	now := time.Now().UTC().Format(time.RFC3339)
 	siteID := insertCheckinSite(t, db, suffix, "active", now)
 	accountID := insertCheckinAccount(t, db, siteID, suffix, now)
-	if _, err := db.Exec(db.Rebind("UPDATE accounts SET status = ? WHERE id = ?"), "disabled", accountID); err != nil {
+	if _, err := db.Exec("UPDATE accounts SET status = ? WHERE id = ?", "disabled", accountID); err != nil {
 		t.Fatalf("disable account: %v", err)
 	}
 	t.Cleanup(func() {
@@ -104,7 +104,7 @@ func runDisabledAccountPersistenceLifecycle(t *testing.T, db *store.DB, suffix s
 		_, _ = db.Exec("DELETE FROM sites WHERE id = ?", siteID)
 	})
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true})
 	if !result.Success || result.Status != CheckinSkipped || result.Reason != "account_disabled" {
 		t.Fatalf("CheckinAccount result = %+v, want skipped account_disabled success", result)
 	}

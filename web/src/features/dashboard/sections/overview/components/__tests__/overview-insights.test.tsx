@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -20,7 +21,12 @@ import { ModelUsagePanel } from '../model-usage-panel'
 import { UpstreamHealthPanel } from '../upstream-health-panel'
 
 vi.mock('@/lib/api', () => ({
-  api: { getAttention: vi.fn(), getOverviewReport: vi.fn() },
+  api: {
+    getAttention: vi.fn(),
+    getOverviewReport: vi.fn(),
+    markEventRead: vi.fn(),
+    markSiteAnnouncementRead: vi.fn(),
+  },
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -76,8 +82,9 @@ describe('overview operational insights', () => {
     })
     const { queryClient } = mount(<AttentionPanel />)
     expect(await screen.findAllByRole('listitem')).toHaveLength(3)
+    screen.getByRole('link', { name: 'Another incident' }).focus()
     await act(async () => {
-      queryClient.setQueryData(['dashboard', 'overview-attention'], {
+      queryClient.setQueryData(['dashboard-attention', 20], {
         items: [other, warning],
         total: 2,
       })
@@ -88,6 +95,7 @@ describe('overview operational insights', () => {
       'href',
       '/accounts?accountId=8'
     )
+    expect(within(rows[0]).getByRole('link')).toHaveFocus()
     expect(rows[0]).toHaveTextContent('Another incident')
     expect(rows[1]).toHaveTextContent(/warning/i)
     expect(screen.queryByText(/^critical$/i)).not.toBeInTheDocument()
@@ -237,5 +245,118 @@ describe('overview operational insights', () => {
       '/accounts?accountId=42'
     )
     expect(screen.queryByText('untranslated')).not.toBeInTheDocument()
+  })
+
+  it('renders non-gap recentSamples bars with color semantics, empty sample copy, and site TTFB', async () => {
+    vi.mocked(api.getOverviewReport).mockResolvedValue(
+      reportFixture({
+        siteAvailability: [
+          {
+            siteId: 1,
+            siteName: 'Active Site',
+            totalRequests: 20,
+            successCount: 17,
+            failedCount: 3,
+            averageLatencyMs: 800,
+            averageFirstByteMs: 210,
+            recentSamples: [
+              {
+                bucketTs: '2026-11-27T01:00:00Z',
+                total: 10,
+                success: 10,
+                avgLatencyMs: 600,
+              },
+              {
+                bucketTs: '2026-11-27T02:00:00Z',
+                total: 8,
+                success: 7,
+                avgLatencyMs: 900,
+              },
+              {
+                bucketTs: '2026-11-27T03:00:00Z',
+                total: 2,
+                success: 0,
+                avgLatencyMs: 1200,
+              },
+            ],
+          },
+          {
+            siteId: 2,
+            siteName: 'Quiet Site',
+            totalRequests: 0,
+            successCount: 0,
+            failedCount: 0,
+            averageLatencyMs: null,
+            averageFirstByteMs: null,
+            recentSamples: [],
+          },
+        ],
+      })
+    )
+
+    mount(<UpstreamHealthPanel />)
+    await screen.findByText('Active Site')
+
+    const group = screen.getByRole('group', {
+      name: 'Active Site: 3 active UTC hour samples',
+    })
+    const bars = within(group).getAllByRole('button')
+    expect(bars).toHaveLength(3)
+    expect(bars[0]).toHaveClass('bg-success')
+    expect(bars[1]).toHaveClass('bg-warning')
+    expect(bars[2]).toHaveClass('bg-destructive')
+    expect(bars[0]).toHaveAttribute(
+      'aria-label',
+      '11-27 01:00 UTC · 10/10 ok · avg 600 ms'
+    )
+
+    expect(screen.getByText('No samples')).toBeInTheDocument()
+    expect(screen.getByText('TTFB 210 ms')).toBeInTheDocument()
+  })
+
+  it('shares the limit=20 attention cache, merges consecutive duplicates, and optimistically marks read', async () => {
+    vi.mocked(api.markEventRead).mockResolvedValue({ success: true })
+    const dupEvent = {
+      severity: 'critical' as const,
+      category: 'event',
+      label: 'All proxies failed',
+      target: '/settings/operations/program-logs',
+      createdAt: '2026-10-18T01:00:00Z',
+      params: { eventId: 91 },
+    }
+    vi.mocked(api.getAttention).mockResolvedValue({
+      total: 3,
+      items: [
+        dupEvent,
+        {
+          ...dupEvent,
+          createdAt: '2026-10-18T00:55:00Z',
+          params: { eventId: 90 },
+        },
+        {
+          severity: 'warning',
+          category: 'expired_account',
+          label: 'Account expired: ops',
+          target: '/accounts?accountId=7',
+          createdAt: '2026-10-18T00:50:00Z',
+          params: { username: 'ops' },
+        },
+      ],
+    })
+    const { queryClient } = mount(<AttentionPanel />)
+
+    expect(await screen.findByText('×2')).toBeInTheDocument()
+    expect(api.getAttention).toHaveBeenCalledWith(20)
+    expect(queryClient.getQueryData(['dashboard-attention', 20])).toBeDefined()
+
+    fireEvent.click(screen.getByRole('link', { name: /All proxies failed/ }))
+    expect(api.markEventRead).toHaveBeenCalledWith(91)
+    await waitFor(() => {
+      const cached = queryClient.getQueryData<{
+        items: unknown[]
+        total: number
+      }>(['dashboard-attention', 20])
+      expect(cached?.total).toBe(2)
+    })
   })
 })

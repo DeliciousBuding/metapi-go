@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/service"
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
-	"github.com/jmoiron/sqlx"
 )
 
 func readRebuildEnvelope(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
@@ -51,11 +51,11 @@ func awaitRebuildTask(t *testing.T, r chi.Router, id string) map[string]any {
 func TestTokenRoutes_RebuildAsyncAcknowledgesAndDeduplicatesBeforeWorkCompletes(t *testing.T) {
 	db, r := setupTokenRoutesTest(t)
 	resetBackgroundTasksForTests()
-	RegisterTasksRoutes(r, db.DB)
+	RegisterTasksRoutes(r, db)
 	started, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	var calls atomic.Int32
-	restore := service.SetModelRefreshSideEffectsForTest(func(ctx context.Context, db *sqlx.DB) (service.RouteRebuildStats, error) {
+	restore := service.SetModelRefreshSideEffectsForTest(func(ctx context.Context, db *store.DB) (service.RouteRebuildStats, error) {
 		if calls.Add(1) == 1 {
 			close(started)
 		}
@@ -118,7 +118,7 @@ func TestTokenRoutes_RebuildAsyncAcknowledgesAndDeduplicatesBeforeWorkCompletes(
 func TestTokenRoutes_RebuildAsyncActuallyWritesChannels(t *testing.T) {
 	db, r := setupTokenRoutesTest(t)
 	resetBackgroundTasksForTests()
-	RegisterTasksRoutes(r, db.DB)
+	RegisterTasksRoutes(r, db)
 	t.Cleanup(func() { resetBackgroundTasksForTests(); SetBackgroundTaskDB(nil) })
 	routeID, _, tokenID := seedRouteChannelRefs(t, db)
 	if _, err := db.Exec(`INSERT INTO token_model_availability (token_id, model_name, available) VALUES (?, 'gpt-4o', TRUE)`, tokenID); err != nil {
@@ -150,7 +150,7 @@ func TestTokenRoutes_RebuildAsyncActuallyWritesChannels(t *testing.T) {
 func TestTokenRoutes_RebuildAsyncFailureRemainsObservable(t *testing.T) {
 	db, r := setupTokenRoutesTest(t)
 	resetBackgroundTasksForTests()
-	RegisterTasksRoutes(r, db.DB)
+	RegisterTasksRoutes(r, db)
 	t.Cleanup(func() { resetBackgroundTasksForTests(); SetBackgroundTaskDB(nil) })
 	db.Close()
 	rec := httptest.NewRecorder()

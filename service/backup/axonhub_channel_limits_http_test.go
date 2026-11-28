@@ -19,16 +19,15 @@ import (
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/oauth"
-	"github.com/deliciousbuding/metapi-go/store"
 )
 
-func limitedAxonHubHTTPFixture(t *testing.T, upstream string, limits channellimit.Config) (http.Handler, *channellimit.Manager, *proxy.SiteConcurrencyLimiter, int64, []int64) {
+func limitedAxonHubHTTPFixture(t *testing.T, upstream string, limits channellimit.Config) (axonHubHTTPFixture, *channellimit.Manager, *proxy.SiteConcurrencyLimiter, int64, []int64) {
 	t.Helper()
 	handler := installAxonHubHTTPFixture(t, "openai", upstream, "", "", "chat", func(channel map[string]any) {
 		channel["credentials"] = map[string]any{"apiKeys": []string{"synthetic-first", "synthetic-second"}}
 		channel["settings"] = map[string]any{"rateLimit": limits}
 	})
-	db := store.GetDB()
+	db := handler.db
 	// These assertions compare attempts in one bucket. Natural-minute rollover
 	// is covered independently by the limiter's clock-controlled tests.
 	manager := channellimit.NewManagerWithClock(func() time.Time { return time.Unix(120, 0) })
@@ -39,7 +38,7 @@ func limitedAxonHubHTTPFixture(t *testing.T, upstream string, limits channellimi
 		Router: router, ChannelLimits: manager, DirectAccountLimiter: accounts,
 		LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },
 		ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-			return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+			return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 		},
 	})
 	var channelID int64
@@ -122,7 +121,7 @@ func TestAxonHubChannelLimitsSharedCredentialHTTP(t *testing.T) {
 			go func() { results[1] <- requestLimitedAxonHub(t.Context(), handler, grants[1], stream) }()
 			waitChannelState(t, manager, channelID, limits, 1, 1)
 			var credentialID int64
-			if err := store.GetDB().Get(&credentialID, store.GetDB().Rebind(`SELECT credential_id FROM upstream_grants WHERE id=?`), grants[1]); err != nil {
+			if err := handler.db.Get(&credentialID, `SELECT credential_id FROM upstream_grants WHERE id=?`, grants[1]); err != nil {
 				t.Fatal(err)
 			}
 			if accounts.ActiveCount(credentialID) != 0 {
@@ -152,7 +151,7 @@ func TestAxonHubChannelLimitsSharedCredentialHTTP(t *testing.T) {
 				t.Fatalf("RPM was per-credential or bypassed: status=%d calls=%d", exhausted.Code, calls.Load())
 			}
 			var failures int64
-			if err := store.GetDB().Get(&failures, `SELECT COALESCE(SUM(fail_count),0) FROM upstream_grants`); err != nil || failures != 0 {
+			if err := handler.db.Get(&failures, `SELECT COALESCE(SUM(fail_count),0) FROM upstream_grants`); err != nil || failures != 0 {
 				t.Fatalf("local rejection entered provider cooldown: failures=%d err=%v", failures, err)
 			}
 		})
@@ -234,7 +233,7 @@ func TestAxonHubChannelLimitsRevalidateQueuedAuthorizationHTTP(t *testing.T) {
 			defer upstream.Close()
 			limits := channellimit.Config{RPM: 10, MaxConcurrent: 1, QueueSize: 2}
 			handler, manager, _, channelID, grants := limitedAxonHubHTTPFixture(t, upstream.URL, limits)
-			db := store.GetDB()
+			db := handler.db
 			held, err := manager.Acquire(t.Context(), channelID, limits)
 			if err != nil {
 				t.Fatal(err)

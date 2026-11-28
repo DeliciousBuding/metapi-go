@@ -4,10 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/routing"
+	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/go-chi/chi/v5"
 )
 
 // ---- Model Rate Overview ----
@@ -19,14 +18,14 @@ import (
 //
 
 // RegisterModelRatesRoutes mounts the rate overview endpoint.
-func RegisterModelRatesRoutes(r chi.Router, db *sqlx.DB) {
+func RegisterModelRatesRoutes(r chi.Router, db *store.DB) {
 	h := &modelRatesHandler{db: db}
 	r.Get("/api/models/rates", h.rates)
 	r.Put("/api/models/rates", h.updateRates)
 }
 
 type modelRatesHandler struct {
-	db *sqlx.DB
+	db *store.DB
 }
 
 // PUT /api/models/rates — batch update body:
@@ -62,7 +61,7 @@ func (h *modelRatesHandler) updateRates(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "unitCost must be >= 0"})
 			return
 		}
-		res, err := h.db.Exec(rebindAdminQuery(h.db, "UPDATE accounts SET unit_cost = ? WHERE id = ?"), *acc.UnitCost, acc.ID)
+		res, err := h.db.Exec("UPDATE accounts SET unit_cost = ? WHERE id = ?", *acc.UnitCost, acc.ID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "failed to update account unit cost"})
 			return
@@ -82,7 +81,7 @@ func (h *modelRatesHandler) updateRates(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "weight must be >= 0"})
 			return
 		}
-		res, err := h.db.Exec(rebindAdminQuery(h.db, "UPDATE route_channels SET weight = ? WHERE id = ?"), *ch.Weight, ch.ID)
+		res, err := h.db.Exec("UPDATE route_channels SET weight = ? WHERE id = ?", *ch.Weight, ch.ID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "failed to update channel weight"})
 			return
@@ -159,7 +158,7 @@ func (h *modelRatesHandler) rates(w http.ResponseWriter, r *http.Request) {
 			"username":     coerceString(row["username"]),
 			"modelName":    coerceString(row["modelName"]),
 			"weight":       coerceFloat(row["weight"]),
-			"enabled":      coerceBool(row["enabled"]),
+			"enabled":      store.RowBool(row["enabled"]),
 		})
 	}
 

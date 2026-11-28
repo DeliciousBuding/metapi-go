@@ -30,20 +30,31 @@ var _ proxy.TokenRouterInterface = (*routing.TokenRouter)(nil)
 
 const testDownstreamToken = "downstream-token"
 
+func openProxyTestDB(t *testing.T, rt *config.RuntimeSettings) *store.DB {
+	t.Helper()
+	db, err := store.Open(rt.DbType, rt.DbUrl, rt.DbSsl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.AutoMigrate(db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
 // Route fixtures open the database without the server bootstrap. Apply its
 // one-time key upgrade explicitly, using a draft rather than the published
 // runtime snapshot. Requests retain the original synthetic credential.
-func migrateTestDownstreamToken(t *testing.T) {
+func migrateTestDownstreamToken(t *testing.T, db *store.DB) {
 	t.Helper()
 	draft := *config.Runtime()
-	if err := store.MigrateLegacyProxyToken(store.GetDB(), &draft, 0); err != nil {
+	if err := store.MigrateLegacyProxyToken(db, &draft, 0); err != nil {
 		t.Fatalf("migrate downstream fixture key: %v", err)
 	}
 }
 
 func TestConfigureProxyUpstreamWiresRealSQLiteRouter(t *testing.T) {
-	_ = store.CloseDatabase()
-
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
 			t.Fatalf("upstream path = %q, want /v1/chat/completions", r.URL.Path)
@@ -57,28 +68,24 @@ func TestConfigureProxyUpstreamWiresRealSQLiteRouter(t *testing.T) {
 	t.Cleanup(upstream.Close)
 
 	cfg := testProxyConfig(t)
+	db := openProxyTestDB(t, config.RuntimeSafe())
 	t.Cleanup(func() {
 		proxyhandler.SetUpstreamConfig(nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = ShutdownProxyLogBatchWriter(ctx)
-		_ = store.CloseDatabase()
 	})
 	config.Set(cfg)
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatalf("EnsureRuntimeDatabase: %v", err)
-	}
-	migrateTestDownstreamToken(t)
-	db := store.GetDB()
+	migrateTestDownstreamToken(t, db)
 	channelID := seedProxyRoute(t, db, upstream.URL, "gpt-real", "upstream-token")
 
-	if err := ConfigureProxyUpstream(cfg); err != nil {
+	if err := ConfigureProxyUpstream(db, cfg); err != nil {
 		t.Fatalf("ConfigureProxyUpstream: %v", err)
 	}
 
 	r := chi.NewRouter()
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 
@@ -106,7 +113,6 @@ func TestConfigureProxyUpstreamWiresRealSQLiteRouter(t *testing.T) {
 }
 
 func TestOctopusV5DirectGrantTraversesProxyRouter(t *testing.T) {
-	_ = store.CloseDatabase()
 	var upstreamCalls atomic.Int32
 	var proxyCalls atomic.Int32
 	var upstreamSeenMu sync.Mutex
@@ -145,11 +151,8 @@ func TestOctopusV5DirectGrantTraversesProxyRouter(t *testing.T) {
 	t.Cleanup(proxySpy.Close)
 	cfg := testProxyConfig(t)
 	config.Set(cfg)
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatal(err)
-	}
-	migrateTestDownstreamToken(t)
-	db := store.GetDB()
+	db := openProxyTestDB(t, config.RuntimeSafe())
+	migrateTestDownstreamToken(t, db)
 	fixture := fmt.Sprintf(`{"version":5,"exported_at":"2026-10-06T00:00:00Z","channels":[{"id":11,"name":"direct one","dialect":"generic","enabled":true,"base_url":%q,"openai_chat_completion_path":"/v1/chat/completions","openai_response_path":"/v1/responses","anthropic_message_path":"/v1/messages","proxy":false,"channel_proxy":"","custom_header":[{"header_key":"X-Octopus-Test","header_value":"channel-one"}],"param_override":"","match_regex":""},{"id":12,"name":"direct two","dialect":"generic","enabled":true,"base_url":%q,"openai_chat_completion_path":"/v1/chat/completions","openai_response_path":"/v1/responses","anthropic_message_path":"/v1/messages","proxy":false,"channel_proxy":"","custom_header":[{"header_key":"X-Octopus-Test","header_value":"channel-two"}],"param_override":"","match_regex":""}],"channel_keys":[{"id":13,"channel_id":11,"name":"primary","key":"octopus-secret-1","enabled":true},{"id":14,"channel_id":12,"name":"backup","key":"octopus-secret-2","enabled":true}],"channel_models":[{"id":15,"channel_id":11,"name":"provider-model"},{"id":16,"channel_id":12,"name":"provider-model"}],"channel_grants":[{"id":17,"channel_model_id":15,"channel_key_id":13,"protocols":2},{"id":18,"channel_model_id":16,"channel_key_id":14,"protocols":2}],"groups":[{"id":21,"name":"octopus-chat","mode":"failover","active_item_id":31,"relay_config":{}}],"group_items":[{"id":31,"group_id":21,"channel_grant_id":17,"priority":0,"weight":1},{"id":32,"group_id":21,"channel_grant_id":18,"priority":1,"weight":1}],"api_keys":[],"llm_infos":[],"settings":[],"stats_total":[],"stats_daily":[],"stats_hourly":[],"stats_api_key":[]}`, upstream.URL, upstream.URL)
 	fixture = strings.Replace(fixture, `"channel_proxy":""`, `"channel_proxy":`+fmt.Sprintf("%q", proxySpy.URL), 1)
 	if _, err := backup.ImportOctopusV5(db, []byte(fixture), "direct-e2e"); err != nil {
@@ -246,7 +249,7 @@ func TestOctopusV5DirectGrantTraversesProxyRouter(t *testing.T) {
 			routing.InvalidateCache()
 		})
 	}
-	if err := ConfigureProxyUpstream(cfg); err != nil {
+	if err := ConfigureProxyUpstream(db, cfg); err != nil {
 		t.Fatalf("ConfigureProxyUpstream: %v", err)
 	}
 	t.Cleanup(func() {
@@ -254,11 +257,10 @@ func TestOctopusV5DirectGrantTraversesProxyRouter(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = ShutdownProxyLogBatchWriter(ctx)
-		_ = store.CloseDatabase()
 	})
 	r := chi.NewRouter()
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"octopus-chat","messages":[{"role":"user","content":"hello"}]}`))
@@ -320,7 +322,6 @@ func TestOctopusV5DirectGrantTraversesProxyRouter(t *testing.T) {
 }
 
 func TestOctopusClientHeaderTemplateExpandsOnlySafeHeaders(t *testing.T) {
-	_ = store.CloseDatabase()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("X-Octopus-Trace"); got != "trace-client-42" {
 			t.Errorf("expanded client header = %q", got)
@@ -337,28 +338,24 @@ func TestOctopusClientHeaderTemplateExpandsOnlySafeHeaders(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	cfg := testProxyConfig(t)
 	config.Set(cfg)
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatal(err)
-	}
-	migrateTestDownstreamToken(t)
-	db := store.GetDB()
+	db := openProxyTestDB(t, config.RuntimeSafe())
+	migrateTestDownstreamToken(t, db)
 	t.Cleanup(func() {
 		proxyhandler.SetUpstreamConfig(nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = ShutdownProxyLogBatchWriter(ctx)
-		_ = store.CloseDatabase()
 	})
 	payload := strings.Replace(octopusDirectProtocolsFixture(upstream.URL), `"custom_header":[]`, `"custom_header":[{"header_key":"X-Octopus-Trace","header_value":"{client_header:X-Request-ID}"},{"header_key":"Host","header_value":"attacker.example"}]`, 1)
 	if _, err := backup.ImportOctopusV5(db, []byte(payload), "client-header-template"); err != nil {
 		t.Fatalf("import safe template fixture: %v", err)
 	}
-	if err := ConfigureProxyUpstream(cfg); err != nil {
+	if err := ConfigureProxyUpstream(db, cfg); err != nil {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"all-protocol-model","messages":[{"role":"user","content":"test"}]}`))
@@ -374,7 +371,6 @@ func TestOctopusClientHeaderTemplateExpandsOnlySafeHeaders(t *testing.T) {
 }
 
 func TestOctopusV5DirectGrantDispatchesResponsesAndMessages(t *testing.T) {
-	_ = store.CloseDatabase()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/route-responses":
@@ -406,27 +402,23 @@ func TestOctopusV5DirectGrantDispatchesResponsesAndMessages(t *testing.T) {
 		config.SetRuntime(rt)
 	}
 	config.Set(cfg)
-	if err := store.EnsureRuntimeDatabase(cfg, config.RuntimeSafe()); err != nil {
-		t.Fatal(err)
-	}
-	migrateTestDownstreamToken(t)
-	db := store.GetDB()
+	db := openProxyTestDB(t, config.RuntimeSafe())
+	migrateTestDownstreamToken(t, db)
 	t.Cleanup(func() {
 		proxyhandler.SetUpstreamConfig(nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = ShutdownProxyLogBatchWriter(ctx)
-		_ = store.CloseDatabase()
 	})
 	if _, err := backup.ImportOctopusV5(db, []byte(octopusDirectProtocolsFixture(upstream.URL)), "direct-protocols-e2e"); err != nil {
 		t.Fatalf("import fixture: %v", err)
 	}
-	if err := ConfigureProxyUpstream(cfg); err != nil {
+	if err := ConfigureProxyUpstream(db, cfg); err != nil {
 		t.Fatalf("ConfigureProxyUpstream: %v", err)
 	}
 	r := chi.NewRouter()
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 	for _, tc := range []struct {

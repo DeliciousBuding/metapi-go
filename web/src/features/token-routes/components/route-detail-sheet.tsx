@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary -- status label selection uses chained ternary */
 // metapi-go features/token-routes/components — route detail side sheet.
 // i18n: all user-visible strings migrated to t() calls.
 // `routingStrategyLabel()` returns an i18n key; wrapped with `t()`.
@@ -43,6 +42,11 @@ interface RouteDetailSheetProps {
   onOpenChange: (open: boolean) => void
   onEdit?: (route: RouteSummaryRow) => void
   onEditRoute?: (id: number) => void
+}
+
+function routeStatusLabel(isReadOnly: boolean, enabled: boolean) {
+  if (isReadOnly) return 'tokenRoutes.columns.notEnabled'
+  return enabled ? 'tokenRoutes.columns.enable' : 'tokenRoutes.columns.disable'
 }
 
 export function RouteDetailSheet({
@@ -140,11 +144,7 @@ export function RouteDetailSheet({
               {route.displayName || '—'}
             </DetailField>
             <DetailField label={t('common.status')}>
-              {isReadOnly
-                ? t('tokenRoutes.columns.notEnabled')
-                : route.enabled
-                  ? t('tokenRoutes.columns.enable')
-                  : t('tokenRoutes.columns.disable')}
+              {t(routeStatusLabel(isReadOnly, route.enabled))}
             </DetailField>
             <DetailField label={t('tokenRoutes.detail.strategy')}>
               {isReadOnly

@@ -63,7 +63,7 @@ func TestProbe_UpdateAccount_ConcurrentExtraConfigPatchesDoNotLoseKeys(t *testin
 			}
 		}
 
-		row, err := service.GetAccountWithSiteByID(db.DB, accountID)
+		row, err := service.GetAccountWithSiteByID(db, accountID)
 		if err != nil {
 			t.Fatalf("round %d: reload account: %v", round, err)
 		}

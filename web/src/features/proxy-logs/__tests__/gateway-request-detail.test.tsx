@@ -18,14 +18,16 @@ import { gatewayRequestFixture } from './gateway-request-fixture'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
+    to,
     children,
     search,
   }: {
+    to?: string
     children: ReactNode
     search?: Record<string, string | number>
   }) => (
     <a
-      href={`/token-routes?${new URLSearchParams(Object.entries(search ?? {}).map(([key, value]) => [key, String(value)]))}`}
+      href={`${to ?? '/token-routes'}?${new URLSearchParams(Object.entries(search ?? {}).map(([key, value]) => [key, String(value)]))}`}
     >
       {children}
     </a>
@@ -155,5 +157,187 @@ describe('gateway request detail', () => {
     renderDetail()
     expect(await screen.findByText('Attempt Unknown')).toBeInTheDocument()
     expect(screen.queryByText('Attempt 1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('attempt-waterfall-unknown')).toBeInTheDocument()
+  })
+
+  it('renders an honest multi-segment waterfall when boundaries are valid and marks inverted boundaries unknown', async () => {
+    vi.mocked(api.getGatewayRequest).mockResolvedValue(
+      gatewayRequestFixture({
+        latencyMs: 500,
+        attempts: [
+          {
+            ...gatewayRequestFixture().attempts[0],
+            id: 17,
+            retryCount: 0,
+            latencyMs: 300,
+            firstByteLatencyMs: 60,
+            firstOutputLatencyMs: 150,
+            isStream: true,
+          },
+          {
+            ...gatewayRequestFixture().attempts[0],
+            id: 18,
+            retryCount: 1,
+            latencyMs: 200,
+            firstByteLatencyMs: 120,
+            firstOutputLatencyMs: 80,
+            isStream: true,
+          },
+        ],
+      })
+    )
+    renderDetail()
+    expect(
+      await screen.findByText(/TTFB \(headers\): 60ms/)
+    ).toBeInTheDocument()
+    expect(screen.getByText(/First output: 150ms/)).toBeInTheDocument()
+    expect(screen.getByText(/Stream \/ body: 150ms/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Timing boundary unknown or inconsistent/)
+    ).toBeInTheDocument()
+  })
+
+  it('links to Model Tester without credentials and handles prev/next keyboard navigation', async () => {
+    const onPrev = vi.fn()
+    const onNext = vi.fn()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <GatewayRequestDetailSheet
+          id='synthetic-request-1'
+          onClose={vi.fn()}
+          hasPrev
+          hasNext
+          onNavigatePrev={onPrev}
+          onNavigateNext={onNext}
+        />
+      </QueryClientProvider>
+    )
+    const reproLink = await screen.findByRole('link', {
+      name: 'Reproduce in Model Tester',
+    })
+    expect(reproLink.getAttribute('href')).toContain(
+      '/model-tester?model=synthetic-model&targetFormat=responses'
+    )
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'k' })
+    fireEvent.keyDown(window, { key: 'j' })
+    expect(onPrev).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
+
+    // Modifier keys and editable inputs must not trigger j/k or arrow navigation.
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(onPrev).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
+
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'j' })
+    fireEvent.keyDown(input, { key: 'k' })
+    expect(onPrev).toHaveBeenCalledTimes(2)
+    expect(onNext).toHaveBeenCalledTimes(2)
+    input.remove()
+  })
+
+  it('links to the attempt channel and copies attempt error summary when expanded', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    vi.mocked(api.getGatewayRequest).mockResolvedValue(
+      gatewayRequestFixture({
+        attempts: [
+          {
+            ...gatewayRequestFixture().attempts[0],
+            id: 17,
+            channelId: 42,
+            status: 'failed',
+            httpStatus: 502,
+            errorMessage: 'upstream gateway timeout',
+          },
+        ],
+      })
+    )
+    renderDetail()
+    const summary = await screen.findByText('Attempt 1')
+    const disclosure = summary.closest('details')
+    if (!disclosure) throw new Error('Missing attempt disclosure')
+    disclosure.open = true
+    fireEvent(disclosure, new Event('toggle'))
+
+    const channelLink = await screen.findByRole('link', { name: 'Channel #42' })
+    expect(channelLink).toHaveAttribute('href', '/channels?channelId=42')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy attempt error' }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith('upstream gateway timeout')
+    )
+  })
+
+  it('deduplicates waterfall legend and TimingCell when expanding a streamTiming attempt', async () => {
+    const streamTiming = {
+      headerMs: 120,
+      firstReasoningMs: 260,
+      firstTextMs: 520,
+      lastContentMs: 1420,
+      maxContentGapMs: 185,
+      reasoningEvidence: 'visible' as const,
+      decodeTokens: 180,
+      decodeWindowMs: 900,
+      decodeTps: 64.5,
+      decodeStatus: 'measured' as const,
+    }
+    vi.mocked(api.getGatewayRequest).mockResolvedValue(
+      gatewayRequestFixture({
+        latencyMs: 1420,
+        attempts: [
+          {
+            ...gatewayRequestFixture().attempts[0],
+            id: 17,
+            retryCount: 0,
+            latencyMs: 1420,
+            firstByteLatencyMs: 120,
+            firstOutputLatencyMs: 260,
+            isStream: true,
+            streamTiming,
+          },
+        ],
+      })
+    )
+    renderDetail()
+    // Collapsed: summary waterfall displays the full stage legend for quick scanning.
+    expect(
+      await screen.findByTestId('attempt-waterfall-legend')
+    ).toBeInTheDocument()
+
+    // Expand the attempt: summary switches to compact bar while StreamTimingCard
+    // takes ownership of the full stage legend and metrics, avoiding double legends
+    // and redundant TimingCell.
+    const disclosure = screen.getByText('Attempt 1').closest('details')
+    if (!disclosure) throw new Error('Missing attempt disclosure')
+    disclosure.open = true
+    fireEvent(disclosure, new Event('toggle'))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId('attempt-waterfall-legend')
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByTestId('attempt-waterfall')).toHaveAttribute(
+      'data-waterfall-compact',
+      'true'
+    )
+    expect(screen.getByTestId('stream-timing-card')).toBeInTheDocument()
+    // Only StreamTimingCard shows the max content gap metric (no duplicate in summary).
+    expect(screen.getByTestId('stream-timing-max-gap')).toHaveTextContent(
+      '185ms'
+    )
+    expect(screen.getAllByText('185ms')).toHaveLength(1)
   })
 })

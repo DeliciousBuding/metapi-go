@@ -78,10 +78,10 @@ func TestCheckDownstreamKeyIP(t *testing.T) {
 		t.Fatalf("1.2.3.5 should be allowed (in 0.0.0.0/0 allowlist, not blocklisted), got reason %q", r)
 	}
 
-	// invalid allowlist entries silently skipped, valid one still enforces
+	// Any invalid entry denies the entire policy.
 	keyBad := &managedKeyView{IPAllowlist: ptrString("not-an-ip\n1.2.3.4")}
-	if ok, _ := CheckDownstreamKeyIP(keyBad, "1.2.3.4"); !ok {
-		t.Fatal("valid entry should allow despite invalid sibling")
+	if ok, _ := CheckDownstreamKeyIP(keyBad, "1.2.3.4"); ok {
+		t.Fatal("invalid sibling must deny the whole list")
 	}
 	if ok, r := CheckDownstreamKeyIP(keyBad, "5.5.5.5"); ok || r != "ip_not_allowed" {
 		t.Fatalf("non-listed IP should deny, got ok=%v r=%q", ok, r)

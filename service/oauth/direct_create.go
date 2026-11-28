@@ -2,12 +2,11 @@ package oauth
 
 import (
 	"context"
-	"github.com/deliciousbuding/metapi-go/internal/gcpsa"
 	"strings"
 
+	"github.com/deliciousbuding/metapi-go/internal/gcpsa"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 type DirectCredentialCreate struct {
@@ -23,13 +22,13 @@ type DirectCredentialCreate struct {
 
 // CreateDirectCredential permits local credentials under imported channels.
 // Credential material is never returned by the management projection.
-func CreateDirectCredential(ctx context.Context, db *sqlx.DB, channelID int64, in DirectCredentialCreate) (DirectCredentialSummary, error) {
+func CreateDirectCredential(ctx context.Context, db *store.DB, channelID int64, in DirectCredentialCreate) (DirectCredentialSummary, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len(in.Name) > 200 {
 		return DirectCredentialSummary{}, ErrInvalidDirectCredential
 	}
 	out := DirectCredentialSummary{Name: in.Name, Enabled: in.Enabled, Ownership: "native"}
-	err := upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := upstream.Write(ctx, db, func(tx *store.Tx) error {
 		var channel struct {
 			Provider  string                `db:"provider"`
 			Endpoints store.DirectEndpoints `db:"endpoint_config"`
@@ -38,7 +37,7 @@ func CreateDirectCredential(ctx context.Context, db *sqlx.DB, channelID int64, i
 		if tx.DriverName() == "pgx" {
 			query += " FOR UPDATE"
 		}
-		if err := tx.GetContext(ctx, &channel, tx.Rebind(query), channelID); err != nil {
+		if err := tx.GetContext(ctx, &channel, query, channelID); err != nil {
 			return err
 		}
 		secret, kind, state, gcpMaterial, err := directCredentialMaterial(channel.Provider, channel.Endpoints, in.Kind, in.APIKey, in.OAuth, in.GCPServiceAccount)
@@ -53,7 +52,7 @@ func CreateDirectCredential(ctx context.Context, db *sqlx.DB, channelID int64, i
 			return err
 		}
 		if gcpMaterial != "" {
-			_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE upstream_credentials SET gcp_service_account=? WHERE id=?"), gcpMaterial, out.ID)
+			_, err = tx.ExecContext(ctx, "UPDATE upstream_credentials SET gcp_service_account=? WHERE id=?", gcpMaterial, out.ID)
 		}
 		return err
 	})
@@ -111,6 +110,13 @@ func directCredentialMaterial(provider string, endpoints store.DirectEndpoints, 
 		if _, err := ParseAntigravityImportMaterial(state.RefreshToken + "|" + state.ProjectID); err != nil || !lazyAntigravity || state.ClientID != antigravityClientID {
 			return "", "", store.DirectOAuthState{}, "", ErrInvalidDirectCredential
 		}
+	}
+	if directOAuthProvider(provider) == string(ProviderGrok) {
+		trimmedClientID := strings.TrimSpace(state.ClientID)
+		if trimmedClientID != "" && trimmedClientID != grokClientID {
+			return "", "", store.DirectOAuthState{}, "", ErrInvalidDirectCredential
+		}
+		state.ClientID = grokClientID
 	}
 	return oauth.AccessToken, store.DirectCredentialOAuth, state, "", nil
 }

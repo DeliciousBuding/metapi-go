@@ -27,6 +27,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  UserCheck,
   ClipboardList,
   Waypoints,
   Users,
@@ -62,7 +63,7 @@ export const ROOT_NAVIGATION: SidebarData = {
         {
           title: 'sidebar.items.accounts',
           url: '/accounts',
-          icon: ShieldCheck,
+          icon: UserCheck,
         },
         {
           title: 'sidebar.items.checkin',

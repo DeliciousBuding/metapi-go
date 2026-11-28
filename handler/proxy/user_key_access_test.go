@@ -13,13 +13,14 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func TestUserKeyHTTPCurrentGroupAndHistoricalOwnership(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	previousRuntime, previousConfig, previousUpstream := config.RuntimeSafe(), config.GetSafe(), getUpstreamConfig()
 	config.SetRuntime(&config.RuntimeSettings{})
 	config.Set(&config.Config{ProxyMaxChannelAttempts: 1})
@@ -72,7 +73,7 @@ func TestUserKeyHTTPCurrentGroupAndHistoricalOwnership(t *testing.T) {
 	SetUpstreamConfig(&UpstreamConfig{Router: actualRouter})
 	// Use the real synchronous persistence owners, not assertions on policy DTOs.
 	getUpstreamConfig().LogProxy = defaultLogProxyWriter
-	handler := requestLifecycleMiddleware(auth.ProxyAuth()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			HandleModels(w, r)
 			return
@@ -158,7 +159,7 @@ func TestUserKeyHTTPCurrentGroupAndHistoricalOwnership(t *testing.T) {
 }
 
 func TestUserKeyWebSocketReloadsUserAndGroup(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	users := store.NewGatewayUserStore(db)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -172,7 +173,7 @@ func TestUserKeyWebSocketReloadsUserAndGroup(t *testing.T) {
 	}
 	keyID := insertWSAdmissionKey(t, db, "sk-user-ws-fixture", nil, 0, nil, 0)
 	videoExec(t, db, `UPDATE downstream_api_keys SET key_owner_type='user',owner_user_id=? WHERE id=?`, user.ID, keyID)
-	conn := dialResponsesWS(t, "sk-user-ws-fixture")
+	conn := dialResponsesWS(t, db, "sk-user-ws-fixture")
 	writeWSMessage(t, ctx, conn, wsPrewarmTurn)
 	for _, want := range []string{"response.created", "response.completed"} {
 		if frame := readWSFrame(t, ctx, conn); frame["type"] != want {

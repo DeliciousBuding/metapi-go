@@ -12,6 +12,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
@@ -20,7 +21,7 @@ import (
 )
 
 func TestDownstreamAccessPolicyImportedHTTPRelayAndQuota(t *testing.T) {
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	var calls atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -43,7 +44,7 @@ func TestDownstreamAccessPolicyImportedHTTPRelayAndQuota(t *testing.T) {
 	SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 	r := chi.NewRouter()
-	r.Use(auth.ProxyAuth())
+	r.Use(RequestLifecycle(db), auth.ProxyAuth(db))
 	r.Route("/v1", RegisterProxyRoutes)
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

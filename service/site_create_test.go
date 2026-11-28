@@ -16,7 +16,7 @@ func TestCreateSite_WithAPIEndpointsSQLite(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	id, err := CreateSite(db.DB, map[string]any{
+	id, err := CreateSite(db, map[string]any{
 		"name":                               "CreateSite Endpoints",
 		"url":                                "https://create-site-endpoints.example.com",
 		"platform":                           "openai",
@@ -43,7 +43,7 @@ func TestCreateSite_WithAPIEndpointsSQLite(t *testing.T) {
 		t.Fatalf("id=%d", id)
 	}
 
-	eps, err := LoadSiteAPIEndpoints(db.DB, []int64{id})
+	eps, err := LoadSiteAPIEndpoints(db, []int64{id})
 	if err != nil {
 		t.Fatalf("LoadSiteAPIEndpoints: %v", err)
 	}

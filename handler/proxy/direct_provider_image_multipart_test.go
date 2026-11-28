@@ -89,7 +89,7 @@ func TestProviderAsyncImageMultipartUsesOriginalFileAndSingleAttempt(t *testing.
 					}
 					source = strings.Replace(source, `credentialKinds:["api_key"],`, `credentialKinds:["api_key"],requestKinds:["json","multipart"],`, 1)
 					source = strings.Replace(source, `return {method:"POST",body:i.body};`, `if(i.bodyKind!=="multipart"||Object.keys(i.files[0]).sort().join(",")!=="field,filename,mimeType,ref,size")throw new Error("metadata only");const b=JSON.parse(i.body);return {method:"POST",parts:[{field:"model",value:i.model},{field:"prompt",value:b.prompt},{field:"image",fileRef:i.files[0].ref}]};`, 1)
-					if _, err := channelplugins.Save(t.Context(), db.DB, "image-operation", source, true, 0); err != nil {
+					if _, err := channelplugins.Save(t.Context(), db, "image-operation", source, true, 0); err != nil {
 						t.Fatal(err)
 					}
 					config := store.DirectRequestConfig{Provider: &store.DirectProviderBinding{Key: "image-operation", Protocols: []string{protocol}, ImageQueries: map[string]store.DirectImageQueryEndpoint{protocol: {URL: server.URL + "/tasks/{taskId}", Auth: store.DirectAuthBearer}}}}
@@ -97,7 +97,7 @@ func TestProviderAsyncImageMultipartUsesOriginalFileAndSingleAttempt(t *testing.
 						t.Fatal(err)
 					}
 					cfg := getUpstreamConfig()
-					cfg.ChannelPlugins = channelplugins.New(db.DB)
+					cfg.ChannelPlugins = channelplugins.New(db)
 					var entries []proxy.ProxyLogEntry
 					cfg.LogProxy = func(_ context.Context, entry proxy.ProxyLogEntry) error { entries = append(entries, entry); return nil }
 					var body bytes.Buffer

@@ -32,11 +32,11 @@ func setupProxyURLReauthTest(t *testing.T) (chi.Router, *store.DB) {
 	t.Cleanup(func() { config.SetRuntime(nil) })
 
 	r := chi.NewRouter()
-	RegisterSitesRoutes(r, db.DB)
-	RegisterAccountsRoutes(r, db.DB, cfg)
-	RegisterDownstreamKeysRoutes(r, db.DB)
-	RegisterOauthRoutes(r, db.DB)
-	RegisterSettingsRoutes(r, db.DB, cfg)
+	RegisterSitesRoutes(r, db)
+	RegisterAccountsRoutes(r, db, cfg)
+	RegisterDownstreamKeysRoutes(r, db)
+	RegisterOauthRoutes(r, db)
+	RegisterSettingsRoutes(r, db, cfg)
 	return r, db
 }
 

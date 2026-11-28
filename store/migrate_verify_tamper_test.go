@@ -109,7 +109,7 @@ func pgTamperCheckDSN(t *testing.T) string {
 	t.Helper()
 	skipIfNoPG(t)
 
-	base := pgDSN()
+	base := scratchBaseDSN
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatalf("parse PG_TEST_DSN: %v", err)

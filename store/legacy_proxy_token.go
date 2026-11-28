@@ -35,7 +35,7 @@ func MigrateLegacyProxyToken(db *DB, rt *config.RuntimeSettings, rpm int) error 
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec(tx.Rebind(`INSERT INTO settings (key, value) VALUES (?, '0') ON CONFLICT (key) DO NOTHING`), LegacyProxyTokenMigrationKey)
+	result, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, '0') ON CONFLICT (key) DO NOTHING`, LegacyProxyTokenMigrationKey)
 	if err != nil {
 		return fmt.Errorf("claim root key migration: %w", err)
 	}
@@ -55,14 +55,14 @@ func MigrateLegacyProxyToken(db *DB, rt *config.RuntimeSettings, rpm int) error 
 			maxRPM = rpm
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
-		_, err = tx.Exec(tx.Rebind(`INSERT INTO downstream_api_keys
+		_, err = tx.Exec(`INSERT INTO downstream_api_keys
 			(name, key, enabled, supported_models, max_rpm, created_at, updated_at)
-			VALUES (?, ?, TRUE, '["*"]', ?, ?, ?) ON CONFLICT (key) DO NOTHING`),
+			VALUES (?, ?, TRUE, '["*"]', ?, ?, ?) ON CONFLICT (key) DO NOTHING`,
 			"Migrated access token", token, maxRPM, now, now)
 		if err != nil {
 			return fmt.Errorf("import root key: %w", err)
 		}
-		if err = tx.Get(&id, tx.Rebind(`SELECT id FROM downstream_api_keys WHERE key = ?`), token); err != nil {
+		if err = tx.Get(&id, `SELECT id FROM downstream_api_keys WHERE key = ?`, token); err != nil {
 			return fmt.Errorf("resolve migrated key: %w", err)
 		}
 		oldOwner := DirectVideoTaskOwner("global", token, nil)
@@ -89,12 +89,12 @@ func MigrateLegacyProxyToken(db *DB, rt *config.RuntimeSettings, rpm int) error 
 			if err != nil {
 				return err
 			}
-			if _, err = tx.Exec(tx.Rebind(`UPDATE proxy_video_tasks SET direct_identity = ? WHERE public_id = ?`), string(raw), task.ID); err != nil {
+			if _, err = tx.Exec(`UPDATE proxy_video_tasks SET direct_identity = ? WHERE public_id = ?`, string(raw), task.ID); err != nil {
 				return fmt.Errorf("transfer video ownership: %w", err)
 			}
 		}
 	}
-	if _, err = tx.Exec(tx.Rebind(`UPDATE settings SET value = ? WHERE key = ?`), strconv.FormatInt(id, 10), LegacyProxyTokenMigrationKey); err != nil {
+	if _, err = tx.Exec(`UPDATE settings SET value = ? WHERE key = ?`, strconv.FormatInt(id, 10), LegacyProxyTokenMigrationKey); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`DELETE FROM settings WHERE key = 'proxy_token'`); err != nil {

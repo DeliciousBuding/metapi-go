@@ -5,19 +5,19 @@ import (
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func TestSiteAnnouncementSyncFuncInvoked(t *testing.T) {
 	t.Cleanup(func() { SetDefaultSiteAnnouncementSyncFunc(nil) })
 
 	var called atomic.Int64
-	SetDefaultSiteAnnouncementSyncFunc(func(db *sqlx.DB) SiteAnnouncementSyncResult {
+	SetDefaultSiteAnnouncementSyncFunc(func(db *store.DB) SiteAnnouncementSyncResult {
 		called.Add(1)
 		return SiteAnnouncementSyncResult{ScannedSites: 2, Inserted: 1}
 	})
 
-	s := NewSiteAnnouncementScheduler(&config.Config{})
+	s := NewSiteAnnouncementScheduler(nil, &config.Config{})
 	if s.syncFunc == nil {
 		t.Fatal("expected default SyncFunc to be picked up")
 	}
@@ -34,7 +34,7 @@ func TestSiteAnnouncementSyncFuncInvoked(t *testing.T) {
 func TestSiteAnnouncementResidualWhenNil(t *testing.T) {
 	t.Cleanup(func() { SetDefaultSiteAnnouncementSyncFunc(nil) })
 	SetDefaultSiteAnnouncementSyncFunc(nil)
-	s := NewSiteAnnouncementScheduler(&config.Config{})
+	s := NewSiteAnnouncementScheduler(nil, &config.Config{})
 	s.SetSyncFunc(nil)
 	if s.syncFunc != nil {
 		t.Fatal("expected nil SyncFunc")

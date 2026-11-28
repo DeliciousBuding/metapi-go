@@ -77,7 +77,7 @@ func TestCheckinAccount_UpstreamCheckinDisabledIsUnsupportedNotFailure(t *testin
 	accountID, _ := acctRes.LastInsertId()
 
 	// Events stay on: the event level is part of what the operator sees.
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{ScheduleMode: "manual"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{ScheduleMode: "manual"})
 
 	if !result.Success {
 		t.Fatalf("result.Success = false, want true: an upstream without check-in is not a failed check-in")

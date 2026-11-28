@@ -255,11 +255,11 @@ func TestAxonHubLifecycleDeleteClearsAliasesForReimport(t *testing.T) {
 	if err := db.Get(&channel, `SELECT id FROM upstream_channels WHERE source_id=12`); err != nil {
 		t.Fatal(err)
 	}
-	p, err := upstream.PreviewDeletion(t.Context(), db.DB, upstream.KindChannel, channel)
+	p, err := upstream.PreviewDeletion(t.Context(), db, upstream.KindChannel, channel)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = upstream.Delete(t.Context(), db.DB, upstream.KindChannel, channel, upstream.DeleteOptions{Cascade: true, ExpectedRevision: p.Revision}); err != nil {
+	if _, err = upstream.Delete(t.Context(), db, upstream.KindChannel, channel, upstream.DeleteOptions{Cascade: true, ExpectedRevision: p.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {

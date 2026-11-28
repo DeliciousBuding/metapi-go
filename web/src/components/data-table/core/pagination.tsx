@@ -20,6 +20,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { toBcp47 } from '@/i18n/languages'
+import { formatInt } from '@/lib/format'
 import { cn, getPageNumbers } from '@/lib/utils'
 
 /** Page sizes offered in the selector. */
@@ -66,7 +68,8 @@ function NavButton({
 }
 
 export function DataTablePagination<TData>({ table }: { table: Table<TData> }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toBcp47(i18n.resolvedLanguage || i18n.language || 'en')
   const { pageIndex, pageSize } = table.getState().pagination
 
   // Nothing to page through: a zero-row first page renders no footer at all
@@ -91,7 +94,7 @@ export function DataTablePagination<TData>({ table }: { table: Table<TData> }) {
           <div className='flex shrink-0 items-baseline gap-1.5 text-xs font-medium whitespace-nowrap sm:text-sm'>
             <span className='text-muted-foreground'>{t('Total:')}</span>
             <span className='text-foreground tabular-nums'>
-              {table.getRowCount().toLocaleString()}
+              {formatInt(table.getRowCount(), locale)}
             </span>
           </div>
 
@@ -153,8 +156,8 @@ export function DataTablePagination<TData>({ table }: { table: Table<TData> }) {
           {pageNumbers.map((pageNumber, index) => (
             // `getPageNumbers` can emit more than one `'...'` gap, so the index is
             // part of the key: without it the two gaps collide.
-            // eslint-disable-next-line react/no-array-index-key
             <div
+              // oxlint-disable-next-line react/no-array-index-key -- multiple `'...'` gaps require index to disambiguate
               key={`${pageNumber}-${index}`}
               className='hidden items-center @xl/pagination:flex'
             >

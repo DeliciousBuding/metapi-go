@@ -46,23 +46,23 @@ func TestDriverObservationSnapshotsSurviveUpgradeAndDisable(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "observer", module, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "observer", module, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectProviderBinding{Key: "observer", Protocols: []string{"chat"}}
-			manager := channelplugins.New(db.DB)
+			manager := channelplugins.New(db)
 			old, err := manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = channelplugins.Save(t.Context(), db.DB, "observer", strings.Replace(module, `"/old"`, `"/new"`, 1), true, 1); err != nil {
+			if _, err = channelplugins.Save(t.Context(), db, "observer", strings.Replace(module, `"/old"`, `"/new"`, 1), true, 1); err != nil {
 				t.Fatal(err)
 			}
 			current, err := manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = channelplugins.Save(t.Context(), db.DB, "observer", strings.Replace(module, `"/old"`, `"/new"`, 1), false, 2); err != nil {
+			if _, err = channelplugins.Save(t.Context(), db, "observer", strings.Replace(module, `"/old"`, `"/new"`, 1), false, 2); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey); !errors.Is(err, channelplugins.ErrUnavailable) {
@@ -86,16 +86,16 @@ func TestBoundDriverSnapshotsAndCredentialIntersection(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", driver, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", driver, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			binding := store.DirectProviderBinding{Key: "driver", Protocols: []string{"chat"}}
 			config := store.DirectRequestConfig{Provider: &binding}
 			endpoints := store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: "https://fixture.invalid/chat", Auth: store.DirectAuthBearer}}
-			if _, err := upstream.CreateChannel(t.Context(), db.DB, upstream.ChannelCreate{Name: "Driver", Provider: "custom", Dialect: "generic", Enabled: true, BaseURL: "https://fixture.invalid", Endpoints: endpoints, RequestConfig: config}); err != nil {
+			if _, err := upstream.CreateChannel(t.Context(), db, upstream.ChannelCreate{Name: "Driver", Provider: "custom", Dialect: "generic", Enabled: true, BaseURL: "https://fixture.invalid", Endpoints: endpoints, RequestConfig: config}); err != nil {
 				t.Fatalf("provider create failed: %v", err)
 			}
-			manager := channelplugins.New(db.DB)
+			manager := channelplugins.New(db)
 			old, err := manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey)
 			if err != nil || old.Revision != 1 {
 				t.Fatalf("driver snapshot: %+v %v", old, err)
@@ -108,7 +108,7 @@ func TestBoundDriverSnapshotsAndCredentialIntersection(t *testing.T) {
 			binding.Options = map[string]json.RawMessage{"mode": json.RawMessage(`"fast"`)}
 			binding.Protocols[0] = "responses"
 			upgraded := strings.ReplaceAll(driver, "safe", "safer")
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", upgraded, true, 1); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", upgraded, true, 1); err != nil {
 				t.Fatalf("compatible driver upgrade failed: %v", err)
 			}
 			binding = store.DirectProviderBinding{Key: "driver", Protocols: []string{"chat"}}
@@ -125,10 +125,10 @@ func TestBoundDriverSnapshotsAndCredentialIntersection(t *testing.T) {
 					t.Fatalf("snapshot input/options changed: %s %v", raw, err)
 				}
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", strings.ReplaceAll(upgraded, `protocols:["chat"]`, `protocols:["responses"]`), true, 2); !errors.Is(err, channelplugins.ErrBinding) {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", strings.ReplaceAll(upgraded, `protocols:["chat"]`, `protocols:["responses"]`), true, 2); !errors.Is(err, channelplugins.ErrBinding) {
 				t.Fatalf("driver dropped a bound protocol: %v", err)
 			}
-			if _, err := channelplugins.Save(t.Context(), db.DB, "driver", upgraded, false, 2); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "driver", upgraded, false, 2); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := manager.ResolveDriver(t.Context(), binding, "chat", store.DirectCredentialAPIKey); !errors.Is(err, channelplugins.ErrUnavailable) {
@@ -145,22 +145,22 @@ func TestLifecyclePersistenceCASAndAttemptSnapshots(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			row, err := channelplugins.Save(t.Context(), db.DB, "fixture", source, true, 0)
+			row, err := channelplugins.Save(t.Context(), db, "fixture", source, true, 0)
 			if err != nil || row.Revision != 1 {
 				t.Fatalf("install: %+v %v", row, err)
 			}
 			binding := []store.DirectPluginBinding{{Key: "fixture", Protocols: []string{"chat"}}}
-			manager := channelplugins.New(db.DB)
+			manager := channelplugins.New(db)
 			old, err := manager.Resolve(t.Context(), binding, "chat")
 			if err != nil || len(old) != 1 {
 				t.Fatalf("resolve: %v", err)
 			}
 			upgrade := strings.ReplaceAll(source, "safe", "safer")
-			row, err = channelplugins.Save(t.Context(), db.DB, "fixture", upgrade, true, 1)
+			row, err = channelplugins.Save(t.Context(), db, "fixture", upgrade, true, 1)
 			if err != nil || row.Revision != 2 {
 				t.Fatalf("upgrade: %+v %v", row, err)
 			}
-			if _, err = channelplugins.Save(t.Context(), db.DB, "fixture", source, true, 1); !errors.Is(err, store.ErrChannelPluginConflict) {
+			if _, err = channelplugins.Save(t.Context(), db, "fixture", source, true, 1); !errors.Is(err, store.ErrChannelPluginConflict) {
 				t.Fatalf("stale edit: %v", err)
 			}
 			current, err := manager.Resolve(t.Context(), binding, "chat")
@@ -176,17 +176,17 @@ func TestLifecyclePersistenceCASAndAttemptSnapshots(t *testing.T) {
 					t.Fatalf("snapshot changed: %+v %v", r, err)
 				}
 			}
-			row, err = channelplugins.Save(t.Context(), db.DB, "fixture", upgrade, false, 2)
+			row, err = channelplugins.Save(t.Context(), db, "fixture", upgrade, false, 2)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err = manager.Resolve(t.Context(), binding, "chat"); !errors.Is(err, channelplugins.ErrUnavailable) {
 				t.Fatalf("disabled executes: %v", err)
 			}
-			if err = store.DeleteChannelPlugin(t.Context(), db.DB, "fixture", row.Revision); err != nil {
+			if err = store.DeleteChannelPlugin(t.Context(), db, "fixture", row.Revision); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = channelplugins.Save(t.Context(), db.DB, "fixture", source, true, 0); err != nil {
+			if _, err = channelplugins.Save(t.Context(), db, "fixture", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			// Delete/reinstall can reuse revision 1; the source digest prevents ABA.
@@ -194,7 +194,7 @@ func TestLifecyclePersistenceCASAndAttemptSnapshots(t *testing.T) {
 			if err != nil || reinstalled[0].Program.Manifest().Options[0].Choices[0] != "safe" {
 				t.Fatalf("stale ABA cache: %v", err)
 			}
-			fresh, err := channelplugins.New(db.DB).Resolve(t.Context(), binding, "chat")
+			fresh, err := channelplugins.New(db).Resolve(t.Context(), binding, "chat")
 			if err != nil || fresh[0].Revision != 1 {
 				t.Fatalf("restart: %v", err)
 			}
@@ -206,21 +206,21 @@ func TestBindingValidationAndIncompatibleUpgrade(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "fixture", source, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "fixture", source, true, 0); err != nil {
 				t.Fatal(err)
 			}
 			config := store.DirectRequestConfig{Plugins: []store.DirectPluginBinding{{Key: "fixture", Protocols: []string{"chat"}, Options: map[string]json.RawMessage{"mode": json.RawMessage(`"fast"`)}}}}
 			endpoints := store.DirectEndpoints{Chat: &store.DirectEndpoint{URL: "https://example.invalid/v1/chat/completions", Auth: store.DirectAuthBearer}}
-			id, err := upstream.CreateChannel(t.Context(), db.DB, upstream.ChannelCreate{Name: "Fixture", Provider: "custom", Dialect: "generic", Enabled: true, BaseURL: "https://example.invalid", Endpoints: endpoints, RequestConfig: config})
+			id, err := upstream.CreateChannel(t.Context(), db, upstream.ChannelCreate{Name: "Fixture", Provider: "custom", Dialect: "generic", Enabled: true, BaseURL: "https://example.invalid", Endpoints: endpoints, RequestConfig: config})
 			if err != nil || id <= 0 {
 				t.Fatalf("create binding: %d %v", id, err)
 			}
-			if _, err = channelplugins.Save(t.Context(), db.DB, "fixture", strings.ReplaceAll(source, "fast", "faster"), true, 1); !errors.Is(err, channelplugins.ErrBinding) {
+			if _, err = channelplugins.Save(t.Context(), db, "fixture", strings.ReplaceAll(source, "fast", "faster"), true, 1); !errors.Is(err, channelplugins.ErrBinding) {
 				t.Fatalf("incompatible upgrade accepted: %v", err)
 			}
 			provider := strings.Replace(source, "apiVersion:1", `apiVersion:2,kind:"provider",credentialKinds:["api_key"]`, 1)
 			provider = strings.Replace(provider, `hooks:["request"]`, `hooks:["request","response"]`, 1) + `export function response(input){return {body:input.body};}`
-			if _, err = channelplugins.Save(t.Context(), db.DB, "fixture", provider, true, 1); !errors.Is(err, channelplugins.ErrBinding) {
+			if _, err = channelplugins.Save(t.Context(), db, "fixture", provider, true, 1); !errors.Is(err, channelplugins.ErrBinding) {
 				t.Fatalf("provider upgrade retained old wire bindings: %v", err)
 			}
 			var restored store.DirectRequestConfig
@@ -228,10 +228,10 @@ func TestBindingValidationAndIncompatibleUpgrade(t *testing.T) {
 				t.Fatalf("binding lost on persistence: %+v %v", restored, err)
 			}
 			config.Plugins[0].Options["unknown"] = json.RawMessage(`true`)
-			if err = channelplugins.ValidateBindings(context.Background(), db.DB, config, endpoints); err == nil {
+			if err = channelplugins.ValidateBindings(context.Background(), db, config, endpoints); err == nil {
 				t.Fatal("unknown option accepted")
 			}
-			items, err := channelplugins.List(t.Context(), db.DB)
+			items, err := channelplugins.List(t.Context(), db)
 			if err != nil || len(items) != 1 || items[0].Manifest == nil || items[0].LoadError != "" {
 				t.Fatalf("management list: %+v %v", items, err)
 			}
@@ -244,15 +244,15 @@ func TestInstalledProviderCannotBorrowWireBinding(t *testing.T) {
 	for _, dialect := range []string{store.DialectSQLite, store.DialectPostgres} {
 		t.Run(dialect, func(t *testing.T) {
 			db := database(t, dialect)
-			if _, err := channelplugins.Save(t.Context(), db.DB, "fixture", provider, true, 0); err != nil {
+			if _, err := channelplugins.Save(t.Context(), db, "fixture", provider, true, 0); err != nil {
 				t.Fatalf("provider installation failed: %v", err)
 			}
-			items, err := channelplugins.List(t.Context(), db.DB)
+			items, err := channelplugins.List(t.Context(), db)
 			if err != nil || len(items) != 1 || items[0].Manifest == nil || !items[0].Manifest.IsProvider() {
 				t.Fatalf("provider identity lost in persistence: %+v %v", items, err)
 			}
 			bindings := []store.DirectPluginBinding{{Key: "fixture", Protocols: []string{"chat"}}}
-			if _, err := channelplugins.New(db.DB).Resolve(t.Context(), bindings, "chat"); !errors.Is(err, channelplugins.ErrBinding) {
+			if _, err := channelplugins.New(db).Resolve(t.Context(), bindings, "chat"); !errors.Is(err, channelplugins.ErrBinding) {
 				t.Fatalf("installed provider resolved as wire hook: %v", err)
 			}
 		})

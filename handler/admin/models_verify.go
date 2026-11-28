@@ -154,10 +154,10 @@ func (h *statsHandler) verifyBatch(w http.ResponseWriter, r *http.Request) {
 			e := res.Outcome.ErrorText
 			errText = &e
 		}
-		_, _ = h.db.Exec(rebindAdminQuery(h.db, `
+		_, _ = h.db.Exec(`
 			INSERT INTO model_verify_history
 				(batch_id, model_name, channel_id, account_id, site_id, status, latency_ms, http_status, error_text, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			batchID,
 			res.Target.ModelName,
 			nullableInt64(res.Target.ChannelID),

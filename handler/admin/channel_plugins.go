@@ -9,10 +9,9 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
-	"github.com/jmoiron/sqlx"
 )
 
-func RegisterChannelPluginRoutes(r chi.Router, db *sqlx.DB) {
+func RegisterChannelPluginRoutes(r chi.Router, db *store.DB) {
 	r.Post("/api/channel-plugin-versions/prune", func(w http.ResponseWriter, r *http.Request) {
 		setNoStore(w)
 		var in struct {
@@ -118,16 +117,7 @@ func RegisterChannelPluginRoutes(r chi.Router, db *sqlx.DB) {
 			return
 		}
 		key := chi.URLParam(r, "key")
-		stored, err := store.LoadChannelPlugin(r.Context(), db, key)
-		if err != nil {
-			channelPluginError(w, err)
-			return
-		}
-		if stored.Revision != in.ExpectedRevision {
-			channelPluginError(w, store.ErrChannelPluginConflict)
-			return
-		}
-		row, err := channelplugins.Save(r.Context(), db, key, stored.Source, *in.Enabled, in.ExpectedRevision)
+		row, err := channelplugins.SetEnabled(r.Context(), db, key, *in.Enabled, in.ExpectedRevision)
 		if err != nil {
 			channelPluginError(w, err)
 			return

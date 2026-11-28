@@ -166,7 +166,9 @@ const routeCell = (
 
 function readBadgeVariant(container: HTMLElement): string | null {
   const badge = container.querySelector('[data-slot="badge"]')
-  return badge?.getAttribute('data-variant') ?? null
+  if (badge) return badge.getAttribute('data-variant')
+  const softTone = container.querySelector('[data-tone]')
+  return softTone?.getAttribute('data-tone') ?? null
 }
 
 afterEach(() => cleanup())
@@ -232,7 +234,7 @@ describe('route enable switch', () => {
 describe('route channel summary tone', () => {
   it.each([
     ['all enabled', 3, 3, 'text-foreground'],
-    ['partially enabled', 3, 1, 'text-warning'],
+    ['partially enabled', 3, 1, 'text-warning-soft-fg'],
     ['all disabled', 3, 0, 'text-muted-foreground'],
   ])(
     'renders the %s summary for %s of %s channels enabled',

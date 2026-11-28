@@ -10,19 +10,20 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/internal/pgtest"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // insertQuotaKey creates one managed key carrying an accessPolicy quota and
 // returns its ID.
-func insertQuotaKey(t *testing.T, key string, quota store.DownstreamQuota) int64 {
+func insertQuotaKey(t *testing.T, db *store.DB, key string, quota store.DownstreamQuota) int64 {
 	t.Helper()
 	policy, err := json.Marshal(store.DownstreamAccessPolicy{Quota: &quota})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var id int64
-	if err := testDB(t).QueryRowx(
+	if err := db.QueryRowx(
 		`INSERT INTO downstream_api_keys(name,key,supported_models,access_policy) VALUES (?,?,'["*"]',?) RETURNING id`,
 		key, key, string(policy)).Scan(&id); err != nil {
 		t.Fatal(err)
@@ -30,18 +31,17 @@ func insertQuotaKey(t *testing.T, key string, quota store.DownstreamQuota) int64
 	return id
 }
 
-func admissionReservationResult(key string) DownstreamTokenAuthResult {
-	return authorizeDownstreamToken(key, &config.RuntimeSettings{}, "", admissionOptions{reserveQuota: true})
+func admissionReservationResult(db *store.DB, key string) DownstreamTokenAuthResult {
+	return authorizeDownstreamToken(db, key, &config.RuntimeSettings{}, "", admissionOptions{reserveQuota: true})
 }
 
 // TestQuotaReservationConcurrentAdmission proves that concurrent live
 // admissions cannot exceed the requests limit: exactly one of N requests gets
 // the slot, the rest are denied with the unchanged over_quota reason.
 func TestQuotaReservationConcurrentAdmission(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	requests := int64(1)
-	id := insertQuotaKey(t, "sk-quota-race", store.DownstreamQuota{
+	id := insertQuotaKey(t, db, "sk-quota-race", store.DownstreamQuota{
 		Requests: &requests,
 		Period:   store.DownstreamQuotaPeriod{Type: "all_time"},
 	})
@@ -55,7 +55,7 @@ func TestQuotaReservationConcurrentAdmission(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			results[i] = admissionReservationResult("sk-quota-race")
+			results[i] = admissionReservationResult(db, "sk-quota-race")
 		}(i)
 	}
 	close(start)
@@ -88,7 +88,7 @@ func TestQuotaReservationConcurrentAdmission(t *testing.T) {
 	// Settlement removes the hold and records the attempt in one transaction.
 	tokens := int64(7)
 	cost := 0.25
-	RecordManagedKeyQuotaUsage(id, winner, &tokens, &cost)
+	RecordManagedKeyQuotaUsage(db, id, winner, &tokens, &cost)
 	var usageRows int
 	if err := db.Get(&usageRows, `SELECT COUNT(*) FROM downstream_quota_usage WHERE key_id=?`, id); err != nil || usageRows != 1 {
 		t.Fatalf("usage rows=%d err=%v, want 1", usageRows, err)
@@ -96,13 +96,13 @@ func TestQuotaReservationConcurrentAdmission(t *testing.T) {
 	if err := db.Get(&reservations, `SELECT COUNT(*) FROM downstream_quota_reservations WHERE key_id=?`, id); err != nil || reservations != 0 {
 		t.Fatalf("reservation rows after settlement=%d err=%v, want 0", reservations, err)
 	}
-	if next := admissionReservationResult("sk-quota-race"); next.OK || next.Reason != "over_quota" {
+	if next := admissionReservationResult(db, "sk-quota-race"); next.OK || next.Reason != "over_quota" {
 		t.Fatalf("post-settlement admission OK=%v reason=%q, want over_quota", next.OK, next.Reason)
 	}
 
 	// A retry that reuses an already-settled reservation still records usage:
 	// billing must not depend on admission bookkeeping.
-	RecordManagedKeyQuotaUsage(id, winner, &tokens, &cost)
+	RecordManagedKeyQuotaUsage(db, id, winner, &tokens, &cost)
 	if err := db.Get(&usageRows, `SELECT COUNT(*) FROM downstream_quota_usage WHERE key_id=?`, id); err != nil || usageRows != 2 {
 		t.Fatalf("usage rows after retry=%d err=%v, want 2", usageRows, err)
 	}
@@ -112,10 +112,9 @@ func TestQuotaReservationConcurrentAdmission(t *testing.T) {
 // key forever: a hold older than the TTL is swept by the next admission, while
 // a fresh hold keeps blocking.
 func TestQuotaReservationExpiresAfterTTL(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	requests := int64(1)
-	id := insertQuotaKey(t, "sk-quota-ttl", store.DownstreamQuota{
+	id := insertQuotaKey(t, db, "sk-quota-ttl", store.DownstreamQuota{
 		Requests: &requests,
 		Period:   store.DownstreamQuotaPeriod{Type: "all_time"},
 	})
@@ -128,7 +127,7 @@ func TestQuotaReservationExpiresAfterTTL(t *testing.T) {
 		staleID, id, start, end, now.Add(-quotaReservationTTL-time.Minute).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	result := admissionReservationResult("sk-quota-ttl")
+	result := admissionReservationResult(db, "sk-quota-ttl")
 	if !result.OK {
 		t.Fatalf("admission behind an expired hold denied: %s", result.Reason)
 	}
@@ -137,7 +136,7 @@ func TestQuotaReservationExpiresAfterTTL(t *testing.T) {
 		t.Fatalf("stale reservation rows=%d err=%v, want 0", stale, err)
 	}
 	// The fresh hold still occupies the only slot.
-	if next := admissionReservationResult("sk-quota-ttl"); next.OK || next.Reason != "over_quota" {
+	if next := admissionReservationResult(db, "sk-quota-ttl"); next.OK || next.Reason != "over_quota" {
 		t.Fatalf("admission behind a fresh hold OK=%v reason=%q, want over_quota", next.OK, next.Reason)
 	}
 }
@@ -146,16 +145,15 @@ func TestQuotaReservationExpiresAfterTTL(t *testing.T) {
 // the estimated input is held at admission, and settling without observed
 // tokens keeps the fail-closed quota_usage_unknown verdict.
 func TestQuotaReservationTokenHoldAndUnknownSettlement(t *testing.T) {
-	setupTestDB(t)
-	db := testDB(t)
+	db := sqlitetest.Open(t)
 	requests := int64(100)
 	tokensMax := int64(10)
-	id := insertQuotaKey(t, "sk-quota-tokens", store.DownstreamQuota{
+	id := insertQuotaKey(t, db, "sk-quota-tokens", store.DownstreamQuota{
 		Requests:    &requests,
 		TotalTokens: &tokensMax,
 		Period:      store.DownstreamQuotaPeriod{Type: "all_time"},
 	})
-	result := authorizeDownstreamToken("sk-quota-tokens", &config.RuntimeSettings{}, "", admissionOptions{
+	result := authorizeDownstreamToken(db, "sk-quota-tokens", &config.RuntimeSettings{}, "", admissionOptions{
 		reserveQuota:   true,
 		estimateTokens: func() int64 { return 10 },
 	})
@@ -168,19 +166,19 @@ func TestQuotaReservationTokenHoldAndUnknownSettlement(t *testing.T) {
 	}
 	// The hold alone exhausts the token limit, so a concurrent request cannot
 	// overrun it.
-	if next := authorizeDownstreamToken("sk-quota-tokens", &config.RuntimeSettings{}, "", admissionOptions{
+	if next := authorizeDownstreamToken(db, "sk-quota-tokens", &config.RuntimeSettings{}, "", admissionOptions{
 		reserveQuota:   true,
 		estimateTokens: func() int64 { return 1 },
 	}); next.OK || next.Reason != "over_quota" {
 		t.Fatalf("second token admission OK=%v reason=%q, want over_quota", next.OK, next.Reason)
 	}
 	// Completion without observed tokens: hold removed, usage stays NULL.
-	RecordManagedKeyQuotaUsage(id, result.QuotaReservationID, nil, nil)
+	RecordManagedKeyQuotaUsage(db, id, result.QuotaReservationID, nil, nil)
 	var reservations int
 	if err := db.Get(&reservations, `SELECT COUNT(*) FROM downstream_quota_reservations WHERE key_id=?`, id); err != nil || reservations != 0 {
 		t.Fatalf("reservation rows=%d err=%v, want 0", reservations, err)
 	}
-	if next := admissionReservationResult("sk-quota-tokens"); next.OK || next.Reason != "quota_usage_unknown" {
+	if next := admissionReservationResult(db, "sk-quota-tokens"); next.OK || next.Reason != "quota_usage_unknown" {
 		t.Fatalf("unknown-usage admission OK=%v reason=%q, want quota_usage_unknown", next.OK, next.Reason)
 	}
 }
@@ -194,18 +192,18 @@ func TestQuotaReservationConcurrentAdmissionPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip("PG_TEST_DSN not set; skipping PostgreSQL integration test")
 	}
-	_ = store.CloseDatabase()
-	cfg := &config.Config{DataDir: t.TempDir()}
-	rt := &config.RuntimeSettings{DbType: "postgres", DbUrl: dsn}
-	if err := store.EnsureRuntimeDatabase(cfg, rt); err != nil {
+	db, err := store.Open(store.DialectPostgres, dsn, false)
+	if err != nil {
 		t.Fatalf("open PostgreSQL: %v", err)
 	}
-	t.Cleanup(func() { _ = store.CloseDatabase() })
-	db := testDB(t)
+	t.Cleanup(func() { _ = db.Close() })
 	pgtest.Reset(t, db.DB)
+	if err := store.AutoMigrate(db); err != nil {
+		t.Fatal(err)
+	}
 
 	requests := int64(1)
-	id := insertQuotaKey(t, "sk-quota-race-pg", store.DownstreamQuota{
+	id := insertQuotaKey(t, db, "sk-quota-race-pg", store.DownstreamQuota{
 		Requests: &requests,
 		Period:   store.DownstreamQuotaPeriod{Type: "all_time"},
 	})
@@ -219,7 +217,7 @@ func TestQuotaReservationConcurrentAdmissionPostgres(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			results[i] = admissionReservationResult("sk-quota-race-pg")
+			results[i] = admissionReservationResult(db, "sk-quota-race-pg")
 		}(i)
 	}
 	close(start)
@@ -242,7 +240,7 @@ func TestQuotaReservationConcurrentAdmissionPostgres(t *testing.T) {
 	}
 	tokens := int64(5)
 	cost := 0.1
-	RecordManagedKeyQuotaUsage(id, winner, &tokens, &cost)
+	RecordManagedKeyQuotaUsage(db, id, winner, &tokens, &cost)
 	var reservations, usageRows int
 	if err := db.Get(&reservations, `SELECT COUNT(*) FROM downstream_quota_reservations WHERE key_id=?`, id); err != nil || reservations != 0 {
 		t.Fatalf("reservation rows=%d err=%v, want 0", reservations, err)
@@ -255,18 +253,18 @@ func TestQuotaReservationConcurrentAdmissionPostgres(t *testing.T) {
 // TestQuotaReservationReleaseFreesSlot covers the release path for requests
 // that end before any billable attempt is logged.
 func TestQuotaReservationReleaseFreesSlot(t *testing.T) {
-	setupTestDB(t)
+	db := sqlitetest.Open(t)
 	requests := int64(1)
-	insertQuotaKey(t, "sk-quota-release", store.DownstreamQuota{
+	insertQuotaKey(t, db, "sk-quota-release", store.DownstreamQuota{
 		Requests: &requests,
 		Period:   store.DownstreamQuotaPeriod{Type: "all_time"},
 	})
-	first := admissionReservationResult("sk-quota-release")
+	first := admissionReservationResult(db, "sk-quota-release")
 	if !first.OK {
 		t.Fatalf("first admission denied: %s", first.Reason)
 	}
-	ReleaseManagedKeyQuotaReservation(first.QuotaReservationID)
-	if second := admissionReservationResult("sk-quota-release"); !second.OK {
+	ReleaseManagedKeyQuotaReservation(db, first.QuotaReservationID)
+	if second := admissionReservationResult(db, "sk-quota-release"); !second.OK {
 		t.Fatalf("admission after release denied: %s", second.Reason)
 	}
 }

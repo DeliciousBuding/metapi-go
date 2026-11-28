@@ -127,16 +127,16 @@ func TestSiteCreateToProxyFlow(t *testing.T) {
 	// like /api/sites, /api/accounts, etc.
 	r.Group(func(r chi.Router) {
 		r.Use(auth.AdminAuth(nil))
-		admin.RegisterSitesRoutes(r, db.DB)
-		admin.RegisterAccountsRoutes(r, db.DB, cfg)
-		admin.RegisterAccountTokensRoutes(r, db.DB)
+		admin.RegisterSitesRoutes(r, db)
+		admin.RegisterAccountsRoutes(r, db, cfg)
+		admin.RegisterAccountTokensRoutes(r, db)
 	})
 
 	// Proxy routes: /v1/* with ProxyAuth middleware.
 	// Using r.Route("/v1") which strips the prefix, so the internal
 	// /chat/completions and /models become /v1/chat/completions and /v1/models.
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 
@@ -382,10 +382,10 @@ func TestSiteCreateToProxyFlow_UnauthorizedAccess(t *testing.T) {
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(auth.AdminAuth(nil))
-		admin.RegisterSitesRoutes(r, db.DB)
+		admin.RegisterSitesRoutes(r, db)
 	})
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 
@@ -509,12 +509,12 @@ func TestSiteCreateToProxyFlow_Streaming(t *testing.T) {
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(auth.AdminAuth(nil))
-		admin.RegisterSitesRoutes(r, db.DB)
-		admin.RegisterAccountsRoutes(r, db.DB, cfg)
-		admin.RegisterAccountTokensRoutes(r, db.DB)
+		admin.RegisterSitesRoutes(r, db)
+		admin.RegisterAccountsRoutes(r, db, cfg)
+		admin.RegisterAccountTokensRoutes(r, db)
 	})
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(auth.ProxyAuth())
+		r.Use(auth.ProxyAuth(db))
 		proxyhandler.RegisterProxyRoutes(r)
 	})
 

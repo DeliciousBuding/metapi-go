@@ -23,7 +23,7 @@ func setupAlertTestDB(t *testing.T) *store.DB {
 func TestReportLowBalance_NoOpAboveThreshold(t *testing.T) {
 	db := setupAlertTestDB(t)
 	rt := &config.RuntimeSettings{AuthToken: "a", ProxyToken: "p"}
-	ReportLowBalance(rt, db.DB, LowBalanceParams{
+	ReportLowBalance(rt, db, LowBalanceParams{
 		AccountID: 1, Balance: 5.0, Threshold: 1.0,
 	})
 	var n int
@@ -42,7 +42,7 @@ func TestReportLowBalance_FiresOnceThenDedups(t *testing.T) {
 	site := "acme"
 
 	call := func() {
-		ReportLowBalance(rt, db.DB, LowBalanceParams{
+		ReportLowBalance(rt, db, LowBalanceParams{
 			AccountID: 7, Username: &uname, SiteName: &site,
 			Balance: 0.42, Threshold: 1.0,
 		})
