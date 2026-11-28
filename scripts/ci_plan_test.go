@@ -5,25 +5,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 )
 
 type verificationPlan struct {
-	Mode         string          `json:"mode"`
-	Full         bool            `json:"allPackages"`
-	Backend      bool            `json:"backend"`
-	Frontend     bool            `json:"frontend"`
-	Modules      bool            `json:"modules"`
-	Packages     []string        `json:"packages"`
-	LintPackages []string        `json:"lintPackages"`
-	Jobs         map[string]bool `json:"jobs"`
+	Mode             string          `json:"mode"`
+	Full             bool            `json:"allPackages"`
+	Backend          bool            `json:"backend"`
+	Frontend         bool            `json:"frontend"`
+	Modules          bool            `json:"modules"`
+	Packages         []string        `json:"packages"`
+	BehaviorPackages []string        `json:"behaviorPackages"`
+	Workflows        bool            `json:"workflows"`
+	LintPackages     []string        `json:"lintPackages"`
+	Jobs             map[string]bool `json:"jobs"`
 }
 
 func TestCIPlanRealCLI(t *testing.T) {
 	root := filepath.Dir(mustWorkingDir(t))
 	bin := filepath.Join(t.TempDir(), "ci-plan")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", bin, "scripts/ci-plan.go")
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -36,6 +42,12 @@ func TestCIPlanRealCLI(t *testing.T) {
 	}{
 		{"docs", "docs/note.md", "updated\n", false, false, false, false, nil},
 		{"reverse test import", "a/a.go", "package a\n// changed\n", false, true, false, false, []string{"a", "b", "c"}},
+		{"auth owner", "auth/quota.go", "package auth\n", false, true, false, false, []string{"auth"}},
+		{"scheduler owner", "scheduler/lease.go", "package scheduler\n", false, true, false, false, []string{"scheduler"}},
+		{"SSRF owner", "internal/ssrf/check.go", "package ssrf\n", false, true, false, false, []string{"internal/ssrf"}},
+		{"PG fixture", "internal/pgtest/reset.go", "package pgtest\n", false, true, false, false, []string{"internal/pgtest"}},
+		{"config owner", "config/config.go", "package config\n", false, true, false, false, []string{"config"}},
+		{"workflow", ".github/workflows/new.yml", "name: example\n", true, true, true, false, nil},
 		{"new Go owner", "new/new.go", "package newpkg\n", false, true, false, false, []string{"new"}},
 		{"frontend", "web/src/page.tsx", "export const value = 2\n", false, true, true, false, []string{"web"}},
 		{"dependency", "go.sum", "changed\n", true, true, true, false, nil},
@@ -54,8 +66,9 @@ func TestCIPlanRealCLI(t *testing.T) {
 			runGit(t, repo, "init", "-b", "master")
 			configureTestRepo(t, repo)
 			for name, text := range map[string]string{
-				"go.mod": "module github.com/deliciousbuding/metapi-go\n",
-				"a/a.go": "package a\n", "b/b_test.go": "package b_test\nimport _ \"github.com/deliciousbuding/metapi-go/a\"\n",
+				"go.mod":         "module github.com/deliciousbuding/metapi-go\n",
+				"store/store.go": "package store\n",
+				"a/a.go":         "package a\n", "b/b_test.go": "package b_test\nimport _ \"github.com/deliciousbuding/metapi-go/a\"\n",
 				"c/c_windows.go": "package c\nimport _ \"github.com/deliciousbuding/metapi-go/b\"\n",
 				"web/embed.go":   "package web\n", "docs/note.md": "original\n",
 			} {
@@ -99,7 +112,15 @@ func TestCIPlanRealCLI(t *testing.T) {
 				if len(p.Jobs) != 14 || !p.Jobs["docs-hygiene"] || !p.Jobs["secret-scan"] {
 					t.Fatalf("lost rules checks: %s", out)
 				}
-				for _, job := range []string{"a11y", "test-sqlite", "test-pg", "runtime-smoke-matrix", "test-e2e"} {
+				wantOwner := map[string]string{"auth owner": "./auth", "scheduler owner": "./scheduler", "SSRF owner": "./internal/ssrf", "config owner": "./config", "migration": "./store"}[tc.name]
+				var behavior []string
+				if wantOwner != "" {
+					behavior = []string{wantOwner}
+				}
+				if !slices.Equal(p.BehaviorPackages, behavior) || p.Jobs["test-sqlite"] != (wantOwner != "") || p.Jobs["test-pg"] != (tc.name == "PG fixture") || p.Workflows != (tc.name == "workflow") {
+					t.Fatalf("wrong behavioral or workflow scope: %s", out)
+				}
+				for _, job := range []string{"a11y", "runtime-smoke-matrix", "test-e2e"} {
 					if p.Jobs[job] {
 						t.Fatalf("heavy job %s on fast plan: %s", job, out)
 					}
@@ -239,6 +260,9 @@ func TestPlannedLintPackagesRealTool(t *testing.T) {
 	}
 	root := filepath.Dir(mustWorkingDir(t))
 	bin := filepath.Join(t.TempDir(), "ci-plan")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", bin, "scripts/ci-plan.go")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
@@ -283,5 +307,49 @@ func TestPlannedLintPackagesRealTool(t *testing.T) {
 	mustWrite(t, filepath.Join(repo, "fixture", "fixture.go"), []byte("package fixture\nfunc Value() int { return undefined }\n"))
 	if out, err := run(p.LintPackages); err == nil {
 		t.Fatalf("broken source passed planned lint: %s", out)
+	}
+}
+
+func TestChangedOwnersGate(t *testing.T) {
+	script := filepath.Join(mustWorkingDir(t), "test-changed-owners.sh")
+	repo := t.TempDir()
+	mustWrite(t, filepath.Join(repo, "go.mod"), []byte("module example.com/fixture\n\ngo 1.24\n"))
+	for _, name := range []string{"healthy", "regressed"} {
+		dir := filepath.Join(repo, name)
+		mustMkdir(t, dir)
+		body := ""
+		if name == "regressed" {
+			body = `t.Fatal("behavior regression")`
+		}
+		mustWrite(t, filepath.Join(dir, "fixture_test.go"), []byte("package fixture\nimport \"testing\"\nfunc TestBehavior(t *testing.T){"+body+"}\n"))
+	}
+	for _, name := range []string{"healthy", "regressed"} {
+		cmd := exec.Command("bash", filepath.ToSlash(script))
+		cmd.Dir = repo
+		cmd.Stdin = strings.NewReader(`{"behaviorPackages":["./` + name + `"]}`)
+		out, err := cmd.CombinedOutput()
+		if name == "healthy" && err != nil || name == "regressed" && (err == nil || !strings.Contains(string(out), "behavior regression")) {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+	}
+}
+
+func TestWorkflowSemanticGate(t *testing.T) {
+	if _, err := exec.LookPath("actionlint"); err != nil {
+		t.Skip("actionlint unavailable locally")
+	}
+	script := filepath.Join(mustWorkingDir(t), "check-workflows.sh")
+	repo := t.TempDir()
+	dir := filepath.Join(repo, ".github", "workflows")
+	mustMkdir(t, dir)
+	for _, dep := range []string{"first", "missing"} {
+		input := "on: push\njobs:\n  first:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo first\n  second:\n    needs: " + dep + "\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo second\n"
+		mustWrite(t, filepath.Join(dir, "ci.yml"), []byte(input))
+		cmd := exec.Command("bash", filepath.ToSlash(script))
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if dep == "first" && err != nil || dep == "missing" && (err == nil || !strings.Contains(string(out), "missing") || !strings.Contains(string(out), "[job-needs]")) {
+			t.Fatalf("needs %s: %v\n%s", dep, err, out)
+		}
 	}
 }

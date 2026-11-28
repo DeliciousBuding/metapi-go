@@ -40,6 +40,9 @@ bash .githooks/pre-push-project </dev/null
 默认通过 `scripts/ci-plan.go` 比较当前 HEAD 与 `origin/master` 的共同祖先，并纳入
 staged、unstaged、untracked 文件。Go 修改执行格式检查、受影响包 vet 和编译；
 前端修改执行完整静态检查、路由、Node、词典与样式契约测试及构建。文档契约始终验证。
+直接修改 `auth`、`scheduler`、`store`、`internal/ssrf` 或 `config` 时，额外运行相应包的短测。
+`internal/pgtest` 变更在 CI 使用 PostgreSQL 16，本地设置 `PG_TEST_DSN` 后也会运行。
+工作流变更在 CI 由固定版本的 actionlint 校验，本地已安装时运行同一检查。
 共享配置、依赖或未知文件扩大静态检查范围。修复和功能改动仍应在开发时运行相应的行为测试。
 新 worktree 先按上节安装前端依赖，不共享可变 `node_modules`。
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/pgtest"
 )
 
 func TestMain(m *testing.M) {
@@ -21,5 +22,5 @@ func TestMain(m *testing.M) {
 	// Media-download tests use loopback httptest CDNs; the production policy is
 	// exercised explicitly in media_target_guard_test.go.
 	mediaTargetAllowPrivate = true
-	os.Exit(m.Run())
+	os.Exit(pgtest.Run(m))
 }

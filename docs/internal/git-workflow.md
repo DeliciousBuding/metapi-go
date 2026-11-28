@@ -149,8 +149,8 @@ hotfix 不等于绕过 PR、现有 CI 或发布复核，也不自动授权关闭
 | 合并策略 | 仓库 Settings → General | 项目要求 Allow squash merging only，启用状态以远端为准 |
 | master 保护 | 仓库 Settings → Branches / Rulesets | 目标配置见 §3，核对两类远端规则 |
 | PR 模板 | `.github/pull_request_template.md` | 自动填充 |
-| CI + CD + Release | `.github/workflows/main.yml` | PR 与 master 轻量编译和静态检查；master 发布 edge；SemVer tag 校验全量证据并生成镜像与 draft Release |
+| CI + CD + Release | `.github/workflows/main.yml` | PR 与 master 编译、静态检查和高风险包定向测试；master 发布 edge；SemVer tag 校验全量证据并生成镜像与 draft Release |
 | 全量验证 | `.github/workflows/nightly.yml` | 每日 19:00 UTC 或手动触发；实际测试的提交记录在 `nightly-gate` |
-| 本地门禁 | `.githooks/pre-push-project` | 默认按影响面执行静态检查与编译；`--full` 及 `make verify` 保留完整本地检查 |
+| 本地门禁 | `.githooks/pre-push-project` | 默认按影响面执行静态检查、编译与高风险包定向测试；`--full` 及 `make verify` 保留完整本地检查 |
 
 相关文档：[`deployment.md`](../deployment.md)（部署）· [`CHANGELOG.md`](../../CHANGELOG.md)（版本叙事）· `AGENTS.md`（工程规则）；当前状态以 GitHub issues/releases 为准。

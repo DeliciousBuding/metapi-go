@@ -175,6 +175,8 @@ go test ./internal/sqlitetest -run '^$' -bench '^BenchmarkOpen$' -benchmem
 
 1. PR 和 master push 使用 `scripts/ci-plan.go` 选择静态检查范围。Go 修改检查所属包及
    传递导入者，未知影响面扩大到全部包。适用的 Go 检查包括 lint、三平台 vet、编译；
+   直接修改 `auth`、`scheduler`、`store`、`internal/ssrf`、`config` 时，`test-sqlite` 运行对应包的 `go test -short`；
+   `internal/pgtest` 变更由 `test-pg` 在 PostgreSQL 16 上验证。工作流变更由 `docs-hygiene` 执行 actionlint。
    `go.mod` 或 `go.sum` 变更时额外执行漏洞和模块校验。凭据和完整 docs 契约始终检查。
 2. 前端变更执行静态检查、路由验证、Node 脚本测试、词典与样式契约，并构建 SPA。
    `docker-build` 对照计划校验每个直接依赖的结果，包括预期跳过的重型作业。
@@ -247,7 +249,9 @@ PostgreSQL service/database，所以跨 runner 不共享表或迁移状态，而
 `nightly-gate` 要求所有分片和该进程验收全部通过。分片使用独立的实测
 权重表 `scripts/ci-test-pg.weights.tsv`，未知/新增包仍默认 10 秒。
 共享同一数据库的包不能提高 `-p`；并行只发生在隔离的 runner/数据库之间。
-`internal/pgtest.Reset` 只清空当前 schema 的业务表并保留迁移记录；
+使用 `internal/pgtest.Reset` 的包在 `TestMain` 中调用 `pgtest.Run`。设置 `PG_TEST_DSN` 后，
+该角色需要建 schema 的权限。夹具为每个包进程创建独占 schema，将其写入连接串的
+`search_path`，并在退出时删除。Reset 拒绝清理其他 schema，保留本 schema 的迁移记录；
 跨 schema 外键会使清理失败，不连带清空其他 schema。
 PG 进程 E2E 与数据库分片均由 Nightly 汇总检查验收。
 本地 race 入口检测到 `PG_TEST_DSN` 时默认 `-p 1`，并拒绝更高的包并发设置。
@@ -311,7 +315,7 @@ application errors, cancellation, image tool streams and durable video tasks.
 They test the complete HTTP path against controlled upstreams, including
 ModelScope task polling and credential-free result downloads. SQLite and
 PostgreSQL checks cover configuration, authorization and task persistence;
-use `-p 1` when packages share one `PG_TEST_DSN` because fixtures reset tables.
+use `-p 1` when packages share one `PG_TEST_DSN` for the full suite, which also uses separate migration databases.
 These fixtures do not establish real-model availability or downstream-client
 compatibility; those remain separate acceptance layers.
 

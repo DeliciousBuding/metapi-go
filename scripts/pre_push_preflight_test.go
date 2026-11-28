@@ -39,7 +39,7 @@ func TestPreflightRealRepository(t *testing.T) {
 			mustWrite(t, filepath.Join(root, "note.md"), []byte("bad  \n"))
 			runGit(t, root, "add", "note.md")
 		}},
-		{"missing tracked file", "no such file", func(t *testing.T, root string) {
+		{"missing tracked file", "format fixture.go", func(t *testing.T, root string) {
 			if err := os.Remove(filepath.Join(root, "format fixture.go")); err != nil {
 				t.Fatal(err)
 			}

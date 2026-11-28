@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/pgtest"
 )
 
 func TestMain(m *testing.M) {
@@ -18,7 +19,7 @@ func TestMain(m *testing.M) {
 	// run without full boot wiring.
 	config.SetRuntime(&config.RuntimeSettings{})
 	StopLoopbackCallbackServers()
-	code := m.Run()
+	code := pgtest.Run(m)
 	StopLoopbackCallbackServers()
 	os.Exit(code)
 }
