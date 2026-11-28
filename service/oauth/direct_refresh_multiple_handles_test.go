@@ -46,7 +46,7 @@ func TestDirectRefreshSameDatabaseMultipleHandlesConsumesTokenOnce(t *testing.T)
 	}
 	results := make(chan outcome, 2)
 	go func() {
-		result, err := ResolveDirectCredential(context.Background(), first.DB, id, nil, false)
+		result, err := ResolveDirectCredential(context.Background(), first, id, nil, false)
 		results <- outcome{result, err}
 	}()
 	select {
@@ -55,7 +55,7 @@ func TestDirectRefreshSameDatabaseMultipleHandlesConsumesTokenOnce(t *testing.T)
 		t.Fatal("first refresh did not start")
 	}
 	go func() {
-		result, err := ResolveDirectCredential(context.Background(), second.DB, id, nil, false)
+		result, err := ResolveDirectCredential(context.Background(), second, id, nil, false)
 		results <- outcome{result, err}
 	}()
 	select {

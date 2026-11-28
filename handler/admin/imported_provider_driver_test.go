@@ -137,7 +137,7 @@ func TestProviderBindingPatchPreservesPrivateOperations(t *testing.T) {
 			if err := db.Get(&unchanged, db.Rebind(`SELECT request_config FROM upstream_channels WHERE id=?`), id); err != nil || unchanged != raw {
 				t.Fatalf("ordinary save discarded provider: %s %v", unchanged, err)
 			}
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

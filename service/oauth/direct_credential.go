@@ -2,12 +2,12 @@ package oauth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/internal/gcpsa"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 var (
@@ -29,16 +29,16 @@ type DirectCredentialResult struct {
 func (DirectCredentialResult) String() string { return "DirectCredentialResult([REDACTED])" }
 
 type directRefreshKey struct {
-	db *sqlx.DB
+	db *store.DB
 	id int64
 }
 
-func loadDirectCredential(ctx context.Context, db *sqlx.DB, id int64) (*directCredentialRow, error) {
-	if db == nil || id <= 0 {
+func loadDirectCredential(ctx context.Context, db *store.DB, id int64) (*directCredentialRow, error) {
+	if db == nil || db.DB == nil || id <= 0 {
 		return nil, ErrDirectCredentialUnavailable
 	}
 	var row directCredentialRow
-	if err := db.GetContext(ctx, &row, db.Rebind(`SELECT k.channel_id,k.origin_key,k.source_id,k.secret,k.kind,k.oauth_state,k.gcp_service_account,k.enabled,c.origin_key AS channel_origin,c.source_id AS channel_source,c.provider,c.endpoint_config,c.enabled AS channel_enabled FROM upstream_credentials k JOIN upstream_channels c ON c.id=k.channel_id WHERE k.id=?`), id); err != nil {
+	if err := db.GetContext(ctx, &row, `SELECT k.channel_id,k.origin_key,k.source_id,k.secret,k.kind,k.oauth_state,k.gcp_service_account,k.enabled,c.origin_key AS channel_origin,c.source_id AS channel_source,c.provider,c.endpoint_config,c.enabled AS channel_enabled FROM upstream_credentials k JOIN upstream_channels c ON c.id=k.channel_id WHERE k.id=?`, id); err != nil {
 		return nil, ErrDirectCredentialUnavailable
 	}
 	if err := row.validate(); err != nil {
@@ -50,7 +50,7 @@ func loadDirectCredential(ctx context.Context, db *sqlx.DB, id int64) (*directCr
 // ResolveDirectCredential reads current storage after selection. Refresh tokens
 // never enter route caches. Concurrent requests share one refresh per DB/id;
 // caller cancellation cannot cancel another request's refresh.
-func ResolveDirectCredential(ctx context.Context, db *sqlx.DB, id int64, proxyURL *string, forceRefresh bool) (*DirectCredentialResult, error) {
+func ResolveDirectCredential(ctx context.Context, db *store.DB, id int64, proxyURL *string, forceRefresh bool) (*DirectCredentialResult, error) {
 	row, err := loadDirectCredential(ctx, db, id)
 	if err != nil {
 		return nil, err
@@ -87,13 +87,13 @@ func ResolveDirectCredential(ctx context.Context, db *sqlx.DB, id int64, proxyUR
 // token under the shared per-credential singleflight, then caches it in
 // secret + oauth_state.expiresAt with the same optimistic-concurrency guard
 // as OAuth refresh.
-func resolveGCPCredential(ctx context.Context, db *sqlx.DB, id int64, proxyURL *string) (*DirectCredentialResult, error) {
+func resolveGCPCredential(ctx context.Context, db *store.DB, id int64, proxyURL *string) (*DirectCredentialResult, error) {
 	return (directRefreshKey{db: db, id: id}).run(ctx, func(exchangeCtx context.Context) (*DirectCredentialResult, error) {
 		return exchangeGCPCredential(exchangeCtx, db, id, proxyURL)
 	})
 }
 
-func exchangeGCPCredential(ctx context.Context, db *sqlx.DB, id int64, proxyURL *string) (*DirectCredentialResult, error) {
+func exchangeGCPCredential(ctx context.Context, db *store.DB, id int64, proxyURL *string) (*DirectCredentialResult, error) {
 	row, err := loadDirectCredential(ctx, db, id)
 	if err != nil {
 		return nil, err
@@ -109,10 +109,10 @@ func exchangeGCPCredential(ctx context.Context, db *sqlx.DB, id int64, proxyURL 
 		return nil, ErrDirectCredentialRefresh
 	}
 	next := store.DirectOAuthState{ExpiresAt: expiresAt}
-	result, err := db.ExecContext(ctx, db.Rebind(`UPDATE upstream_credentials SET secret=?,oauth_state=?
+	result, err := db.ExecContext(ctx, `UPDATE upstream_credentials SET secret=?,oauth_state=?
 		WHERE id=? AND kind=? AND enabled=? AND secret=? AND oauth_state=? AND gcp_service_account=?
 		AND channel_id=? AND origin_key=? AND source_id=?
-		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`),
+		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`,
 		token, next, id, store.DirectCredentialGCPServiceAccount, true, row.Secret, row.RawOAuth, *row.GCPMaterial,
 		row.ChannelID, row.Origin, row.SourceID, true, row.Provider, row.RawEndpoints, row.ChannelOrigin, row.ChannelSource)
 	if err != nil {
@@ -149,7 +149,7 @@ func exchangeGCPCredential(ctx context.Context, db *sqlx.DB, id int64, proxyURL 
 	return directCredentialResult(current), nil
 }
 
-func refreshDirectCredential(ctx context.Context, db *sqlx.DB, id int64, proxyURL *string, force bool) (*DirectCredentialResult, error) {
+func refreshDirectCredential(ctx context.Context, db *store.DB, id int64, proxyURL *string, force bool) (*DirectCredentialResult, error) {
 	row, err := loadDirectCredential(ctx, db, id)
 	if err != nil {
 		return nil, err
@@ -157,7 +157,7 @@ func refreshDirectCredential(ctx context.Context, db *sqlx.DB, id int64, proxyUR
 	return refreshDirectCredentialSnapshot(ctx, db, id, proxyURL, force, row)
 }
 
-func refreshDirectCredentialSnapshot(ctx context.Context, db *sqlx.DB, id int64, proxyURL *string, force bool, row *directCredentialRow) (*DirectCredentialResult, error) {
+func refreshDirectCredentialSnapshot(ctx context.Context, db *store.DB, id int64, proxyURL *string, force bool, row *directCredentialRow) (*DirectCredentialResult, error) {
 	if row.Kind != store.DirectCredentialOAuth || (!force && row.Secret != "" && row.State.ExpiresAt > time.Now().Add(3*time.Minute).UnixMilli()) {
 		return directCredentialResult(row), nil
 	}
@@ -170,7 +170,7 @@ func (key directRefreshKey) publishOAuth(ctx context.Context, family *store.Cred
 		_, err := verifyDirectRefreshPublication(checkCtx, db, id, row, fresh.AccessToken, next)
 		return err
 	}
-	return publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, next.RefreshToken), "direct", id, ErrDirectCredentialChanged, func(tx *sqlx.Tx) error {
+	return publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, next.RefreshToken), "direct", id, ErrDirectCredentialChanged, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, db.Rebind(`UPDATE upstream_credentials SET secret=?,oauth_state=?
 		WHERE id=? AND kind=? AND enabled=? AND secret=? AND oauth_state=? AND channel_id=? AND origin_key=? AND source_id=?
 		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`),
@@ -189,7 +189,7 @@ func (key directRefreshKey) publishOAuth(ctx context.Context, family *store.Cred
 	}, verify)
 }
 
-func verifyDirectRefreshPublication(ctx context.Context, db *sqlx.DB, id int64, row *directCredentialRow, accessToken string, next store.DirectOAuthState) (*directCredentialRow, error) {
+func verifyDirectRefreshPublication(ctx context.Context, db *store.DB, id int64, row *directCredentialRow, accessToken string, next store.DirectOAuthState) (*directCredentialRow, error) {
 	current, err := loadDirectCredential(ctx, db, id)
 	if err != nil {
 		return nil, err

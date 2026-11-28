@@ -33,7 +33,7 @@ func TestImportedStreamPolicyManagementAndPortableBackup(t *testing.T) {
 			}
 			catalogCall(t, router, "PATCH", path, map[string]any{"streamPolicy": "future"}, 400)
 			catalogCall(t, router, "PATCH", path, map[string]any{"streamPolicy": "forbid"}, 200)
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

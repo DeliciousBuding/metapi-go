@@ -7,7 +7,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // TSV21ImportResult reports what a v2.1 import actually did.
@@ -66,8 +65,8 @@ func ImportTSV21(db *store.DB, raw []byte) (*TSV21ImportResult, error) {
 // tsV21Conn is satisfied by both *store.DB and *sqlx.Tx; every statement goes
 // through Rebind so ? placeholders work on PostgreSQL as well as SQLite.
 type tsV21Conn interface {
+	rowQueryer
 	Rebind(query string) string
-	Queryx(query string, args ...any) (*sqlx.Rows, error)
 	Exec(query string, args ...any) (sql.Result, error)
 }
 

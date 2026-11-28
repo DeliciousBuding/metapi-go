@@ -13,17 +13,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // Store is the DB registry for catalog sources. Manager embeds it so CRUD
 // goes through one owner that also re-syncs the runtime provider.
 type Store struct {
-	db *sqlx.DB
+	db *store.DB
 }
 
 // NewStore builds a registry store on the runtime DB.
-func NewStore(db *sqlx.DB) *Store {
+func NewStore(db *store.DB) *Store {
 	return &Store{db: db}
 }
 
@@ -32,7 +32,7 @@ const sourceColumns = `id, name, url, enabled, type, sort_order, last_success_at
 // ListSources returns all registry rows in fetch order (sort_order, id).
 func (s *Store) ListSources(ctx context.Context) ([]Source, error) {
 	rows := []sourceRow{}
-	query := s.db.Rebind(`SELECT ` + sourceColumns + ` FROM catalog_sources ORDER BY sort_order ASC, id ASC`)
+	query := `SELECT ` + sourceColumns + ` FROM catalog_sources ORDER BY sort_order ASC, id ASC`
 	if err := s.db.SelectContext(ctx, &rows, query); err != nil {
 		return nil, fmt.Errorf("catalogsync: list sources: %w", err)
 	}
@@ -55,14 +55,13 @@ func (s *Store) CreateSource(ctx context.Context, in SourceInput) (Source, error
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	var maxOrder int
-	if err := s.db.GetContext(ctx, &maxOrder, s.db.Rebind(`SELECT COALESCE(MAX(sort_order), -1) FROM catalog_sources`)); err != nil {
+	if err := s.db.GetContext(ctx, &maxOrder, `SELECT COALESCE(MAX(sort_order), -1) FROM catalog_sources`); err != nil {
 		return Source{}, fmt.Errorf("catalogsync: max sort_order: %w", err)
 	}
 	order := maxOrder + 1
 
-	query := s.db.Rebind(
-		`INSERT INTO catalog_sources (name, url, enabled, type, sort_order, last_count, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, 0, ?, ?)`)
+	query := `INSERT INTO catalog_sources (name, url, enabled, type, sort_order, last_count, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
 	args := []any{strings.TrimSpace(in.Name), strings.TrimSpace(in.URL), enabled, in.Type, order, now, now}
 
 	// pgx's stdlib driver does not implement LastInsertId; use RETURNING on
@@ -126,8 +125,7 @@ func (s *Store) UpdateSource(ctx context.Context, id int64, in SourceInput) (Sou
 			return existing, err
 		}
 	}
-	_, err = s.db.ExecContext(ctx, s.db.Rebind(
-		`UPDATE catalog_sources SET name = ?, url = ?, enabled = ?, type = ?, sort_order = ?, updated_at = ? WHERE id = ?`),
+	_, err = s.db.ExecContext(ctx, `UPDATE catalog_sources SET name = ?, url = ?, enabled = ?, type = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
 		strings.TrimSpace(merged.Name), strings.TrimSpace(merged.URL), *merged.Enabled, merged.Type, *merged.SortOrder, now, id)
 	if err != nil {
 		return existing, fmt.Errorf("catalogsync: update source: %w", err)
@@ -166,8 +164,7 @@ func (s *Store) reposition(ctx context.Context, id int64, position int, now stri
 
 	// Renumber contiguously so sort_order stays gap-free.
 	for i, rowID := range ordered {
-		_, err := s.db.ExecContext(ctx, s.db.Rebind(
-			`UPDATE catalog_sources SET sort_order = ?, updated_at = ? WHERE id = ?`), i, now, rowID)
+		_, err := s.db.ExecContext(ctx, `UPDATE catalog_sources SET sort_order = ?, updated_at = ? WHERE id = ?`, i, now, rowID)
 		if err != nil {
 			return fmt.Errorf("catalogsync: reposition source: %w", err)
 		}
@@ -177,7 +174,7 @@ func (s *Store) reposition(ctx context.Context, id int64, position int, now stri
 
 // DeleteSource removes a registry row.
 func (s *Store) DeleteSource(ctx context.Context, id int64) error {
-	result, err := s.db.ExecContext(ctx, s.db.Rebind(`DELETE FROM catalog_sources WHERE id = ?`), id)
+	result, err := s.db.ExecContext(ctx, `DELETE FROM catalog_sources WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("catalogsync: delete source: %w", err)
 	}
@@ -193,7 +190,7 @@ func (s *Store) DeleteSource(ctx context.Context, id int64) error {
 
 func (s *Store) getSource(ctx context.Context, id int64) (Source, error) {
 	var row sourceRow
-	err := s.db.GetContext(ctx, &row, s.db.Rebind(`SELECT `+sourceColumns+` FROM catalog_sources WHERE id = ?`), id)
+	err := s.db.GetContext(ctx, &row, `SELECT `+sourceColumns+` FROM catalog_sources WHERE id = ?`, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Source{}, sql.ErrNoRows

@@ -56,12 +56,12 @@ func TestCreateSite_ResinEnabledTrue_ReadsBack(t *testing.T) {
 	data := baseSiteData("ResinTrue")
 	data["resinEnabled"] = true
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}
@@ -88,12 +88,12 @@ func TestCreateSite_UseUtlsTrue_ReadsBack(t *testing.T) {
 	data := baseSiteData("UtlsTrue")
 	data["useUtls"] = true
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}
@@ -119,12 +119,12 @@ func TestCreateSite_ResinAndUtlsOmitted_ReadsBackNil(t *testing.T) {
 
 	data := baseSiteData("ResinNil")
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}
@@ -157,16 +157,16 @@ func TestUpdateSite_ResinEnabledFalse_UpdatesValue(t *testing.T) {
 	data := baseSiteData("ResinUpdate")
 	data["resinEnabled"] = true
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
-	if err := UpdateSite(db.DB, id, map[string]any{"resinEnabled": false}); err != nil {
+	if err := UpdateSite(db, id, map[string]any{"resinEnabled": false}); err != nil {
 		t.Fatalf("UpdateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}
@@ -193,16 +193,16 @@ func TestUpdateSite_UseUtlsFalse_UpdatesValue(t *testing.T) {
 	data := baseSiteData("UtlsUpdate")
 	data["useUtls"] = true
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
-	if err := UpdateSite(db.DB, id, map[string]any{"useUtls": false}); err != nil {
+	if err := UpdateSite(db, id, map[string]any{"useUtls": false}); err != nil {
 		t.Fatalf("UpdateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}
@@ -229,17 +229,17 @@ func TestUpdateSite_ResinEnabledOmitted_DoesNotTouchColumn(t *testing.T) {
 	data := baseSiteData("ResinOmitted")
 	data["resinEnabled"] = true
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
 	// Update an unrelated field; resinEnabled is omitted from the updates map.
-	if err := UpdateSite(db.DB, id, map[string]any{"status": "disabled"}); err != nil {
+	if err := UpdateSite(db, id, map[string]any{"status": "disabled"}); err != nil {
 		t.Fatalf("UpdateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}
@@ -266,17 +266,17 @@ func TestUpdateSite_UseUtlsOmitted_DoesNotTouchColumn(t *testing.T) {
 	data := baseSiteData("UtlsOmitted")
 	data["useUtls"] = true
 
-	id, err := CreateSite(db.DB, data)
+	id, err := CreateSite(db, data)
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
 
 	// Update an unrelated field; useUtls is omitted from the updates map.
-	if err := UpdateSite(db.DB, id, map[string]any{"status": "disabled"}); err != nil {
+	if err := UpdateSite(db, id, map[string]any{"status": "disabled"}); err != nil {
 		t.Fatalf("UpdateSite: %v", err)
 	}
 
-	site, err := LoadSiteWithEndpoints(db.DB, id)
+	site, err := LoadSiteWithEndpoints(db, id)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}

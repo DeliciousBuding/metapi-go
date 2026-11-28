@@ -31,8 +31,8 @@ func (s *Store) RecordStatus(ctx context.Context, report pricingcatalog.SourceRe
 		attemptedAt = now
 	}
 	lastAttempt = attemptedAt.UTC().Format(time.RFC3339)
-	_, err := s.db.ExecContext(ctx, s.db.Rebind(
-		`UPDATE catalog_sources SET last_success_at = ?, last_error = ?, last_count = ?, last_attempt_at = ? WHERE id = ?`),
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE catalog_sources SET last_success_at = ?, last_error = ?, last_count = ?, last_attempt_at = ? WHERE id = ?`,
 		lastSuccess, report.LastError, report.ModelCount, lastAttempt, report.ID)
 	if err != nil {
 		return fmt.Errorf("catalogsync: record source status: %w", err)
@@ -43,7 +43,7 @@ func (s *Store) RecordStatus(ctx context.Context, report pricingcatalog.SourceRe
 // AutoSyncEnabled reads the settings toggle (missing key = enabled).
 func (s *Store) AutoSyncEnabled(ctx context.Context) (bool, error) {
 	var raw string
-	err := s.db.GetContext(ctx, &raw, s.db.Rebind(`SELECT value FROM settings WHERE key = ?`), SettingsAutoSyncKey)
+	err := s.db.GetContext(ctx, &raw, `SELECT value FROM settings WHERE key = ?`, SettingsAutoSyncKey)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return true, nil
@@ -59,9 +59,9 @@ func (s *Store) SetAutoSyncEnabled(ctx context.Context, enabled bool) error {
 	if !enabled {
 		value = "false"
 	}
-	_, err := s.db.ExecContext(ctx, s.db.Rebind(
+	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO settings (key, value) VALUES (?, ?)
-		 ON CONFLICT (key) DO UPDATE SET value = excluded.value`),
+		 ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
 		SettingsAutoSyncKey, value)
 	if err != nil {
 		return fmt.Errorf("catalogsync: write auto-sync setting: %w", err)

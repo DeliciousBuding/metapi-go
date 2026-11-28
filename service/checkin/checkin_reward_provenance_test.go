@@ -106,7 +106,7 @@ func TestCheckinAccount_RewardProvenance(t *testing.T) {
 			if tc.refreshBefore {
 				// Obtain a trustworthy baseline through the same balance
 				// service that owns the last_balance_refresh marker.
-				if _, err := balance.RefreshBalance(&config.Config{}, db.DB, accountID); err != nil {
+				if _, err := balance.RefreshBalance(&config.Config{}, db, accountID); err != nil {
 					t.Fatalf("confirm baseline: %v", err)
 				}
 			}

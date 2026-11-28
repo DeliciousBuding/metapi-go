@@ -74,7 +74,7 @@ func installDirectMediaRuntime(t *testing.T, dialect string, endpoints store.Dir
 	router := routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{}, nil, nil)
 	previous := getUpstreamConfig()
 	SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-		return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+		return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 	}})
 	t.Cleanup(func() { SetUpstreamConfig(previous) })
 	return db

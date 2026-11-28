@@ -27,7 +27,7 @@ func newTestDB(t *testing.T) *store.DB {
 func TestWriteEventPersistsStructuredRow(t *testing.T) {
 	db := newTestDB(t)
 
-	err := events.WriteEvent(db.DB, events.Ref{
+	err := events.WriteEvent(db, events.Ref{
 		Key: "checkinSuccess",
 		Params: map[string]any{
 			"account": "user@example.com",
@@ -68,7 +68,7 @@ func TestWriteEventPersistsStructuredRow(t *testing.T) {
 // write time instead of silently persisting a row with no structured data.
 func TestWriteEventRejectsUnknownKey(t *testing.T) {
 	db := newTestDB(t)
-	err := events.WriteEvent(db.DB, events.Ref{Key: "noSuchEvent", Params: nil},
+	err := events.WriteEvent(db, events.Ref{Key: "noSuchEvent", Params: nil},
 		events.Options{Level: "info"})
 	if err == nil {
 		t.Fatal("WriteEvent with unknown key: want error, got nil")
@@ -80,7 +80,7 @@ func TestWriteEventRejectsUnknownKey(t *testing.T) {
 func TestWriteEventValidatesParams(t *testing.T) {
 	db := newTestDB(t)
 
-	if err := events.WriteEvent(db.DB, events.Ref{Key: "checkinSuccess", Params: map[string]any{
+	if err := events.WriteEvent(db, events.Ref{Key: "checkinSuccess", Params: map[string]any{
 		"account": "a",
 		// site required — missing
 		"reward": "1",
@@ -88,7 +88,7 @@ func TestWriteEventValidatesParams(t *testing.T) {
 		t.Fatal("missing required param: want error")
 	}
 
-	if err := events.WriteEvent(db.DB, events.Ref{Key: "checkinSuccess", Params: map[string]any{
+	if err := events.WriteEvent(db, events.Ref{Key: "checkinSuccess", Params: map[string]any{
 		"account": "a",
 		"site":    "s",
 		"bogus":   "x",

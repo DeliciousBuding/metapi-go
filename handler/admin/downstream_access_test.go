@@ -47,7 +47,7 @@ func TestDownstreamAccessPolicyAdminAndBackupRoundtrip(t *testing.T) {
 			if _, err := db.Exec(`INSERT INTO downstream_quota_usage(key_id,event_key,occurred_at,total_tokens,cost) VALUES (?,'fixture',123,7,0.2)`, id); err != nil {
 				t.Fatal(err)
 			}
-			payload, err := backupsvc.BuildPayload(db.DB, "all")
+			payload, err := backupsvc.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

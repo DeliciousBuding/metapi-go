@@ -63,7 +63,7 @@ func TestProbe_RefreshBalance_Sub2ApiUpstreamFailureMustNotZeroBalance(t *testin
 		t.Fatalf("account LastInsertId: %v", err)
 	}
 
-	_, refreshErr := RefreshBalance(&config.Config{}, db.DB, accountID)
+	_, refreshErr := RefreshBalance(&config.Config{}, db, accountID)
 
 	var storedBalance float64
 	var storedQuota float64

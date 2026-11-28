@@ -134,7 +134,7 @@ func (s *BackupWebdavScheduler) runExport(cfg *BackupWebdavConfig) {
 func (s *BackupWebdavScheduler) runExportLocked(cfg *BackupWebdavConfig, dbw *store.DB) {
 	settingsStore := store.NewSettingsStore(dbw)
 
-	payload, err := backupsvc.BuildPayload(dbw.DB, cfg.ExportType)
+	payload, err := backupsvc.BuildPayload(dbw, cfg.ExportType)
 	if err != nil {
 		slog.Error("backup-webdav: failed to build payload", "error", err)
 		s.updateState(settingsStore, err)

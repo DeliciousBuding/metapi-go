@@ -13,15 +13,14 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-// sourceMappingQueryer is satisfied by both *sqlx.DB and *sqlx.Tx, so the mapping read
-// runs either on its own or inside the import transaction.
-type sourceMappingQueryer interface {
+// rowQueryer reads rows through either a *store.DB or a *sqlx.Tx.
+type rowQueryer interface {
 	Queryx(query string, args ...any) (*sqlx.Rows, error)
 }
 
 // mappedSourceIDs returns, per entity type, the source ids a previous
 // import of this origin owns.
-func mappedSourceIDs(q sourceMappingQueryer, db *store.DB, originKey string) (map[string]map[int64]int64, error) {
+func mappedSourceIDs(q rowQueryer, db *store.DB, originKey string) (map[string]map[int64]int64, error) {
 	rows, err := q.Queryx(db.Rebind(`SELECT entity_type, source_id, target_id FROM external_source_ids WHERE origin_key = ?`), originKey)
 	if err != nil {
 		return nil, err

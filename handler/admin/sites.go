@@ -45,7 +45,7 @@ func (h *sitesHandler) listSites(w http.ResponseWriter, r *http.Request) {
 	// Lists answer with masked site credentials and must not be cached by the
 	// browser or an intermediary.
 	setNoStore(w)
-	sites, err := service.ListSites(h.db.DB)
+	sites, err := service.ListSites(h.db)
 	if err != nil {
 		slog.Error("Failed to load sites", "err", err)
 		writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "Failed to load sites")
@@ -61,7 +61,7 @@ func (h *sitesHandler) deleteSite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := service.DeleteSite(h.db.DB, id); err != nil {
+	if err := service.DeleteSite(h.db, id); err != nil {
 		slog.Error("Failed to delete site", "err", err, "site_id", id)
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "Failed to delete site")
 		return
@@ -117,10 +117,10 @@ func (h *sitesHandler) batchSites(w http.ResponseWriter, r *http.Request) {
 			h.db.Exec("UPDATE sites SET use_system_proxy = false, updated_at = ? WHERE id = ?", now, id)
 		case "enable":
 			h.db.Exec("UPDATE sites SET status = 'active', updated_at = ? WHERE id = ?", now, id)
-			service.ApplySiteStatusSideEffects(h.db.DB, id, existing.Name, "active")
+			service.ApplySiteStatusSideEffects(h.db, id, existing.Name, "active")
 		case "disable":
 			h.db.Exec("UPDATE sites SET status = 'disabled', updated_at = ? WHERE id = ?", now, id)
-			service.ApplySiteStatusSideEffects(h.db.DB, id, existing.Name, "disabled")
+			service.ApplySiteStatusSideEffects(h.db, id, existing.Name, "disabled")
 		}
 		successIDs = append(successIDs, id)
 	}

@@ -117,7 +117,7 @@ func (in SourceInput) validate() error {
 // migration of the old single-URL configuration into the registry.
 func (s *Store) EnsureDefaults(ctx context.Context, legacyURL string) error {
 	count := 0
-	if err := s.db.GetContext(ctx, &count, s.db.Rebind(`SELECT COUNT(*) FROM catalog_sources`)); err != nil {
+	if err := s.db.GetContext(ctx, &count, `SELECT COUNT(*) FROM catalog_sources`); err != nil {
 		return fmt.Errorf("catalogsync: count sources: %w", err)
 	}
 	if count > 0 {
@@ -132,14 +132,14 @@ func (s *Store) EnsureDefaults(ctx context.Context, legacyURL string) error {
 	order := 0
 	if legacy != "" && legacy != specs[0].URL && legacy != specs[1].URL {
 		args := []any{"pricing-catalog (legacy env)", legacy, true, SourceTypeCustom, order, now, now}
-		if _, err := s.db.ExecContext(ctx, s.db.Rebind(insert), args...); err != nil {
+		if _, err := s.db.ExecContext(ctx, insert, args...); err != nil {
 			return fmt.Errorf("catalogsync: seed legacy source: %w", err)
 		}
 		order++
 	}
 	for _, spec := range specs {
 		args := []any{spec.Name, spec.URL, true, SourceTypeOfficial, order, now, now}
-		if _, err := s.db.ExecContext(ctx, s.db.Rebind(insert), args...); err != nil {
+		if _, err := s.db.ExecContext(ctx, insert, args...); err != nil {
 			return fmt.Errorf("catalogsync: seed preset source %s: %w", spec.Name, err)
 		}
 		order++

@@ -78,7 +78,7 @@ func TestImportedConditionManagementPreservesPredicates(t *testing.T) {
 			if err = db.Get(&after, `SELECT association_conditions FROM upstream_group_items`); err != nil || after != before {
 				t.Fatal("member edit erased association conditions")
 			}
-			payload, err := backup.BuildPayload(db.DB, "all")
+			payload, err := backup.BuildPayload(db, "all")
 			if err != nil {
 				t.Fatal(err)
 			}

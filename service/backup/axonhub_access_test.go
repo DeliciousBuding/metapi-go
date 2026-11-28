@@ -228,7 +228,7 @@ func TestAxonHubQuotaNativeBackupIncludesPolicyAndUsage(t *testing.T) {
 	tokens := int64(9)
 	cost := 0.2
 	auth.RecordManagedKeyQuotaUsage(db, id, "", &tokens, &cost)
-	payload, err := BuildPayload(db.DB, "all")
+	payload, err := BuildPayload(db, "all")
 	if err != nil {
 		t.Fatal(err)
 	}

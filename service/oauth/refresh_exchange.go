@@ -11,7 +11,7 @@ import (
 func exchangeAccountRefresh(ctx context.Context, db *store.DB, family *store.CredentialRefreshFamily, accessToken string, oauth *OauthInfo, def *OAuthProviderDefinition, input RefreshTokenInput) (*TokenSet, bool, error) {
 	// This entrypoint explicitly requests a refresh. Reuse another record's
 	// successor, but do not turn sequential forced refreshes into cache reads.
-	refreshed, err := refreshFamilyWinner(ctx, db.DB, family, oauth.Provider, accessToken, true)
+	refreshed, err := refreshFamilyWinner(ctx, db, family, oauth.Provider, accessToken, true)
 	if err != nil {
 		return nil, false, safeAccountRefreshFailure(err)
 	}

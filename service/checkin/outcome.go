@@ -15,8 +15,19 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/balance"
 	"github.com/deliciousbuding/metapi-go/service/events"
 	notifypkg "github.com/deliciousbuding/metapi-go/service/notify"
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/jmoiron/sqlx"
 )
+
+// outcomeStore keeps the check-in pool and its placeholder dialect together when
+// passing it to services that take the store handle.
+func outcomeStore(db *sqlx.DB) *store.DB {
+	dialect := db.DriverName()
+	if dialect == "pgx" {
+		dialect = store.DialectPostgres
+	}
+	return &store.DB{DB: db, Dialect: dialect}
+}
 
 func skipIneligibleAccount(db *sqlx.DB, aws *service.AccountWithSite, options *CheckinOptions) *CheckinResult {
 	var reason, message, eventWarning string
@@ -51,7 +62,7 @@ func skipIneligibleAccount(db *sqlx.DB, aws *service.AccountWithSite, options *C
 		return &CheckinResult{Status: CheckinFailed, Message: "failed to persist checkin log: " + err.Error()}
 	}
 	if !options.SkipEvent {
-		if err := events.WriteEvent(db, events.Ref{Key: "checkinSkipped", Params: map[string]any{
+		if err := events.WriteEvent(outcomeStore(db), events.Ref{Key: "checkinSkipped", Params: map[string]any{
 			"account": orUsername(aws.Account.Username, accountID), "site": aws.Site.Name, "reason": message,
 		}}, events.Options{Level: "info", RelatedID: accountID, RelatedType: "account"}); err != nil {
 			slog.Warn(eventWarning, "accountID", accountID, "error", err)
@@ -150,7 +161,7 @@ func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWi
 
 		// Refresh balance if needed
 		if shouldRefreshBalance {
-			balanceResult, balErr := balance.RefreshBalance(cfg, db, accountID)
+			balanceResult, balErr := balance.RefreshBalance(cfg, outcomeStore(db), accountID)
 			if balErr == nil && balanceResult != nil {
 				refreshedBalanceInfo = balanceResult.BalanceInfo
 			}
@@ -199,7 +210,7 @@ func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWi
 		}
 
 		if alert.ShouldMarkAccountExpired(0, result.Message) {
-			alert.ReportTokenExpired(config.RuntimeSafe(), db, alert.TokenExpiredParams{
+			alert.ReportTokenExpired(config.RuntimeSafe(), outcomeStore(db), alert.TokenExpiredParams{
 				AccountID: account.ID, Username: account.Username,
 				SiteName: &site.Name, Detail: result.Message,
 			})
@@ -259,7 +270,7 @@ func writeCheckinEvent(db *sqlx.DB, aws *service.AccountWithSite, outcome Checki
 		params["reason"] = outcome.Message
 	}
 	eventRef.Params = params
-	if err := events.WriteEvent(db, eventRef, events.Options{Level: eventLevel, RelatedID: accountID, RelatedType: "account"}); err != nil {
+	if err := events.WriteEvent(outcomeStore(db), eventRef, events.Options{Level: eventLevel, RelatedID: accountID, RelatedType: "account"}); err != nil {
 		slog.Warn("CheckinAccount: failed to persist event", "accountID", accountID, "error", err)
 	}
 }

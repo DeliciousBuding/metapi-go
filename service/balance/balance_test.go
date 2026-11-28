@@ -13,7 +13,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ---- IsSiteDisabled Tests ----
@@ -95,7 +94,7 @@ func TestRefreshBalance_UsesSiteCustomHeaders(t *testing.T) {
 		t.Fatalf("account LastInsertId: %v", err)
 	}
 
-	result, err := RefreshBalance(&config.Config{}, db.DB, accountID)
+	result, err := RefreshBalance(&config.Config{}, db, accountID)
 	if err != nil {
 		t.Fatalf("RefreshBalance: %v", err)
 	}
@@ -151,7 +150,7 @@ func TestRefreshBalance_DisabledAnyRouterAccountIsSkippedWithoutUpstream(t *test
 		t.Fatalf("upper-case disable account: %v", err)
 	}
 
-	result, err := RefreshBalance(&config.Config{}, db.DB, accountID)
+	result, err := RefreshBalance(&config.Config{}, db, accountID)
 	if err != nil {
 		t.Fatalf("RefreshBalance: %v", err)
 	}
@@ -223,7 +222,7 @@ func TestRefreshBalance_LegacyMirroredAPIKeyAccountIsSkippedWithoutUpstream(t *t
 		t.Fatalf("account LastInsertId: %v", err)
 	}
 
-	result, err := RefreshBalance(&config.Config{}, db.DB, accountID)
+	result, err := RefreshBalance(&config.Config{}, db, accountID)
 	if err != nil {
 		t.Fatalf("RefreshBalance: %v", err)
 	}
@@ -638,25 +637,25 @@ func TestRecordBalanceSnapshot_UPSERT(t *testing.T) {
 	accountID, _ := accRes.LastInsertId()
 
 	// First refresh → one snapshot row.
-	if _, err := RefreshBalance(&config.Config{}, db.DB, accountID); err != nil {
+	if _, err := RefreshBalance(&config.Config{}, db, accountID); err != nil {
 		t.Fatalf("first RefreshBalance: %v", err)
 	}
-	count1 := countBalanceHistoryRows(t, db.DB, accountID)
+	count1 := countBalanceHistoryRows(t, db, accountID)
 	if count1 != 1 {
 		t.Fatalf("after first refresh: balance_history rows = %d, want 1", count1)
 	}
 
 	// Second refresh same day → UPSERT overwrites, still one row.
-	if _, err := RefreshBalance(&config.Config{}, db.DB, accountID); err != nil {
+	if _, err := RefreshBalance(&config.Config{}, db, accountID); err != nil {
 		t.Fatalf("second RefreshBalance: %v", err)
 	}
-	count2 := countBalanceHistoryRows(t, db.DB, accountID)
+	count2 := countBalanceHistoryRows(t, db, accountID)
 	if count2 != 1 {
 		t.Fatalf("after second refresh: balance_history rows = %d, want 1 (UPSERT)", count2)
 	}
 }
 
-func countBalanceHistoryRows(t *testing.T, db *sqlx.DB, accountID int64) int {
+func countBalanceHistoryRows(t *testing.T, db *store.DB, accountID int64) int {
 	t.Helper()
 	var n int
 	if err := db.Get(&n, "SELECT COUNT(*) FROM balance_history WHERE account_id = ?", accountID); err != nil {
@@ -1035,7 +1034,7 @@ func TestRefreshAllBalances_ErrorsCollectedNotFatal(t *testing.T) {
 	}
 	acc3ID, _ := acc3Res.LastInsertId()
 
-	results := RefreshAllBalances(&config.Config{}, db.DB)
+	results := RefreshAllBalances(&config.Config{}, db)
 
 	if len(results) != 3 {
 		t.Fatalf("expected 3 results, got %d", len(results))
@@ -1088,7 +1087,7 @@ func TestRefreshAllBalances_EmptyDBReturnsNil(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	results := RefreshAllBalances(&config.Config{}, db.DB)
+	results := RefreshAllBalances(&config.Config{}, db)
 	// No active accounts → nil or empty slice.
 	if len(results) != 0 {
 		t.Errorf("expected 0 results for empty DB, got %d", len(results))
@@ -1132,7 +1131,7 @@ func TestRefreshBalance_DisabledSiteIsSkippedWithoutUpstream(t *testing.T) {
 	}
 	accountID, _ := accRes.LastInsertId()
 
-	result, err := RefreshBalance(&config.Config{}, db.DB, accountID)
+	result, err := RefreshBalance(&config.Config{}, db, accountID)
 	if err != nil {
 		t.Fatalf("RefreshBalance: %v", err)
 	}
@@ -1245,7 +1244,7 @@ func TestRefreshBalanceReadFailureIsNotReportedAsMissing(t *testing.T) {
 
 	// A row that is genuinely absent is a legitimate "not found": (nil, nil), and
 	// the handler answers 404 for it.
-	result, err := RefreshBalance(&config.Config{}, db.DB, 999999)
+	result, err := RefreshBalance(&config.Config{}, db, 999999)
 	if result != nil || err != nil {
 		t.Fatalf("missing account = (%v, %v), want (nil, nil)", result, err)
 	}
@@ -1257,7 +1256,7 @@ func TestRefreshBalanceReadFailureIsNotReportedAsMissing(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatalf("close db: %v", err)
 	}
-	result, err = RefreshBalance(&config.Config{}, db.DB, 1)
+	result, err = RefreshBalance(&config.Config{}, db, 1)
 	if err == nil {
 		t.Fatalf("read failure = (%v, nil), want an error", result)
 	}

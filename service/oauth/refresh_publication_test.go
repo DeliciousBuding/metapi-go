@@ -27,7 +27,7 @@ func TestOAuthPublicationRecoversStorageFailureWithoutReexchange(t *testing.T) {
 							_, _ = fmt.Fprint(w, `{"access_token":"synthetic-publication-access","refresh_token":"synthetic-publication-rotated","expires_in":3600}`)
 						})
 						invoke = func() error {
-							result, err := ResolveDirectCredential(context.Background(), db.DB, id, nil, false)
+							result, err := ResolveDirectCredential(context.Background(), db, id, nil, false)
 							if err != nil {
 								return err
 							}

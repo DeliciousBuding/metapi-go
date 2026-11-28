@@ -1,10 +1,9 @@
 package service
 
 import (
+	"database/sql"
 	"time"
 	"unicode/utf8"
-
-	"github.com/jmoiron/sqlx"
 )
 
 // MaxEventMessageBytes bounds events.message. A proxy request can carry an
@@ -13,8 +12,13 @@ import (
 // backups) by megabytes.
 const MaxEventMessageBytes = 4096
 
+type eventExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Rebind(query string) string
+}
+
 // CreateEvent creates an event entry.
-func CreateEvent(db *sqlx.DB, eventType string, title string, message string, level string, relatedID int64, relatedType string) error {
+func CreateEvent(db eventExecer, eventType string, title string, message string, level string, relatedID int64, relatedType string) error {
 	message = truncateEventMessage(message)
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := db.Exec(

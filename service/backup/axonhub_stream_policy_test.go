@@ -71,7 +71,7 @@ func TestAxonHubStreamPolicyReimportUpdatesPersistedCandidate(t *testing.T) {
 		if err != nil || len(rows) != 1 || rows[0].Channel.Direct.StreamPolicy != policy {
 			t.Fatalf("routing did not load policy=%s err=%v", policy, err)
 		}
-		payload, err := BuildPayload(db.DB, "all")
+		payload, err := BuildPayload(db, "all")
 		if err != nil {
 			t.Fatal(err)
 		}

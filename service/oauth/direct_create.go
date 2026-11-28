@@ -23,13 +23,13 @@ type DirectCredentialCreate struct {
 
 // CreateDirectCredential permits local credentials under imported channels.
 // Credential material is never returned by the management projection.
-func CreateDirectCredential(ctx context.Context, db *sqlx.DB, channelID int64, in DirectCredentialCreate) (DirectCredentialSummary, error) {
+func CreateDirectCredential(ctx context.Context, db *store.DB, channelID int64, in DirectCredentialCreate) (DirectCredentialSummary, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len(in.Name) > 200 {
 		return DirectCredentialSummary{}, ErrInvalidDirectCredential
 	}
 	out := DirectCredentialSummary{Name: in.Name, Enabled: in.Enabled, Ownership: "native"}
-	err := upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := upstream.Write(ctx, db.DB, func(tx *sqlx.Tx) error {
 		var channel struct {
 			Provider  string                `db:"provider"`
 			Endpoints store.DirectEndpoints `db:"endpoint_config"`

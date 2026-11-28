@@ -130,7 +130,7 @@ func reportProxyAllFailed(db *store.DB, model, reason string) {
 	if db == nil {
 		return
 	}
-	alert.ReportProxyAllFailed(config.RuntimeSafe(), db.DB, alert.ProxyAllFailedParams{Model: model, Reason: reason})
+	alert.ReportProxyAllFailed(config.RuntimeSafe(), db, alert.ProxyAllFailedParams{Model: model, Reason: reason})
 }
 
 func selectedHealthAccountID(selected *routing.SelectedChannel) *int64 {

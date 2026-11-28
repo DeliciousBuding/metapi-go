@@ -199,7 +199,7 @@ func (h *sitesHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := service.UpdateSite(h.db.DB, id, updates); err != nil {
+	if err := service.UpdateSite(h.db, id, updates); err != nil {
 		if isUniqueConstraintError(err) {
 			writeErrorWithRequest(w, r, http.StatusConflict, fmt.Sprintf("A %s site with URL %s already exists.", nextPlatform, nextURL))
 			return
@@ -211,11 +211,11 @@ func (h *sitesHandler) updateSite(w http.ResponseWriter, r *http.Request) {
 
 	// Apply status side effects
 	if newStatus, ok := updates["status"].(string); ok {
-		service.ApplySiteStatusSideEffects(h.db.DB, id, existing.Name, newStatus)
+		service.ApplySiteStatusSideEffects(h.db, id, existing.Name, newStatus)
 		service.InvalidateSiteCaches()
 	}
 
-	result, _ := service.LoadSiteWithEndpoints(h.db.DB, id)
+	result, _ := service.LoadSiteWithEndpoints(h.db, id)
 	routing.InvalidateCache()
 	writeJSON(w, http.StatusOK, result)
 }

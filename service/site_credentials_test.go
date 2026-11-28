@@ -19,7 +19,7 @@ func TestSiteReadSurfacesMaskCredentials(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	siteID, err := CreateSite(db.DB, map[string]any{
+	siteID, err := CreateSite(db, map[string]any{
 		"name":                               "Credential Site",
 		"url":                                "https://credential.example.com",
 		"platform":                           "openai",
@@ -68,7 +68,7 @@ func TestSiteReadSurfacesMaskCredentials(t *testing.T) {
 		}
 	}
 
-	sites, err := ListSites(db.DB)
+	sites, err := ListSites(db)
 	if err != nil {
 		t.Fatalf("ListSites: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestSiteReadSurfacesMaskCredentials(t *testing.T) {
 	}
 	assertSiteMap("list", sites[0])
 
-	detail, err := LoadSiteWithEndpoints(db.DB, siteID)
+	detail, err := LoadSiteWithEndpoints(db, siteID)
 	if err != nil {
 		t.Fatalf("LoadSiteWithEndpoints: %v", err)
 	}

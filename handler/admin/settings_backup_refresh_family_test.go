@@ -31,7 +31,7 @@ func TestRefreshFamilyPortableRestoreRetainsUncertainty(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, exportType := range []string{"all", "accounts"} {
-				payload, err := backupsvc.BuildPayload(source.DB, exportType)
+				payload, err := backupsvc.BuildPayload(source, exportType)
 				if err != nil {
 					t.Fatal(err)
 				}

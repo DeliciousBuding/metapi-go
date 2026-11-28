@@ -10,7 +10,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // lowBalanceAlertThreshold is the per-account balance floor that triggers a
@@ -18,7 +18,7 @@ import (
 // lowBalanceAccounts threshold (balance < 1). Tunable: raise to alert sooner.
 const lowBalanceAlertThreshold = 1.0
 
-func recordBalanceFailure(db *sqlx.DB, aws *service.AccountWithSite, err error) error {
+func recordBalanceFailure(db *store.DB, aws *service.AccountWithSite, err error) error {
 	account, site := &aws.Account, &aws.Site
 	message := alert.AppendSessionTokenRebindHint(err.Error())
 	service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
@@ -33,7 +33,7 @@ func recordBalanceFailure(db *sqlx.DB, aws *service.AccountWithSite, err error) 
 	return fmt.Errorf("%s", message)
 }
 
-func saveRefreshedBalance(db *sqlx.DB, aws *service.AccountWithSite, balanceInfo *platform.BalanceInfo) error {
+func saveRefreshedBalance(db *store.DB, aws *service.AccountWithSite, balanceInfo *platform.BalanceInfo) error {
 	account, site := &aws.Account, &aws.Site
 	// Update todayIncome snapshot
 	nextExtraConfig := account.ExtraConfig
@@ -126,7 +126,7 @@ func saveRefreshedBalance(db *sqlx.DB, aws *service.AccountWithSite, balanceInfo
 // logged, never returned, so a history write cannot break the refresh path.
 // SQL is dialect-unified — both Postgres and SQLite ≥3.24 support
 // ON CONFLICT (...) DO UPDATE with the excluded pseudo-row.
-func recordBalanceSnapshot(db *sqlx.DB, accountID int64, balance, used, quota float64) {
+func recordBalanceSnapshot(db *store.DB, accountID int64, balance, used, quota float64) {
 	if db == nil {
 		return
 	}
@@ -141,7 +141,7 @@ func recordBalanceSnapshot(db *sqlx.DB, accountID int64, balance, used, quota fl
 			quota = excluded.quota,
 			captured_at = excluded.captured_at,
 			created_at = excluded.created_at`
-	if _, err := db.Exec(db.Rebind(q), accountID, balance, used, quota, day, ts, ts); err != nil {
+	if _, err := db.Exec(q, accountID, balance, used, quota, day, ts, ts); err != nil {
 		slog.Warn("balance_history: snapshot upsert failed (non-fatal)",
 			"accountID", accountID, "day", day, "error", err)
 	}

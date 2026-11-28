@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // ParamKind is the expected JSON type of a single param value.
@@ -161,7 +161,7 @@ func (def Definition) renderMessage(params map[string]any) string {
 // the registry, renders the English fallback title/message (identical to the
 // legacy CreateEvent output for migrated producers), and stores titleKey +
 // params JSON alongside so the UI can render in the viewer's locale.
-func WriteEvent(db *sqlx.DB, ref Ref, opts Options) error {
+func WriteEvent(db *store.DB, ref Ref, opts Options) error {
 	def, ok := registry[ref.Key]
 	if !ok {
 		return fmt.Errorf("events: unknown event key %q", ref.Key)
@@ -176,8 +176,8 @@ func WriteEvent(db *sqlx.DB, ref Ref, opts Options) error {
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err = db.Exec(
-		db.Rebind(`INSERT INTO events (type, title, message, level, read, related_id, related_type, created_at, title_key, params)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		`INSERT INTO events (type, title, message, level, read, related_id, related_type, created_at, title_key, params)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		def.Type, def.TitleEn, def.renderMessage(params), opts.Level, false,
 		opts.RelatedID, opts.RelatedType, now, def.Key, string(paramsJSON),
 	)

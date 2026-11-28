@@ -125,6 +125,6 @@ func (s *BalanceScheduler) runJob() {
 
 func (s *BalanceScheduler) runJobLocked(dbw *store.DB) {
 	// Refresh all balances.
-	results := balance.RefreshAllBalances(s.cfg, dbw.DB)
+	results := balance.RefreshAllBalances(s.cfg, dbw)
 	slog.Info("balance: refresh complete", "accounts", len(results))
 }

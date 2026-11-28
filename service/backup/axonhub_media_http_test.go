@@ -96,7 +96,7 @@ func installAxonHubHTTPFixture(t *testing.T, provider, base, format, path, kind 
 		Router:   routing.NewTokenRouter(service.NewProxyRoutingStore(db), cfg, nil, nil),
 		LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },
 		ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-			return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+			return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 		},
 	})
 	router := chi.NewRouter()

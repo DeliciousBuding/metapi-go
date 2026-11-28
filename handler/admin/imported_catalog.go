@@ -102,7 +102,7 @@ func (h *upstreamCatalogHandler) createCredential(w http.ResponseWriter, r *http
 	if !catalogDecode(w, r, &in) {
 		return
 	}
-	out, err := oauth.CreateDirectCredential(r.Context(), h.db.DB, id, in)
+	out, err := oauth.CreateDirectCredential(r.Context(), h.db, id, in)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -141,7 +141,7 @@ func (h *upstreamCatalogHandler) createModels(w http.ResponseWriter, r *http.Req
 // discoveryCredentialResolver resolves OAuth/service-account credentials
 // through the same current-state owner as relay requests.
 func (h *upstreamCatalogHandler) discoveryCredentialResolver(ctx context.Context, credentialID int64, proxyURL *string) (string, error) {
-	res, err := oauth.ResolveDirectCredential(ctx, h.db.DB, credentialID, proxyURL, false)
+	res, err := oauth.ResolveDirectCredential(ctx, h.db, credentialID, proxyURL, false)
 	if err != nil {
 		return "", err
 	}

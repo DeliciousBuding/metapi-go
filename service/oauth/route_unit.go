@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // OAuthRouteUnitStrategy is the strategy for route unit member selection.
@@ -47,17 +46,6 @@ func ListOauthRouteUnitsByAccountIDs(db *store.DB, accountIDs []int64) map[int64
 		return nil
 	}
 
-	query, args, err := sqlx.In(
-		`SELECT m.account_id, u.id as unit_id, u.name, u.strategy,
-		        COUNT(*) OVER (PARTITION BY u.id) as member_count
-		 FROM oauth_route_unit_members m
-		 INNER JOIN oauth_route_units u ON m.unit_id = u.id
-		 WHERE m.account_id IN (?)`, accountIDs)
-	if err != nil {
-		return nil
-	}
-	query = db.Rebind(query)
-
 	type row struct {
 		AccountID   int64  `db:"account_id"`
 		UnitID      int64  `db:"unit_id"`
@@ -67,7 +55,11 @@ func ListOauthRouteUnitsByAccountIDs(db *store.DB, accountIDs []int64) map[int64
 	}
 
 	var rows []row
-	if err := db.Select(&rows, query, args...); err != nil {
+	if err := db.SelectIn(&rows, `SELECT m.account_id, u.id as unit_id, u.name, u.strategy,
+		        COUNT(*) OVER (PARTITION BY u.id) as member_count
+		 FROM oauth_route_unit_members m
+		 INNER JOIN oauth_route_units u ON m.unit_id = u.id
+		 WHERE m.account_id IN (?)`, accountIDs); err != nil {
 		return nil
 	}
 
@@ -107,12 +99,8 @@ func ListEnabledOauthRouteUnitsWithMembers(db *store.DB) []struct {
 		unitIDs[i] = u.ID
 	}
 
-	query, args, _ := sqlx.In(
-		"SELECT * FROM oauth_route_unit_members WHERE unit_id IN (?) ORDER BY sort_order, id", unitIDs)
-	query = db.Rebind(query)
-
 	var allMembers []store.OAuthRouteUnitMember
-	if err := db.Select(&allMembers, query, args...); err != nil {
+	if err := db.SelectIn(&allMembers, "SELECT * FROM oauth_route_unit_members WHERE unit_id IN (?) ORDER BY sort_order, id", unitIDs); err != nil {
 		return nil
 	}
 

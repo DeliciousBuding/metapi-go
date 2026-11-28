@@ -63,7 +63,7 @@ func (s *DailySummaryScheduler) runJob() {
 
 func (s *DailySummaryScheduler) runJobLocked(dbw *store.DB) {
 	now := time.Now()
-	metrics, err := daily.CollectDailySummaryMetrics(dbw.DB, now)
+	metrics, err := daily.CollectDailySummaryMetrics(dbw, now)
 	if err != nil {
 		slog.Error("daily-summary: failed to collect metrics", "error", err)
 		return

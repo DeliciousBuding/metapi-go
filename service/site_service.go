@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // ---- Normalization helpers (mirrors TS sites.ts normalize functions) ----
@@ -49,7 +48,7 @@ func NormalizeNullable(s *string) *string {
 }
 
 // CreateSite creates a new site with apiEndpoints in a transaction.
-func CreateSite(db *sqlx.DB, siteData map[string]any) (int64, error) {
+func CreateSite(db *store.DB, siteData map[string]any) (int64, error) {
 	tx, err := db.Beginx()
 	if err != nil {
 		return 0, err
@@ -171,7 +170,7 @@ func CreateSite(db *sqlx.DB, siteData map[string]any) (int64, error) {
 }
 
 // UpdateSite updates a site and its apiEndpoints in a transaction.
-func UpdateSite(db *sqlx.DB, siteID int64, updates map[string]any) error {
+func UpdateSite(db *store.DB, siteID int64, updates map[string]any) error {
 	tx, err := db.Beginx()
 	if err != nil {
 		return err
@@ -212,37 +211,37 @@ func UpdateSite(db *sqlx.DB, siteID int64, updates map[string]any) error {
 }
 
 // DeleteSite deletes a site by ID (cascade via DB foreign keys).
-func DeleteSite(db *sqlx.DB, siteID int64) error {
-	_, err := db.Exec(db.Rebind("DELETE FROM sites WHERE id = ?"), siteID)
+func DeleteSite(db *store.DB, siteID int64) error {
+	_, err := db.Exec("DELETE FROM sites WHERE id = ?", siteID)
 	return err
 }
 
 // ApplySiteStatusSideEffects handles status change side effects for sites.
-func ApplySiteStatusSideEffects(db *sqlx.DB, siteID int64, siteName string, newStatus string) error {
+func ApplySiteStatusSideEffects(db *store.DB, siteID int64, siteName string, newStatus string) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	if newStatus == "disabled" {
 		// Disable all accounts under this site
-		db.Exec(db.Rebind("UPDATE accounts SET status = 'disabled', updated_at = ? WHERE site_id = ?"), now, siteID)
+		db.Exec("UPDATE accounts SET status = 'disabled', updated_at = ? WHERE site_id = ?", now, siteID)
 
 		// Create event
 		msg := fmt.Sprintf("%s disabled; all linked accounts disabled", siteName)
 		db.Exec(
-			db.Rebind(`INSERT INTO events (type, title, message, level, related_id, related_type, created_at)
-			 VALUES ('status', 'Site disabled', ?, 'warning', ?, 'site', ?)`),
+			`INSERT INTO events (type, title, message, level, related_id, related_type, created_at)
+			 VALUES ('status', 'Site disabled', ?, 'warning', ?, 'site', ?)`,
 			msg, siteID, now,
 		)
 	} else {
 		// Enable only previously-disabled accounts
 		db.Exec(
-			db.Rebind("UPDATE accounts SET status = 'active', updated_at = ? WHERE site_id = ? AND status = 'disabled'"),
+			"UPDATE accounts SET status = 'active', updated_at = ? WHERE site_id = ? AND status = 'disabled'",
 			now, siteID,
 		)
 
 		msg := fmt.Sprintf("%s enabled; disabled linked accounts restored to active", siteName)
 		db.Exec(
-			db.Rebind(`INSERT INTO events (type, title, message, level, related_id, related_type, created_at)
-			 VALUES ('status', 'Site enabled', ?, 'info', ?, 'site', ?)`),
+			`INSERT INTO events (type, title, message, level, related_id, related_type, created_at)
+			 VALUES ('status', 'Site enabled', ?, 'info', ?, 'site', ?)`,
 			msg, siteID, now,
 		)
 	}

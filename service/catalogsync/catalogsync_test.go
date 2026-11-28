@@ -34,7 +34,7 @@ func setupCatalogDB(t *testing.T) *store.DB {
 
 func TestManager_StatusReadFailure(t *testing.T) {
 	db := setupCatalogDB(t)
-	manager, err := NewManager(db.DB, Options{})
+	manager, err := NewManager(db, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestManager_StatusReadFailure(t *testing.T) {
 
 func TestStore_EnsureDefaultsSeedsPresetsAndLegacyURL(t *testing.T) {
 	db := setupCatalogDB(t)
-	s := NewStore(db.DB)
+	s := NewStore(db)
 	ctx := context.Background()
 
 	if err := s.EnsureDefaults(ctx, ""); err != nil {
@@ -89,7 +89,7 @@ func TestStore_EnsureDefaultsSeedsPresetsAndLegacyURL(t *testing.T) {
 
 	// Legacy PRICING_CATALOG_URL value becomes the top custom source.
 	db2 := setupCatalogDB(t)
-	s2 := NewStore(db2.DB)
+	s2 := NewStore(db2)
 	if err := s2.EnsureDefaults(ctx, "https://internal.example.com/catalog.json"); err != nil {
 		t.Fatalf("EnsureDefaults legacy: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestStore_EnsureDefaultsSeedsPresetsAndLegacyURL(t *testing.T) {
 
 	// A legacy URL equal to a preset must dedup instead of duplicating.
 	db3 := setupCatalogDB(t)
-	s3 := NewStore(db3.DB)
+	s3 := NewStore(db3)
 	if err := s3.EnsureDefaults(ctx, "https://models.dev/api.json"); err != nil {
 		t.Fatalf("EnsureDefaults dedup: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestStore_EnsureDefaultsSeedsPresetsAndLegacyURL(t *testing.T) {
 
 func TestStore_CRUDAndReposition(t *testing.T) {
 	db := setupCatalogDB(t)
-	s := NewStore(db.DB)
+	s := NewStore(db)
 	ctx := context.Background()
 	if err := s.EnsureDefaults(ctx, ""); err != nil {
 		t.Fatalf("EnsureDefaults: %v", err)
@@ -173,7 +173,7 @@ func TestStore_CRUDAndReposition(t *testing.T) {
 
 func TestStore_StatusAndAutoSyncToggle(t *testing.T) {
 	db := setupCatalogDB(t)
-	s := NewStore(db.DB)
+	s := NewStore(db)
 	ctx := context.Background()
 	if err := s.EnsureDefaults(ctx, ""); err != nil {
 		t.Fatalf("EnsureDefaults: %v", err)
@@ -231,7 +231,7 @@ func TestManager_SyncAllAndSingleSourceMerge(t *testing.T) {
 	}))
 	defer primary.Close()
 
-	manager, err := NewManager(db.DB, Options{
+	manager, err := NewManager(db, Options{
 		Interval:   time.Hour,
 		LegacyURL:  primary.URL, // seeds as top custom source above the presets
 		HTTPClient: testCatalogHTTPClient(),
@@ -281,7 +281,7 @@ func TestManager_SyncAllAndSingleSourceMerge(t *testing.T) {
 	}
 
 	// Persisted status survives a manager rebuild (process restart shape).
-	manager2, err := NewManager(db.DB, Options{Interval: time.Hour, LegacyURL: primary.URL, HTTPClient: testCatalogHTTPClient()})
+	manager2, err := NewManager(db, Options{Interval: time.Hour, LegacyURL: primary.URL, HTTPClient: testCatalogHTTPClient()})
 	if err != nil {
 		t.Fatalf("NewManager rebuild: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestStore_CreateSource_PostgresInsertID(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	s := NewStore(db.DB)
+	s := NewStore(db)
 	ctx := context.Background()
 	enabled := true
 	src, err := s.CreateSource(ctx, SourceInput{

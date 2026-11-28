@@ -101,7 +101,7 @@ func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *
 		router := routing.NewTokenRouter(service.NewProxyRoutingStore(current), &config.Config{TokenRouterCacheTtlMs: 60000}, nil, nil)
 		SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },
 			ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-				return oauth.ResolveDirectCredential(ctx, current.DB, id, proxyURL, force)
+				return oauth.ResolveDirectCredential(ctx, current, id, proxyURL, force)
 			}})
 		r := chi.NewRouter()
 		r.Use(RequestLifecycle(current), auth.ProxyAuth(current))

@@ -62,7 +62,7 @@ func ConfigureProxyUpstream(db *store.DB, cfg *config.Config) error {
 		Executor:       proxy.NewRuntimeExecutor(requestTimeout),
 		ChannelPlugins: channelplugins.New(db),
 		ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
-			return oauth.ResolveDirectCredential(ctx, db.DB, id, proxyURL, force)
+			return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)
 		},
 		// Persist successful/failed proxy attempts (token usage when available).
 		// EnqueueProxyLog routes through the async batch writer when
@@ -153,7 +153,7 @@ func pricingCatalogResolver(cfg *config.Config, db *store.DB) *catalogsync.Manag
 	if pricingCatalogManager != nil {
 		return pricingCatalogManager
 	}
-	manager, err := catalogsync.NewManager(db.DB, catalogsync.Options{
+	manager, err := catalogsync.NewManager(db, catalogsync.Options{
 		Interval:            time.Duration(cfg.PricingCatalogRefreshMin) * time.Minute,
 		LegacyURL:           cfg.PricingCatalogURL,
 		SiteSnapshotSource:  &siteSnapshotSource{db: db},

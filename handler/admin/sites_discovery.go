@@ -105,7 +105,7 @@ func (h *sitesHandler) importSites(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	result, err := service.ImportSites(h.db.DB, items, strategy)
+	result, err := service.ImportSites(h.db, items, strategy)
 	if err != nil {
 		slog.Error("ImportSites failed", "err", err)
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "Import sites failed")

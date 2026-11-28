@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -19,7 +20,7 @@ var commitRefreshPublication = func(tx *sqlx.Tx) error { return tx.Commit() }
 // Retry storage with the captured result, never the issuer. Each attempt fences
 // the same record/family owners and CAS. The retained publication nonce lets a
 // lost commit acknowledgement settle without a second update or token exchange.
-func publishRefreshedCredential(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, changed error, apply func(*sqlx.Tx) error, verify func(context.Context) error) error {
+func publishRefreshedCredential(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, changed error, apply func(*sql.Tx) error, verify func(context.Context) error) error {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -52,7 +53,7 @@ func publishRefreshedCredential(ctx context.Context, family *store.CredentialRef
 	return ErrOAuthRefreshUncertain
 }
 
-func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, apply func(*sqlx.Tx) error) error {
+func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, apply func(*sql.Tx) error) error {
 	var tx *sqlx.Tx
 	var err error
 	if reuse {
@@ -67,7 +68,7 @@ func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefr
 	if err := lease.FenceTx(ctx, tx); err != nil {
 		return err
 	}
-	if err := apply(tx); err != nil {
+	if err := apply(tx.Tx); err != nil {
 		return err
 	}
 	if reuse {
@@ -110,7 +111,7 @@ func refreshFamilyScope(provider, clientID string) (string, error) {
 	return string(data), err
 }
 
-func acquireRefreshFamily(ctx context.Context, db *sqlx.DB, provider, clientID, token string) (*store.CredentialRefreshFamily, error) {
+func acquireRefreshFamily(ctx context.Context, db *store.DB, provider, clientID, token string) (*store.CredentialRefreshFamily, error) {
 	scope, err := refreshFamilyScope(provider, clientID)
 	if err != nil {
 		return nil, err
@@ -121,7 +122,7 @@ func acquireRefreshFamily(ctx context.Context, db *sqlx.DB, provider, clientID, 
 		// consuming itself. Channel settings cannot opt OAuth RTs into this.
 		mode = store.CredentialRefreshReusable
 	}
-	family, err := store.AcquireCredentialRefreshFamily(ctx, db, scope, store.OAuthRefreshFingerprint(scope, token), mode)
+	family, err := store.AcquireCredentialRefreshFamily(ctx, db.DB, scope, store.OAuthRefreshFingerprint(scope, token), mode)
 	if errors.Is(err, store.ErrRefreshUncertain) {
 		return nil, ErrOAuthRefreshUncertain
 	}
@@ -137,7 +138,7 @@ func releaseRefreshFamily(family *store.CredentialRefreshFamily) {
 // The family records only a reference. Read the current credential, verify
 // its fingerprint/client/expiry, then publish into the selected record with
 // its own CAS. A donor's disabled state never re-enables any selected record.
-func refreshFamilyWinner(ctx context.Context, db *sqlx.DB, f *store.CredentialRefreshFamily, provider, accessToken string, force bool) (*TokenSet, error) {
+func refreshFamilyWinner(ctx context.Context, db *store.DB, f *store.CredentialRefreshFamily, provider, accessToken string, force bool) (*TokenSet, error) {
 	if f.Generation == 0 {
 		return nil, nil
 	}
@@ -147,7 +148,7 @@ func refreshFamilyWinner(ctx context.Context, db *sqlx.DB, f *store.CredentialRe
 	switch f.ResultScope {
 	case "direct":
 		var row directCredentialRow
-		err = db.GetContext(ctx, &row, db.Rebind(`SELECT k.secret,k.kind,k.oauth_state,c.provider FROM upstream_credentials k JOIN upstream_channels c ON c.id=k.channel_id WHERE k.id=?`), f.ResultID)
+		err = db.GetContext(ctx, &row, `SELECT k.secret,k.kind,k.oauth_state,c.provider FROM upstream_credentials k JOIN upstream_channels c ON c.id=k.channel_id WHERE k.id=?`, f.ResultID)
 		if err != nil || row.Kind != store.DirectCredentialOAuth || directOAuthProvider(row.Provider) != provider || row.State.Scan(row.RawOAuth) != nil {
 			if f.Retired {
 				return nil, ErrOAuthRefreshUncertain
@@ -161,7 +162,7 @@ func refreshFamilyWinner(ctx context.Context, db *sqlx.DB, f *store.CredentialRe
 		token = &TokenSet{AccessToken: row.Secret, RefreshToken: row.State.RefreshToken, IDToken: row.State.IDToken, AccountID: row.State.AccountID, ProjectID: row.State.ProjectID, TokenExpiresAt: row.State.ExpiresAt}
 	case "account":
 		var account store.Account
-		if db.GetContext(ctx, &account, db.Rebind(`SELECT * FROM accounts WHERE id=?`), f.ResultID) != nil {
+		if db.GetContext(ctx, &account, `SELECT * FROM accounts WHERE id=?`, f.ResultID) != nil {
 			if f.Retired {
 				return nil, ErrOAuthRefreshUncertain
 			}

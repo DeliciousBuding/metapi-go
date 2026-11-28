@@ -147,7 +147,7 @@ func New(db *store.DB, cfg *config.Config, webFS embed.FS) chi.Router {
 		if db != nil {
 			// Load the in-process redirect registry so routing eligibility
 			// and forward rewriting see canonical→actual mappings from boot.
-			service.ReloadRedirectRegistry(context.Background(), db.DB)
+			service.ReloadRedirectRegistry(context.Background(), db)
 			admin.RegisterSitesRoutes(r, db)
 			admin.RegisterGatewayUserRoutes(r, db)
 			admin.RegisterUserBudgetRoutes(r, db)
@@ -175,7 +175,7 @@ func New(db *store.DB, cfg *config.Config, webFS embed.FS) chi.Router {
 			// Read-only multiplier/rate overview.
 			admin.RegisterModelRatesRoutes(r, db)
 			// Model-catalog data source registry + manual/auto sync control.
-			admin.RegisterCatalogSourceRoutes(r, catalogsync.NewStore(db.DB))
+			admin.RegisterCatalogSourceRoutes(r, catalogsync.NewStore(db))
 			// B1: admin write-operation audit log.
 			admin.RegisterAuditLogsRoutes(r, db)
 			// C1: unified recurring-scheduler run history.
