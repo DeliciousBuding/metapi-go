@@ -75,8 +75,12 @@ detection, `handler/proxy → transform/*` for one-way protocol wiring, and the
 `storeAllowedInternalImports` allowlist).
 There are no file-specific cross-layer exemptions. The package boundary test also
 flags unused entries in `storeAllowedInternalImports`. The [coupling gate](coupling_ratchet_test.go)
-rejects direct `sqlx` imports under `handler/...` and any `store.GetDB` reference
-in production Go files throughout the repository, including `cmd/` and `internal/`.
+rejects direct `sqlx` imports across non-transaction layers (`app`, `auth`, `cmd`,
+`config`, `handler/...`, `platform`, `proxy`, `router`, `routing`, `scheduler`,
+`transform`, and migrated `service/*` subpackages), rejects raw `*sqlx.DB` references
+in all production Go files outside `store/` and `internal/pgtest/` (including exported
+`store/` helpers, which must accept `*store.DB`), and rejects any `store.GetDB`
+reference in production Go files throughout the repository, including `cmd/` and `internal/`.
 `cmd/server` passes the database returned by bootstrap to its dependencies.
 Production files must not import `testing` or `net/http/httptest`.
 The rule for adding an exception is: move the import to an allowed edge first;
@@ -130,7 +134,7 @@ load-bearing:
    bearer master token (scripts)
 6. `auth.RequireReauth()` — sensitive operations must re-present the master
    token in `X-Admin-Confirm-Token`
-7. `admin.AuditMiddleware(db.DB)` — audit trail for admin writes
+7. `admin.AuditMiddleware(db)` — audit trail for admin writes
 
 Rate limiting deliberately runs **before** authentication: a rejected login
 consumes the per-IP bucket instead of bypassing it, so credential brute force
@@ -492,7 +496,7 @@ Direct 渠道由多个独立配置维度组成，不将供应商名称当作完�
 ## Related docs
 
 - [`docs/package_boundary_test.go`](package_boundary_test.go) — the executable dependency denylist and the allowlist for `store` imports of internal packages; read this before moving an import
-- [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go) — monotonic coupling gates (`handler/...` direct `sqlx` imports and repository-wide `store.GetDB` prohibition, including `cmd/` and `internal/`)
+- [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go) — coupling gates (direct `sqlx` import prohibition outside transaction-owning `service/` packages, repository-wide `*sqlx.DB` prohibition outside `store/` and `internal/pgtest/`, and repository-wide `store.GetDB` prohibition including `cmd/` and `internal/`)
 - [`docs/api.md`](api.md) — admin API reference index; [`docs/api/routes-inventory.md`](api/routes-inventory.md) is the complete registered `/api` route list, checked against the code by [`docs/api_inventory_parity_test.go`](api_inventory_parity_test.go)
 - [`docs/api/conventions.md`](api/conventions.md) — auth surfaces, error envelope, pagination: read before calling any `/api` route
 - [`docs/api/proxy.md`](api/proxy.md) — the `/v1` data-plane contract
