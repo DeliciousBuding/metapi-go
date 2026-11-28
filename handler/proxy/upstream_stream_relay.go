@@ -7,13 +7,12 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/handler/shared"
 	"github.com/deliciousbuding/metapi-go/proxy"
-	"github.com/deliciousbuding/metapi-go/routing"
 )
 
-func (reply endpointReply) relayStream(
-	w http.ResponseWriter, r *http.Request, ctx *Ctx, cfg *UpstreamConfig,
-	selected *routing.SelectedChannel, upstreamModel, upstreamPath string, retry int, requestID string,
-) {
+func (reply endpointReply) relayStream(w http.ResponseWriter, r *http.Request) {
+	ctx, cfg, selected := reply.ctx, reply.cfg, reply.selected
+	upstreamPath, upstreamModel := reply.upstreamPath, reply.upstreamModel
+	retry, requestID := reply.retry, reply.requestID
 	resp, startedAt, latencyMs := reply.response, reply.startedAt, reply.latencyMs
 	// Always close the upstream body, including early client disconnects.
 	var streamUsage ParsedUsage

@@ -10,7 +10,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/handler/shared"
 	"github.com/deliciousbuding/metapi-go/proxy"
-	"github.com/deliciousbuding/metapi-go/routing"
+
 	"github.com/deliciousbuding/metapi-go/store"
 	messages "github.com/deliciousbuding/metapi-go/transform/anthropic/messages"
 )
@@ -18,17 +18,10 @@ import (
 // endpointAttempt carries the selected channel and its final retry limits into
 // both the transport-error and upstream-response paths.
 type endpointAttempt struct {
-	cfg                          *UpstreamConfig
-	ctx                          *Ctx
-	selected                     *routing.SelectedChannel
-	upstreamModel                string
-	upstreamPath                 string
-	requestID                    string
-	retry                        int
-	maxRetries                   int
-	isLastEndpoint               bool
-	disableCrossProtocolFallback bool
-	startedAt                    time.Time
+	channelAttempt
+	upstreamPath   string
+	isLastEndpoint bool
+	startedAt      time.Time
 }
 
 func (a endpointAttempt) transportFailure(w http.ResponseWriter, r *http.Request, err error, upstreamURL string, firstByteTimeoutMs, latencyMs int64, firstByteLatencyMs *int64, effectiveStream bool) (bool, *pendingUpstreamFailure, bool) {
@@ -163,7 +156,7 @@ func (a endpointAttempt) relayResponse(w http.ResponseWriter, r *http.Request, r
 	}
 	reply := endpointReply{
 		response:           resp,
-		startedAt:          a.startedAt,
+		endpointAttempt:    a,
 		latencyMs:          latencyMs,
 		firstByteLatencyMs: firstByteLatencyMs,
 		aggregatedUsage:    aggregatedUsage,
@@ -171,13 +164,12 @@ func (a endpointAttempt) relayResponse(w http.ResponseWriter, r *http.Request, r
 		expectStreamUsage:  expectStreamUsage,
 		bridgeOptions:      bridgeOptions,
 	}
-	return reply.relay(w, r, a.ctx, a.cfg, a.selected, a.upstreamModel, a.upstreamPath,
-		a.retry, a.maxRetries, a.isLastEndpoint, a.disableCrossProtocolFallback, a.requestID)
+	return reply.relay(w, r)
 }
 
 type endpointReply struct {
+	endpointAttempt
 	response           *http.Response
-	startedAt          time.Time
 	latencyMs          int64
 	firstByteLatencyMs *int64
 	aggregatedUsage    *ParsedUsage

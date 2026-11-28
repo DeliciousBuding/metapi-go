@@ -14,6 +14,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/handler/shared"
 	"github.com/deliciousbuding/metapi-go/internal/channellimit"
 	"github.com/deliciousbuding/metapi-go/internal/upstreamadapter"
+	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
@@ -73,6 +74,25 @@ func directAccountConcurrencyLimit() int {
 	return 0
 }
 
+// channelAttempt is copied into each endpoint candidate. Credential refresh and
+// replay restrictions on one candidate must not mutate its siblings.
+type channelAttempt struct {
+	ctx                                     *Ctx
+	cfg                                     *UpstreamConfig
+	selected                                *routing.SelectedChannel
+	upstreamModel                           string
+	proxyConfig                             *platform.ProxyConfig
+	requestID                               string
+	retry, maxRetries                       int
+	disableCrossProtocolFallback            bool
+	configuredTimeoutMs, firstByteTimeoutMs int64
+}
+
+func (a *channelAttempt) refreshHeaderBudget() {
+	a.ctx.startRetryBudget(time.Duration(a.configuredTimeoutMs) * time.Millisecond)
+	a.firstByteTimeoutMs = a.ctx.remaining(a.configuredTimeoutMs)
+}
+
 // dispatchSelectedUpstream runs steps 7-9 for one selected channel.
 // finished=true means the response was written (success or terminal error).
 // finished=false means the caller should continue the retry loop (optionally
@@ -127,21 +147,39 @@ func dispatchSelectedUpstream(
 	}
 	// Runtime-mutable knobs come from the atomic settings snapshot so a
 	// live settings change applies on the very next request.
-	firstByteTimeoutMs := int64(0)
-	disableCrossProtocolFallback := false
-	if rt := config.RuntimeSafe(); rt != nil {
-		firstByteTimeoutMs = proxy.FirstByteTimeoutMs(rt.ProxyFirstByteTimeoutSec)
-		disableCrossProtocolFallback = rt.DisableCrossProtocolFallback
+	attempt := channelAttempt{
+		cfg: cfg, ctx: ctx, selected: selected, upstreamModel: upstreamModel, proxyConfig: proxyConfig,
+		requestID: requestID, retry: retry, maxRetries: maxRetries,
 	}
-	configuredFirstByteTimeoutMs := firstByteTimeoutMs
-	ctx.startRetryBudget(time.Duration(configuredFirstByteTimeoutMs) * time.Millisecond)
-	firstByteTimeoutMs = ctx.remaining(configuredFirstByteTimeoutMs)
+	if rt := config.RuntimeSafe(); rt != nil {
+		attempt.configuredTimeoutMs = proxy.FirstByteTimeoutMs(rt.ProxyFirstByteTimeoutSec)
+		attempt.disableCrossProtocolFallback = rt.DisableCrossProtocolFallback
+	}
+	attempt.refreshHeaderBudget()
 
-	if ctx.messagesBridgeReplayRequired && disableCrossProtocolFallback {
+	if ctx.messagesBridgeReplayRequired && attempt.disableCrossProtocolFallback {
 		writeMessagesReplayFailure(w, ctx, requestID)
 		return true, nil
 	}
 
+	bodyBytes, contentType, ok := attempt.prepareBody(w, r, upstreamPath)
+	if !ok {
+		return true, nil
+	}
+	if selected.Direct != nil {
+		return attempt.dispatchDirect(w, r, bodyBytes, contentType)
+	}
+	if ctx.Multipart {
+		attempt.disableCrossProtocolFallback = true
+		endpoint := endpointAttempt{channelAttempt: attempt, upstreamPath: upstreamPath, isLastEndpoint: true}
+		finished, pending, _ := endpoint.send(w, r, endpointRequest{body: bodyBytes, contentType: contentType, stream: ctx.IsStream})
+		return finished, pending
+	}
+	return attempt.dispatchSite(w, r, upstreamPath, bodyBytes, contentType)
+}
+
+func (a channelAttempt) prepareBody(w http.ResponseWriter, r *http.Request, upstreamPath string) ([]byte, string, bool) {
+	ctx, selected, upstreamModel := a.ctx, a.selected, a.upstreamModel
 	contentType := "application/json"
 	if proxy.IsDirectMediaPath(upstreamPath) && r.Header.Get("Content-Type") != "" {
 		contentType = r.Header.Get("Content-Type")
@@ -153,10 +191,10 @@ func dispatchSelectedUpstream(
 		if hasDirectMultipartDriver(selected.Direct, upstreamPath) {
 			ctx.directProviderUpload, bodyBytes, err = prepareDirectProviderUpload(r, selected.Direct, upstreamModel)
 			if err != nil {
-				writeJSONErrorWithRequest(w, 400, "Invalid provider multipart metadata", "invalid_request_error", requestID)
-				return true, nil
+				writeJSONErrorWithRequest(w, 400, "Invalid provider multipart metadata", "invalid_request_error", a.requestID)
+				return nil, "", false
 			}
-			return dispatchDirectEndpoint(w, r, ctx, cfg, selected, upstreamModel, proxyConfig, bodyBytes, contentType, firstByteTimeoutMs, configuredFirstByteTimeoutMs, retry, maxRetries, disableCrossProtocolFallback, requestID)
+			return bodyBytes, contentType, true
 		}
 		// Multipart bodies are not multi-protocol rewritten; single-shot only.
 		var bodyReader io.Reader
@@ -164,32 +202,29 @@ func dispatchSelectedUpstream(
 		if selected.Direct != nil {
 			overrides, err = directMultipartOverrides(upstreamModel, selected.Direct.ParamOverride)
 			if err != nil {
-				writeJSONErrorWithRequest(w, 400, err.Error(), "invalid_request_error", requestID)
-				return true, nil
+				writeJSONErrorWithRequest(w, 400, err.Error(), "invalid_request_error", a.requestID)
+				return nil, "", false
 			}
 		}
 		bodyReader, contentType, err = CloneMultipartBody(r, overrides)
 		if err != nil {
 			slog.Warn("multipart upstream body construction failed",
-				"err", err, "path", upstreamPath, "model", upstreamModel, "request_id", requestID, "retry", retry)
-			writeJSONErrorWithRequest(w, 400, "Invalid multipart request body", "invalid_request_error", requestID)
+				"err", err, "path", upstreamPath, "model", upstreamModel, "request_id", a.requestID, "retry", a.retry)
+			writeJSONErrorWithRequest(w, 400, "Invalid multipart request body", "invalid_request_error", a.requestID)
 			observeProxyTerminal(ctx, shared.OutcomeClientError, false, 0)
-			return true, nil
+			return nil, "", false
 		}
 		if bodyReader != nil {
 			bodyBytes, err = io.ReadAll(bodyReader)
 			if err != nil {
 				slog.Warn("multipart upstream body read failed",
-					"err", err, "path", upstreamPath, "request_id", requestID, "retry", retry)
-				writeJSONErrorWithRequest(w, 400, "Invalid multipart request body", "invalid_request_error", requestID)
+					"err", err, "path", upstreamPath, "request_id", a.requestID, "retry", a.retry)
+				writeJSONErrorWithRequest(w, 400, "Invalid multipart request body", "invalid_request_error", a.requestID)
 				observeProxyTerminal(ctx, shared.OutcomeClientError, false, 0)
-				return true, nil
+				return nil, "", false
 			}
 		}
-		if selected.Direct != nil {
-			return dispatchDirectEndpoint(w, r, ctx, cfg, selected, upstreamModel, proxyConfig, bodyBytes, contentType, firstByteTimeoutMs, configuredFirstByteTimeoutMs, retry, maxRetries, disableCrossProtocolFallback, requestID)
-		}
-		return dispatchEndpointAttempt(w, r, ctx, cfg, selected, upstreamModel, proxyConfig, upstreamPath, contentType, bodyBytes, firstByteTimeoutMs, retry, maxRetries, true, requestID)
+		return bodyBytes, contentType, true
 	}
 	bodyBytes = swapModelInJSON(ctx.RawBody, upstreamModel)
 	if bit := proxy.DirectProtocolForPath(upstreamPath); bit == store.DirectProtocolGemini || bit == store.DirectProtocolGeminiEmbeddings {
@@ -201,10 +236,11 @@ func dispatchSelectedUpstream(
 	if mediaRequestPreservesBodyModel(upstreamPath, r.Method) {
 		bodyBytes = ctx.RawBody
 	}
-	if selected.Direct != nil {
-		return dispatchDirectEndpoint(w, r, ctx, cfg, selected, upstreamModel, proxyConfig, bodyBytes, contentType, firstByteTimeoutMs, configuredFirstByteTimeoutMs, retry, maxRetries, disableCrossProtocolFallback, requestID)
-	}
+	return bodyBytes, contentType, true
+}
 
+func (a channelAttempt) dispatchSite(w http.ResponseWriter, r *http.Request, upstreamPath string, bodyBytes []byte, contentType string) (bool, *pendingUpstreamFailure) {
+	ctx, selected, requestID := a.ctx, a.selected, a.requestID
 	// Site protocol preference: responses-only + stream.
 	sitePref := proxy.DetectSiteProtocolPreferenceFromSite(
 		selected.Site.Platform,
@@ -218,12 +254,13 @@ func dispatchSelectedUpstream(
 		return true, nil
 	}
 
-	candidatePaths := resolveUpstreamCandidatePaths(upstreamPath, disableCrossProtocolFallback, sitePref)
+	candidatePaths := resolveUpstreamCandidatePaths(upstreamPath, a.disableCrossProtocolFallback, sitePref)
 	if ctx.messagesBridgeReplayRequired && (len(candidatePaths) < 2 || !isMessagesChatBridge(upstreamPath, candidatePaths[1])) {
 		writeMessagesReplayFailure(w, ctx, requestID)
 		return true, nil
 	}
 	var chatBody []byte
+	var err error
 	var bridgeOptions messages.Options
 	if len(candidatePaths) > 1 && isMessagesChatBridge(upstreamPath, candidatePaths[1]) {
 		// Check fallback eligibility without modifying the native payload. If a
@@ -268,7 +305,7 @@ func dispatchSelectedUpstream(
 			candidateBody = chatBody
 		}
 		upstreamPlatform := selected.Site.Platform
-		attemptBody, sanitizeErr := sanitizeUpstreamJSONBody(candidateBody, upstreamPlatform, path, upstreamModel)
+		attemptBody, sanitizeErr := sanitizeUpstreamJSONBody(candidateBody, upstreamPlatform, path, a.upstreamModel)
 		if sanitizeErr == nil {
 			attemptBody, sanitizeErr = upstreamadapter.PrepareDomesticChatRequest(attemptBody, nativeChatRequestProfile(selected.Site, path))
 		}
@@ -302,12 +339,11 @@ func dispatchSelectedUpstream(
 				attemptBody, expectStreamUsage = applyUpstreamStreamIncludeUsage(attemptBody, upstreamPlatform, path, ctx.IsStream || forcedStream)
 			}
 		}
-		effectiveStream := ctx.IsStream || forcedStream
-		finished, pending, cont := dispatchEndpointAttemptWithContinue(
-			w, r, ctx, cfg, selected, upstreamModel, proxyConfig,
-			path, contentType, attemptBody, firstByteTimeoutMs,
-			retry, maxRetries, isLast, disableCrossProtocolFallback, effectiveStream, expectStreamUsage, requestID, bridgeOptions,
-		)
+		endpoint := endpointAttempt{channelAttempt: a, upstreamPath: path, isLastEndpoint: isLast}
+		finished, pending, cont := endpoint.send(w, r, endpointRequest{
+			body: attemptBody, contentType: contentType, stream: ctx.IsStream || forcedStream,
+			expectStreamUsage: expectStreamUsage, bridgeOptions: bridgeOptions,
+		})
 		if finished {
 			return true, nil
 		}
@@ -318,8 +354,7 @@ func dispatchSelectedUpstream(
 			// Transport errors keep sharing the remaining header budget; HTTP
 			// answers and timeout-authorized protocol fallbacks clear the prior
 			// deadline first so the fallback endpoint gets a real header wait.
-			ctx.startRetryBudget(time.Duration(configuredFirstByteTimeoutMs) * time.Millisecond)
-			firstByteTimeoutMs = ctx.remaining(configuredFirstByteTimeoutMs)
+			a.refreshHeaderBudget()
 			continue
 		}
 		// Channel-level retry or terminal pending for outer loop.
@@ -329,7 +364,7 @@ func dispatchSelectedUpstream(
 		lastPending.recordFirstFailure(ctx)
 		return false, lastPending
 	}
-	if retry < maxRetries {
+	if a.retry < a.maxRetries {
 		return false, jsonPendingUpstreamFailure(http.StatusBadGateway, "Upstream request failed", "upstream_error")
 	}
 	writeJSONErrorWithRequest(w, 502, "Upstream request failed", "upstream_error", requestID)
