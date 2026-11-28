@@ -104,7 +104,7 @@ func MaintainArchivedVersions(ctx context.Context, db *store.DB, plan Maintenanc
 		return result, nil
 	}
 	for _, row := range captures {
-		deleted, err := tx.ExecContext(ctx, tx.Rebind(`DELETE FROM proxy_video_tasks WHERE id=? AND public_id=? AND upstream_video_id='' AND direct_identity=?`), row.RowID, row.ID, row.Identity)
+		deleted, err := tx.ExecContext(ctx, `DELETE FROM proxy_video_tasks WHERE id=? AND public_id=? AND upstream_video_id='' AND direct_identity=?`, row.RowID, row.ID, row.Identity)
 		if err != nil {
 			return MaintenanceResult{}, err
 		}
@@ -114,7 +114,7 @@ func MaintainArchivedVersions(ctx context.Context, db *store.DB, plan Maintenanc
 		}
 	}
 	for _, selected := range plan.Archives {
-		deleted, err := tx.ExecContext(ctx, tx.Rebind(`DELETE FROM channel_plugin_versions WHERE plugin_key=? AND fingerprint=?`), selected.Key, selected.Fingerprint)
+		deleted, err := tx.ExecContext(ctx, `DELETE FROM channel_plugin_versions WHERE plugin_key=? AND fingerprint=?`, selected.Key, selected.Fingerprint)
 		if err != nil {
 			return MaintenanceResult{}, err
 		}
@@ -235,7 +235,7 @@ func loadMaintenanceCapture(ctx context.Context, tx store.RowGetter, id string, 
 		// serializes with confirmation, which does not take the catalog lock.
 		query = `UPDATE proxy_video_tasks SET public_id=public_id WHERE public_id=? AND upstream_video_id='' AND site_url='' AND token_value='' RETURNING id,public_id,direct_identity,accounting_state,requested_model,actual_model,channel_id,account_id,owner,status_snapshot,upstream_response_meta,last_upstream_status,last_polled_at,created_at,updated_at`
 	}
-	if err := tx.GetContext(ctx, &row, tx.Rebind(query), id); err != nil {
+	if err := tx.GetContext(ctx, &row, query, id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return row, ref, ErrMaintenanceCapture
 		}

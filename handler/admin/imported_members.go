@@ -46,7 +46,7 @@ func (h *importedUpstreamHandler) updateMember(w http.ResponseWriter, r *http.Re
 	var order store.DirectProtocolOrder
 	var conditions store.DirectAssociationConditions
 	var protocols int
-	if err = tx.QueryRowxContext(r.Context(), tx.Rebind(query), id).Scan(&priority, &weight, &order, &conditions, &protocols); err != nil {
+	if err = tx.QueryRowxContext(r.Context(), query, id).Scan(&priority, &weight, &order, &conditions, &protocols); err != nil {
 		importedReadError(w, err)
 		return
 	}
@@ -75,7 +75,7 @@ func (h *importedUpstreamHandler) updateMember(w http.ResponseWriter, r *http.Re
 			}
 		}
 	}
-	if _, err = tx.ExecContext(r.Context(), tx.Rebind(`UPDATE upstream_group_items SET priority=?,weight=?,protocol_order=? WHERE id=?`), priority, weight, order, id); err != nil {
+	if _, err = tx.ExecContext(r.Context(), `UPDATE upstream_group_items SET priority=?,weight=?,protocol_order=? WHERE id=?`, priority, weight, order, id); err != nil {
 		importedWriteError(w, err)
 		return
 	}

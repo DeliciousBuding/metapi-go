@@ -8,8 +8,6 @@ import (
 	"errors"
 	"math"
 	"strings"
-
-	"github.com/jmoiron/sqlx"
 )
 
 var (
@@ -168,18 +166,18 @@ func AcquireCredentialRefreshFamily(ctx context.Context, db *DB, provider, finge
 	var familyID string
 	// Write before reading: upgrading a stale SQLite read snapshot to a
 	// writer can otherwise fail when two first-use records race to initialize.
-	if _, err = tx.ExecContext(ctx, db.Rebind(`INSERT INTO credential_refresh_families(id,provider,current_fingerprint) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`), fingerprint, provider, fingerprint); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO credential_refresh_families(id,provider,current_fingerprint) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, fingerprint, provider, fingerprint); err != nil {
 		return nil, ErrRefreshFamilyChanged
 	}
-	if _, err = tx.ExecContext(ctx, db.Rebind(`INSERT INTO credential_refresh_aliases(fingerprint,family_id) VALUES(?,?) ON CONFLICT(fingerprint) DO NOTHING`), fingerprint, fingerprint); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO credential_refresh_aliases(fingerprint,family_id) VALUES(?,?) ON CONFLICT(fingerprint) DO NOTHING`, fingerprint, fingerprint); err != nil {
 		return nil, ErrRefreshFamilyChanged
 	}
-	if err = tx.GetContext(ctx, &familyID, db.Rebind(`SELECT family_id FROM credential_refresh_aliases WHERE fingerprint=?`), fingerprint); err != nil {
+	if err = tx.GetContext(ctx, &familyID, `SELECT family_id FROM credential_refresh_aliases WHERE fingerprint=?`, fingerprint); err != nil {
 		return nil, ErrRefreshFamilyChanged
 	}
 	// A rotation may already own this alias. Remove only our temporary orphan.
 	if familyID != fingerprint {
-		if _, err = tx.ExecContext(ctx, db.Rebind(`DELETE FROM credential_refresh_families WHERE id=? AND NOT EXISTS(SELECT 1 FROM credential_refresh_aliases WHERE family_id=?)`), fingerprint, fingerprint); err != nil {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM credential_refresh_families WHERE id=? AND NOT EXISTS(SELECT 1 FROM credential_refresh_aliases WHERE family_id=?)`, fingerprint, fingerprint); err != nil {
 			return nil, ErrRefreshFamilyChanged
 		}
 	}
@@ -221,7 +219,7 @@ func (f *CredentialRefreshFamily) resumeReusable(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_families SET state='active',attempt_id='' WHERE id=?`), f.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE credential_refresh_families SET state='active',attempt_id='' WHERE id=?`, f.ID); err != nil {
 		return ErrRefreshUncertain
 	}
 	if err := tx.Commit(); err != nil {
@@ -233,13 +231,13 @@ func (f *CredentialRefreshFamily) resumeReusable(ctx context.Context) error {
 
 func (f *CredentialRefreshFamily) Release() error { return f.lease.Release() }
 
-func (f *CredentialRefreshFamily) currentTx(ctx context.Context, state string) (*sqlx.Tx, error) {
+func (f *CredentialRefreshFamily) currentTx(ctx context.Context, state string) (*Tx, error) {
 	tx, err := f.lease.BeginFencedTx(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_families SET generation=generation
-		WHERE id=? AND generation=? AND current_fingerprint=? AND state=? AND attempt_id=?`),
+	result, err := tx.ExecContext(ctx, `UPDATE credential_refresh_families SET generation=generation
+		WHERE id=? AND generation=? AND current_fingerprint=? AND state=? AND attempt_id=?`,
 		f.ID, f.Generation, f.CurrentFingerprint, state, f.AttemptID)
 	if err != nil {
 		_ = tx.Rollback()
@@ -263,7 +261,7 @@ func (f *CredentialRefreshFamily) Begin(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_families SET state='refreshing',attempt_id=? WHERE id=?`), f.lease.owner, f.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE credential_refresh_families SET state='refreshing',attempt_id=? WHERE id=?`, f.lease.owner, f.ID); err != nil {
 		return ErrRefreshFamilyChanged
 	}
 	if err := tx.Commit(); err != nil {
@@ -273,22 +271,22 @@ func (f *CredentialRefreshFamily) Begin(ctx context.Context) error {
 	return nil
 }
 
-func (f *CredentialRefreshFamily) BeginPublication(ctx context.Context) (*sqlx.Tx, error) {
+func (f *CredentialRefreshFamily) BeginPublication(ctx context.Context) (*Tx, error) {
 	if !f.started {
 		return nil, ErrRefreshFamilyChanged
 	}
 	return f.currentTx(ctx, "refreshing")
 }
 
-func (f *CredentialRefreshFamily) BeginReuse(ctx context.Context) (*sqlx.Tx, error) {
+func (f *CredentialRefreshFamily) BeginReuse(ctx context.Context) (*Tx, error) {
 	return f.currentTx(ctx, "active")
 }
 
-func (f *CredentialRefreshFamily) PointResultTx(ctx context.Context, tx *sqlx.Tx, scope string, id int64) error {
+func (f *CredentialRefreshFamily) PointResultTx(ctx context.Context, tx *Tx, scope string, id int64) error {
 	if (scope != "account" && scope != "direct") || id <= 0 {
 		return ErrRefreshFamilyChanged
 	}
-	_, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_families SET result_scope=?,result_id=?,attempt_id=? WHERE id=?`), scope, id, f.lease.owner, f.ID)
+	_, err := tx.ExecContext(ctx, `UPDATE credential_refresh_families SET result_scope=?,result_id=?,attempt_id=? WHERE id=?`, scope, id, f.lease.owner, f.ID)
 	if err != nil {
 		return ErrRefreshFamilyChanged
 	}
@@ -297,27 +295,27 @@ func (f *CredentialRefreshFamily) PointResultTx(ctx context.Context, tx *sqlx.Tx
 
 // FinishTx publishes the new namespace in the same transaction as credentials.
 // An already-owned/retired alias is never silently rebound to another family.
-func (f *CredentialRefreshFamily) FinishTx(ctx context.Context, tx *sqlx.Tx, nextFingerprint, scope string, id int64) error {
+func (f *CredentialRefreshFamily) FinishTx(ctx context.Context, tx *Tx, nextFingerprint, scope string, id int64) error {
 	if !validRefreshFingerprint(nextFingerprint) || !f.started || (scope != "account" && scope != "direct") || id <= 0 {
 		return ErrRefreshFamilyChanged
 	}
 	if nextFingerprint != f.Fingerprint {
-		result, err := tx.ExecContext(ctx, f.db.Rebind(`INSERT INTO credential_refresh_aliases(fingerprint,family_id,generation,retired) VALUES(?,?,?,?) ON CONFLICT(fingerprint) DO NOTHING`), nextFingerprint, f.ID, f.Generation+1, false)
+		result, err := tx.ExecContext(ctx, `INSERT INTO credential_refresh_aliases(fingerprint,family_id,generation,retired) VALUES(?,?,?,?) ON CONFLICT(fingerprint) DO NOTHING`, nextFingerprint, f.ID, f.Generation+1, false)
 		if err != nil {
 			return ErrRefreshFamilyChanged
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return ErrRefreshFamilyChanged
 		}
-		if _, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_aliases SET retired=? WHERE fingerprint=? AND family_id=?`), true, f.Fingerprint, f.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE credential_refresh_aliases SET retired=? WHERE fingerprint=? AND family_id=?`, true, f.Fingerprint, f.ID); err != nil {
 			return ErrRefreshFamilyChanged
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_aliases SET generation=? WHERE fingerprint=? AND family_id=?`), f.Generation+1, f.Fingerprint, f.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE credential_refresh_aliases SET generation=? WHERE fingerprint=? AND family_id=?`, f.Generation+1, f.Fingerprint, f.ID); err != nil {
 			return ErrRefreshFamilyChanged
 		}
 	}
-	if _, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_families SET current_fingerprint=?,generation=?,state='active',attempt_id=?,result_scope=?,result_id=? WHERE id=?`), nextFingerprint, f.Generation+1, f.lease.owner, scope, id, f.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE credential_refresh_families SET current_fingerprint=?,generation=?,state='active',attempt_id=?,result_scope=?,result_id=? WHERE id=?`, nextFingerprint, f.Generation+1, f.lease.owner, scope, id, f.ID); err != nil {
 		return ErrRefreshFamilyChanged
 	}
 	return nil
@@ -355,7 +353,7 @@ func (f *CredentialRefreshFamily) Fail(ctx context.Context, definite bool) error
 	if definite {
 		state, attempt = "active", ""
 	}
-	if _, err := tx.ExecContext(ctx, f.db.Rebind(`UPDATE credential_refresh_families SET state=?,attempt_id=? WHERE id=?`), state, attempt, f.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE credential_refresh_families SET state=?,attempt_id=? WHERE id=?`, state, attempt, f.ID); err != nil {
 		return ErrRefreshUncertain
 	}
 	if err := tx.Commit(); err != nil {

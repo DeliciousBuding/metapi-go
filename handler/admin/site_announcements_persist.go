@@ -30,7 +30,7 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 		return
 	}
 	var announcementID int64
-	insertErr := tx.QueryRowx(tx.Rebind(`
+	insertErr := tx.QueryRowx(`
 				INSERT INTO site_announcements (
 					site_id, platform, source_key, title, content, level, source_url,
 					starts_at, ends_at, upstream_created_at, upstream_updated_at,
@@ -38,7 +38,7 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (site_id, source_key) DO NOTHING
 				RETURNING id
-			`),
+			`,
 		site.ID,
 		site.Platform,
 		sourceKey,
@@ -67,7 +67,7 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 		if db.Dialect == store.DialectPostgres {
 			query += " FOR UPDATE"
 		}
-		if err := tx.Get(&previous, tx.Rebind(query), site.ID, sourceKey); err != nil {
+		if err := tx.Get(&previous, query, site.ID, sourceKey); err != nil {
 			_ = tx.Rollback()
 			recordSiteAnnouncementFailure(result, site.ID, site.Name, "load previous version", err)
 			return
@@ -82,13 +82,13 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 			}
 			firstSeenAt, readAt, dismissedAt = seenAt, nil, nil
 		}
-		updateResult, updateErr := tx.Exec(tx.Rebind(`
+		updateResult, updateErr := tx.Exec(`
 					UPDATE site_announcements
 					SET platform = ?, title = ?, content = ?, level = ?, source_url = ?,
 					    starts_at = ?, ends_at = ?, upstream_created_at = ?, upstream_updated_at = ?,
 					    last_seen_at = ?, raw_payload = ?, first_seen_at = ?, read_at = ?, dismissed_at = ?
 					WHERE site_id = ? AND source_key = ?
-				`),
+				`,
 			site.Platform,
 			announcement.Title,
 			announcement.Content,
@@ -131,10 +131,10 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 
 	title := "Site announcement: " + site.Name
 	message := buildAnnouncementMessage(announcement)
-	if _, eventErr := tx.Exec(tx.Rebind(`
+	if _, eventErr := tx.Exec(`
 				INSERT INTO events (type, title, message, level, related_id, related_type, created_at, read)
 				VALUES ('site_notice', ?, ?, ?, ?, 'site_announcement', ?, ?)
-			`), title, message, defaultLevel(announcement.Level), announcementID, seenAt, false); eventErr != nil {
+			`, title, message, defaultLevel(announcement.Level), announcementID, seenAt, false); eventErr != nil {
 		_ = tx.Rollback()
 		recordSiteAnnouncementFailure(result, site.ID, site.Name, "event", eventErr)
 		return

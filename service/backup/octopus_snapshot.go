@@ -61,11 +61,11 @@ func octopusSourceEntities(d *OctopusV5Dump) []octopusSourceEntity {
 // Both preview (DB) and commit (transaction) use the same source-ID comparison.
 func octopusRemovals(reader interface {
 	Select(any, string, ...any) error
-}, db *store.DB, d *OctopusV5Dump, origin string) ([]octopusRemoval, error) {
+}, d *OctopusV5Dump, origin string) ([]octopusRemoval, error) {
 	var removed []octopusRemoval
 	for _, entity := range octopusSourceEntities(d) {
 		var mappings []octopusRemovedMapping
-		if err := reader.Select(&mappings, db.Rebind(`SELECT source_id,target_id FROM external_source_ids WHERE origin_key=? AND entity_type=? ORDER BY source_id`), origin, entity.kind); err != nil {
+		if err := reader.Select(&mappings, `SELECT source_id,target_id FROM external_source_ids WHERE origin_key=? AND entity_type=? ORDER BY source_id`, origin, entity.kind); err != nil {
 			return nil, err
 		}
 		for _, mapping := range mappings {
@@ -87,7 +87,7 @@ func addOctopusRemovalPreview(db *store.DB, d *OctopusV5Dump, origin string, pre
 		return err
 	}
 	defer tx.Rollback()
-	plan, err := octopusDeletionPlan(tx, db, d, origin)
+	plan, err := octopusDeletionPlan(tx, d, origin)
 	if err != nil {
 		return err
 	}

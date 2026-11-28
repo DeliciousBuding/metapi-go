@@ -2,12 +2,11 @@ package oauth
 
 import (
 	"context"
-	"github.com/deliciousbuding/metapi-go/internal/gcpsa"
 	"strings"
 
+	"github.com/deliciousbuding/metapi-go/internal/gcpsa"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 type DirectCredentialCreate struct {
@@ -29,7 +28,7 @@ func CreateDirectCredential(ctx context.Context, db *store.DB, channelID int64, 
 		return DirectCredentialSummary{}, ErrInvalidDirectCredential
 	}
 	out := DirectCredentialSummary{Name: in.Name, Enabled: in.Enabled, Ownership: "native"}
-	err := upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := upstream.Write(ctx, db, func(tx *store.Tx) error {
 		var channel struct {
 			Provider  string                `db:"provider"`
 			Endpoints store.DirectEndpoints `db:"endpoint_config"`
@@ -38,7 +37,7 @@ func CreateDirectCredential(ctx context.Context, db *store.DB, channelID int64, 
 		if tx.DriverName() == "pgx" {
 			query += " FOR UPDATE"
 		}
-		if err := tx.GetContext(ctx, &channel, tx.Rebind(query), channelID); err != nil {
+		if err := tx.GetContext(ctx, &channel, query, channelID); err != nil {
 			return err
 		}
 		secret, kind, state, gcpMaterial, err := directCredentialMaterial(channel.Provider, channel.Endpoints, in.Kind, in.APIKey, in.OAuth, in.GCPServiceAccount)
@@ -53,7 +52,7 @@ func CreateDirectCredential(ctx context.Context, db *store.DB, channelID int64, 
 			return err
 		}
 		if gcpMaterial != "" {
-			_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE upstream_credentials SET gcp_service_account=? WHERE id=?"), gcpMaterial, out.ID)
+			_, err = tx.ExecContext(ctx, "UPDATE upstream_credentials SET gcp_service_account=? WHERE id=?", gcpMaterial, out.ID)
 		}
 		return err
 	})

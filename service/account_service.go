@@ -85,7 +85,7 @@ func UpdateAccountFields(db accountQueryExecer, accountID int64, updates map[str
 // UpdateAccountFieldsTx is the transaction variant of UpdateAccountFields. Use
 // it within the same transaction that read-locked the account row so the
 // read-merge-write of extra_config commits atomically (no lost updates).
-func UpdateAccountFieldsTx(tx *sqlx.Tx, accountID int64, updates map[string]any) error {
+func UpdateAccountFieldsTx(tx *store.Tx, accountID int64, updates map[string]any) error {
 	return updateAccountFieldsOn(tx, accountID, updates)
 }
 
@@ -133,7 +133,7 @@ type AccountListFilter struct {
 func ListAccountsWithSitesPaginated(db *store.DB, limit, offset int, filter AccountListFilter) ([]map[string]any, int64, error) {
 	where, args := buildAccountListFilter(filter)
 
-	rows, err := db.Queryx(
+	rows, err := db.QueryxIn(
 		`SELECT a.*, s.id as site_id_val, s.name as site_name, s.url as site_url,
 		        s.platform as site_platform, s.status as site_status
 		 FROM accounts a INNER JOIN sites s ON a.site_id = s.id`+where+`
@@ -147,7 +147,7 @@ func ListAccountsWithSitesPaginated(db *store.DB, limit, offset int, filter Acco
 	result, scanErr := scanAccountOverviewRows(rows)
 
 	var total int64
-	if err := db.Get(&total,
+	if err := db.GetIn(&total,
 		`SELECT COUNT(*) FROM accounts a INNER JOIN sites s ON a.site_id = s.id`+where, args...); err != nil {
 		return result, 0, err
 	}
@@ -190,18 +190,12 @@ func buildAccountListFilter(filter AccountListFilter) (string, []any) {
 		args = append(args, pattern, pattern, pattern, pattern)
 	}
 	if len(filter.Statuses) > 0 {
-		query, inArgs, err := sqlx.In(`a.status IN (?)`, filter.Statuses)
-		if err == nil && len(inArgs) > 0 {
-			clauses = append(clauses, query)
-			args = append(args, inArgs...)
-		}
+		clauses = append(clauses, `a.status IN (?)`)
+		args = append(args, filter.Statuses)
 	}
 	if len(filter.SiteIDs) > 0 {
-		query, inArgs, err := sqlx.In(`a.site_id IN (?)`, filter.SiteIDs)
-		if err == nil && len(inArgs) > 0 {
-			clauses = append(clauses, query)
-			args = append(args, inArgs...)
-		}
+		clauses = append(clauses, `a.site_id IN (?)`)
+		args = append(args, filter.SiteIDs)
 	}
 	if len(clauses) == 0 {
 		return "", nil

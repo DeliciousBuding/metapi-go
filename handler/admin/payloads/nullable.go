@@ -13,8 +13,7 @@ import (
 //	null           → clear the override (store NULL / inherit global default)
 //	true / false   → store the explicit per-row override
 //
-// Fields should be declared as *NullableBool with omitempty so a missing
-// JSON key leaves the pointer nil. Used by sites.resinEnabled / useUtls
+// Use a value field so explicit null reaches UnmarshalJSON. Used by sites.resinEnabled / useUtls
 // (z.boolean().nullable() on the frontend).
 type NullableBool struct {
 	Value   bool
@@ -35,4 +34,15 @@ func (n *NullableBool) UnmarshalJSON(data []byte) error {
 	}
 	n.Value = value
 	return nil
+}
+
+// SetIfPresent applies a supplied override, including an explicit null.
+func (n NullableBool) SetIfPresent(fields map[string]any, key string) {
+	if n.Present {
+		if n.Null {
+			fields[key] = nil
+		} else {
+			fields[key] = n.Value
+		}
+	}
 }

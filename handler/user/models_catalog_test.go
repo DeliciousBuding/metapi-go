@@ -14,7 +14,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/pricingcatalog"
 	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func TestUserModelReferencePricePreservesFreeUnknownAndSafeMetadata(t *testing.T) {
@@ -158,7 +157,7 @@ func createUserModelDirectRoute(t *testing.T, db *store.DB, name string, endpoin
 	t.Helper()
 	ctx := t.Context()
 	var grantID int64
-	err := upstream.Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := upstream.Write(ctx, db, func(tx *store.Tx) error {
 		channelID, err := upstream.InsertNative(ctx, tx, "channels", name, "generic", "private-provider", true, "https://private-source.invalid", endpoints, "", "", "", false, "", "", "", "")
 		if err != nil {
 			return err

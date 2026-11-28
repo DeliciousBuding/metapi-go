@@ -10,7 +10,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 func TestOAuthPublicationRecoversStorageFailureWithoutReexchange(t *testing.T) {
@@ -68,7 +67,7 @@ func TestOAuthPublicationRecoversStorageFailureWithoutReexchange(t *testing.T) {
 						}
 					}
 					originalCommit := commitRefreshPublication
-					commitRefreshPublication = func(tx *sqlx.Tx) error {
+					commitRefreshPublication = func(tx *store.Tx) error {
 						if commits.Add(1) == 1 {
 							if acknowledgementLost {
 								if err := tx.Commit(); err != nil {

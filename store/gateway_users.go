@@ -131,8 +131,8 @@ func (s *GatewayUserStore) CreateUser(ctx context.Context, username, displayName
 	defer func() { _ = tx.Rollback() }()
 	now := gatewayUserNow()
 	if groupID == 0 {
-		if _, err := tx.ExecContext(ctx, s.db.Rebind(`INSERT INTO gateway_user_groups (slug, name, enabled, created_at, updated_at)
-			VALUES ('default', '默认分组', TRUE, ?, ?) ON CONFLICT (slug) DO NOTHING`), now, now); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO gateway_user_groups (slug, name, enabled, created_at, updated_at)
+			VALUES ('default', '默认分组', TRUE, ?, ?) ON CONFLICT (slug) DO NOTHING`, now, now); err != nil {
 			return GatewayUser{}, err
 		}
 		if err := tx.GetContext(ctx, &groupID, `SELECT id FROM gateway_user_groups WHERE slug = 'default'`); err != nil {
@@ -140,8 +140,8 @@ func (s *GatewayUserStore) CreateUser(ctx context.Context, username, displayName
 		}
 	}
 	var row GatewayUser
-	if err := tx.GetContext(ctx, &row, s.db.Rebind(`INSERT INTO gateway_users (username, display_name, group_id, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?) RETURNING *`), username, displayName, groupID, enabled, now, now); err != nil {
+	if err := tx.GetContext(ctx, &row, `INSERT INTO gateway_users (username, display_name, group_id, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?) RETURNING *`, username, displayName, groupID, enabled, now, now); err != nil {
 		return GatewayUser{}, err
 	}
 	if err := tx.Commit(); err != nil {

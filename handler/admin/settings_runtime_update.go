@@ -135,7 +135,6 @@ func applyBoolSettingDB(db *store.DB, body map[string]any, key string, dbKey str
 }
 
 type settingExecer interface {
-	Rebind(string) string
 	Exec(string, ...any) (sql.Result, error)
 }
 
@@ -149,8 +148,8 @@ func upsertSettingDB(db settingExecer, key string, value any) error {
 	if err != nil {
 		return fmt.Errorf("settings: marshal %q: %w", key, err)
 	}
-	query := db.Rebind(`INSERT INTO settings (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+	query := `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	if _, err := db.Exec(query, key, string(jsonValue)); err != nil {
 		return fmt.Errorf("settings: upsert %q: %w", key, err)
 	}

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -62,11 +63,10 @@ func ImportTSV21(db *store.DB, raw []byte) (*TSV21ImportResult, error) {
 	return result, nil
 }
 
-// tsV21Conn is satisfied by both *store.DB and *sqlx.Tx; every statement goes
-// through Rebind so ? placeholders work on PostgreSQL as well as SQLite.
+// tsV21Conn is satisfied by the pool and the import transaction.
 type tsV21Conn interface {
 	rowQueryer
-	Rebind(query string) string
+	QueryContextIn(context.Context, string, ...any) (*sql.Rows, error)
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
@@ -193,7 +193,7 @@ func importTSV21TableRows(conn tsV21Conn, table string, rows []map[string]any) (
 			strings.Join(quotedColumns, ", "),
 			strings.Join(placeholders, ", "),
 		)
-		result, err := conn.Exec(conn.Rebind(query), values...)
+		result, err := conn.Exec(query, values...)
 		if err != nil {
 			return 0, fmt.Errorf("insert row: %w", err)
 		}
@@ -205,7 +205,7 @@ func importTSV21TableRows(conn tsV21Conn, table string, rows []map[string]any) (
 
 func tsV21TableColumns(conn tsV21Conn, table string) (map[string]bool, error) {
 	query := fmt.Sprintf("SELECT * FROM %s LIMIT 0", quoteIdentifier(table))
-	rows, err := conn.Queryx(conn.Rebind(query))
+	rows, err := conn.Queryx(query)
 	if err != nil {
 		return nil, fmt.Errorf("read table columns: %w", err)
 	}
@@ -236,16 +236,8 @@ func tsV21QueryExistingPKs(conn tsV21Conn, table, pkColumn string, values []stri
 		if end > len(values) {
 			end = len(values)
 		}
-		chunk := values[start:end]
-		placeholders := make([]string, len(chunk))
-		args := make([]any, len(chunk))
-		for i, value := range chunk {
-			placeholders[i] = "?"
-			args[i] = value
-		}
-		query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (%s)",
-			quoteIdentifier(pkColumn), quoteIdentifier(table), quoteIdentifier(pkColumn), strings.Join(placeholders, ","))
-		rows, err := conn.Queryx(conn.Rebind(query), args...)
+		query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (?)", quoteIdentifier(pkColumn), quoteIdentifier(table), quoteIdentifier(pkColumn))
+		rows, err := conn.QueryContextIn(context.Background(), query, values[start:end])
 		if err != nil {
 			return out
 		}

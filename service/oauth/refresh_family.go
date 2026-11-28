@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -10,17 +9,16 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // The commit boundary may lose its acknowledgement after the database has
 // committed. Tests inject that external outcome, not the publication logic.
-var commitRefreshPublication = func(tx *sqlx.Tx) error { return tx.Commit() }
+var commitRefreshPublication = func(tx *store.Tx) error { return tx.Commit() }
 
 // Retry storage with the captured result, never the issuer. Each attempt fences
 // the same record/family owners and CAS. The retained publication nonce lets a
 // lost commit acknowledgement settle without a second update or token exchange.
-func publishRefreshedCredential(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, changed error, apply func(*sql.Tx) error, verify func(context.Context) error) error {
+func publishRefreshedCredential(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, changed error, apply func(*store.Tx) error, verify func(context.Context) error) error {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -53,8 +51,8 @@ func publishRefreshedCredential(ctx context.Context, family *store.CredentialRef
 	return ErrOAuthRefreshUncertain
 }
 
-func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, apply func(*sql.Tx) error) error {
-	var tx *sqlx.Tx
+func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, apply func(*store.Tx) error) error {
+	var tx *store.Tx
 	var err error
 	if reuse {
 		tx, err = family.BeginReuse(ctx)
@@ -68,7 +66,7 @@ func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefr
 	if err := lease.FenceTx(ctx, tx); err != nil {
 		return err
 	}
-	if err := apply(tx.Tx); err != nil {
+	if err := apply(tx); err != nil {
 		return err
 	}
 	if reuse {

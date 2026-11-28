@@ -258,7 +258,6 @@ func buildCronItem(task, v2Key, legacyKey string, settings map[string]string) (M
 }
 
 type scheduleWriter interface {
-	Rebind(string) string
 	Exec(string, ...any) (sql.Result, error)
 }
 
@@ -267,8 +266,8 @@ func upsertScheduleTx(tx scheduleWriter, key string, value any) error {
 	if err != nil {
 		return fmt.Errorf("marshal %q: %w", key, err)
 	}
-	query := tx.Rebind(`INSERT INTO settings (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+	query := `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	if _, err := tx.Exec(query, key, string(jsonValue)); err != nil {
 		return fmt.Errorf("upsert %q: %w", key, err)
 	}

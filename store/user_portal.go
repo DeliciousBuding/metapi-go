@@ -53,7 +53,7 @@ func (s *GatewayUserStore) ListOwnKeys(ctx context.Context, userID int64) ([]Use
 	if err := s.available(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryxContext(ctx, s.db.Rebind(`SELECT `+userKeyColumns+` FROM downstream_api_keys WHERE key_owner_type='user' AND owner_user_id=? ORDER BY id`), userID)
+	rows, err := s.db.QueryxContext(ctx, `SELECT `+userKeyColumns+` FROM downstream_api_keys WHERE key_owner_type='user' AND owner_user_id=? ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,10 +79,10 @@ func (s *GatewayUserStore) CreateOwnKey(ctx context.Context, userID int64, name,
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	// Ownership and current account validity are checked inside the INSERT.
-	return scanUserKey(s.db.QueryRowxContext(ctx, s.db.Rebind(`INSERT INTO downstream_api_keys
+	return scanUserKey(s.db.QueryRowxContext(ctx, `INSERT INTO downstream_api_keys
 		(key_owner_type,owner_user_id,name,key,supported_models,expires_at,max_cost,max_requests,enabled,created_at,updated_at)
 		SELECT 'user',u.id,?,?,?,?,?,?,TRUE,?,? FROM gateway_users u JOIN gateway_user_groups g ON g.id=u.group_id
-		WHERE u.id=? AND u.enabled=TRUE AND g.enabled=TRUE RETURNING `+userKeyColumns), name, key, string(encoded), expires, maxCost, maxRequests, now, now, userID))
+		WHERE u.id=? AND u.enabled=TRUE AND g.enabled=TRUE RETURNING `+userKeyColumns, name, key, string(encoded), expires, maxCost, maxRequests, now, now, userID))
 }
 
 // RotateOwnKey replaces only the secret of an existing caller-owned Key. Its
@@ -100,12 +100,12 @@ func (s *GatewayUserStore) RotateOwnKey(ctx context.Context, userID, keyID int64
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	// Recheck current ownership/account state inside the write, rather than
 	// relying solely on the earlier session read. A disabled Key stays disabled.
-	item, err := scanUserKey(tx.QueryRowxContext(ctx, s.db.Rebind(`UPDATE downstream_api_keys
+	item, err := scanUserKey(tx.QueryRowxContext(ctx, `UPDATE downstream_api_keys
 		SET key=?,updated_at=?
 		WHERE id=? AND key_owner_type='user' AND owner_user_id=?
 		AND EXISTS (SELECT 1 FROM gateway_users u JOIN gateway_user_groups g ON g.id=u.group_id
 			WHERE u.id=downstream_api_keys.owner_user_id AND u.enabled=TRUE AND g.enabled=TRUE)
-		RETURNING `+userKeyColumns), key, now, keyID, userID))
+		RETURNING `+userKeyColumns, key, now, keyID, userID))
 	if err != nil {
 		return UserKey{}, err
 	}
@@ -121,7 +121,7 @@ func (s *GatewayUserStore) DeleteOwnKey(ctx context.Context, userID, keyID int64
 	if err := s.available(); err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, s.db.Rebind(`DELETE FROM downstream_api_keys WHERE id=? AND key_owner_type='user' AND owner_user_id=?`), keyID, userID)
+	result, err := s.db.ExecContext(ctx, `DELETE FROM downstream_api_keys WHERE id=? AND key_owner_type='user' AND owner_user_id=?`, keyID, userID)
 	return authChanged(result, err)
 }
 
@@ -155,11 +155,11 @@ func (s *GatewayUserStore) ListOwnRequestsFiltered(ctx context.Context, userID i
 		return nil, 0, err
 	}
 	var total int64
-	if err := tx.GetContext(ctx, &total, s.db.Rebind(`SELECT COUNT(*) FROM gateway_requests r LEFT JOIN gateway_user_budget_ledger q ON q.request_id=r.id AND q.user_id=r.owner_user_id`+where), args...); err != nil {
+	if err := tx.GetContext(ctx, &total, `SELECT COUNT(*) FROM gateway_requests r LEFT JOIN gateway_user_budget_ledger q ON q.request_id=r.id AND q.user_id=r.owner_user_id`+where, args...); err != nil {
 		return nil, 0, err
 	}
 	items := []UserRequest{}
-	rows, err := tx.QueryxContext(ctx, s.db.Rebind(userRequestSelect+where+` ORDER BY r.started_at DESC,r.id DESC LIMIT ? OFFSET ?`), append(args, pageSize, (page-1)*pageSize)...)
+	rows, err := tx.QueryxContext(ctx, userRequestSelect+where+` ORDER BY r.started_at DESC,r.id DESC LIMIT ? OFFSET ?`, append(args, pageSize, (page-1)*pageSize)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -184,7 +184,7 @@ func (s *GatewayUserStore) OwnRequest(ctx context.Context, userID int64, id stri
 	if err := s.available(); err != nil {
 		return item, err
 	}
-	return scanUserRequest(s.db.QueryRowxContext(ctx, s.db.Rebind(userRequestSelect+` WHERE r.id=? AND r.owner_user_id=?`), id, userID))
+	return scanUserRequest(s.db.QueryRowxContext(ctx, userRequestSelect+` WHERE r.id=? AND r.owner_user_id=?`, id, userID))
 }
 
 type UserUsage struct {
@@ -201,8 +201,8 @@ func (s *GatewayUserStore) OwnUsage(ctx context.Context, userID int64) (UserUsag
 	}
 	// Retained request records are independent of current Key counters and survive
 	// Key deletion/rotation. Log retention may still remove these records.
-	err := s.db.GetContext(ctx, &item, s.db.Rebind(`SELECT COALESCE(SUM(used_cost),0) AS used_cost,COALESCE(SUM(used_requests),0) AS used_requests,COUNT(*) AS key_count,
+	err := s.db.GetContext(ctx, &item, `SELECT COALESCE(SUM(used_cost),0) AS used_cost,COALESCE(SUM(used_requests),0) AS used_requests,COUNT(*) AS key_count,
 		(SELECT COUNT(*) FROM gateway_requests WHERE owner_user_id=?) AS recorded_requests
-		FROM downstream_api_keys WHERE key_owner_type='user' AND owner_user_id=?`), userID, userID)
+		FROM downstream_api_keys WHERE key_owner_type='user' AND owner_user_id=?`, userID, userID)
 	return item, err
 }

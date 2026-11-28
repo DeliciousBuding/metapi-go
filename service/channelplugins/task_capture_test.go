@@ -19,7 +19,7 @@ func insertManagerCapture(ctx context.Context, tx channelplugins.TaskCaptureTx, 
 		raw, _ := json.Marshal(map[string]any{"version": 3, "driverKey": key, "driverFingerprint": fingerprint})
 		identity = string(raw)
 	}
-	_, err := tx.ExecContext(ctx, tx.Rebind(`INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,direct_identity) VALUES('manager-capture',?,'','',?)`), vendorID, identity)
+	_, err := tx.ExecContext(ctx, `INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,direct_identity) VALUES('manager-capture',?,'','',?)`, vendorID, identity)
 	return "manager-capture", err
 }
 

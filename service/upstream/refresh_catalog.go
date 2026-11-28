@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/deliciousbuding/metapi-go/service/channelplugins"
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -135,10 +133,10 @@ func ApplyCatalogRefresh(ctx context.Context, db *store.DB, channelID int64, bas
 
 	result := CatalogRefreshApplyResult{AffectedRouteIDs: []int64{}}
 	discoveryOrigin := DiscoveryOriginForChannel(channelID)
-	err = Write(ctx, db, func(tx *sqlx.Tx) error {
+	err = Write(ctx, db, func(tx *store.Tx) error {
 		// Lock the channel row so concurrent applies serialize here.
 		var exists int
-		if err := tx.GetContext(ctx, &exists, tx.Rebind(lockQuery(tx, `SELECT 1 FROM upstream_channels WHERE id=?`)), channelID); err != nil {
+		if err := tx.GetContext(ctx, &exists, lockQuery(tx, `SELECT 1 FROM upstream_channels WHERE id=?`), channelID); err != nil {
 			return err
 		}
 		rows, err := loadCatalogModels(ctx, tx, channelID)
@@ -147,7 +145,7 @@ func ApplyCatalogRefresh(ctx context.Context, db *store.DB, channelID int64, bas
 		}
 		if channel.DiscoveryIdentity != "" {
 			var current catalogChannelRow
-			if err := tx.GetContext(ctx, &current, tx.Rebind(`SELECT id,name,provider,enabled,endpoint_config,proxy,channel_proxy,custom_header,request_config FROM upstream_channels WHERE id=?`), channelID); err != nil {
+			if err := tx.GetContext(ctx, &current, `SELECT id,name,provider,enabled,endpoint_config,proxy,channel_proxy,custom_header,request_config FROM upstream_channels WHERE id=?`, channelID); err != nil {
 				return err
 			}
 			if current.RequestConfig.Provider == nil {
@@ -175,7 +173,7 @@ func ApplyCatalogRefresh(ctx context.Context, db *store.DB, channelID int64, bas
 			}
 			// Origin guard: a row reattributed between preview and apply is
 			// simply not ours to touch.
-			res, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_models SET enabled=? WHERE id=? AND origin_key=?`), false, row.ID, discoveryOrigin)
+			res, err := tx.ExecContext(ctx, `UPDATE upstream_models SET enabled=? WHERE id=? AND origin_key=?`, false, row.ID, discoveryOrigin)
 			if err != nil {
 				return err
 			}

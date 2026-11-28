@@ -7,7 +7,6 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 type MemberCreate struct {
@@ -124,7 +123,7 @@ func CreateGroup(ctx context.Context, db *store.DB, in GroupCreate) (Group, erro
 		return Group{}, invalid("Unsupported routing strategy")
 	}
 	var out Group
-	err := Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := Write(ctx, db, func(tx *store.Tx) error {
 		// The lifecycle lock protects the exact-name check against graph writers.
 		var count int
 		query := `SELECT COUNT(*) FROM token_routes WHERE model_pattern=? OR display_name=?`
@@ -133,7 +132,7 @@ func CreateGroup(ctx context.Context, db *store.DB, in GroupCreate) (Group, erro
 			query += ` OR model_pattern=? OR display_name=?`
 			args = append(args, in.Route.DisplayName, in.Route.DisplayName)
 		}
-		if err := tx.GetContext(ctx, &count, tx.Rebind(query), args...); err != nil {
+		if err := tx.GetContext(ctx, &count, query, args...); err != nil {
 			return err
 		}
 		if count > 0 {
@@ -145,10 +144,10 @@ func CreateGroup(ctx context.Context, db *store.DB, in GroupCreate) (Group, erro
 		}
 		out = Group{ID: id, Name: in.Name, Mode: in.Mode, Enabled: in.Enabled, Ownership: "native", ModelPattern: in.Route.ModelPattern, DisplayName: in.Route.DisplayName, Members: []Member{}}
 		now := time.Now().UTC().Format(time.RFC3339)
-		if err = tx.GetContext(ctx, &out.RouteID, tx.Rebind(`INSERT INTO token_routes (model_pattern,display_name,route_mode,routing_strategy,enabled,created_at,updated_at) VALUES (?,?,'pattern',?,?,?,?) RETURNING id`), in.Route.ModelPattern, in.Route.DisplayName, in.Route.RoutingStrategy, true, now, now); err != nil {
+		if err = tx.GetContext(ctx, &out.RouteID, `INSERT INTO token_routes (model_pattern,display_name,route_mode,routing_strategy,enabled,created_at,updated_at) VALUES (?,?,'pattern',?,?,?,?) RETURNING id`, in.Route.ModelPattern, in.Route.DisplayName, in.Route.RoutingStrategy, true, now, now); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO upstream_route_groups (route_id,group_id) VALUES (?,?)`), out.RouteID, id); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO upstream_route_groups (route_id,group_id) VALUES (?,?)`, out.RouteID, id); err != nil {
 			return err
 		}
 		for _, input := range in.Members {
@@ -167,7 +166,7 @@ func CreateGroup(ctx context.Context, db *store.DB, in GroupCreate) (Group, erro
 		if out.Mode == "manual" && out.Enabled && out.ActiveMemberID == 0 {
 			return invalid("Enabled manual group requires an active member")
 		}
-		_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_groups SET active_item_id=? WHERE id=?`), out.ActiveMemberID, id)
+		_, err = tx.ExecContext(ctx, `UPDATE upstream_groups SET active_item_id=? WHERE id=?`, out.ActiveMemberID, id)
 		return err
 	})
 	return out, err
@@ -187,8 +186,8 @@ func UpdateGroup(ctx context.Context, db *store.DB, id int64, in GroupUpdate) (G
 		return Group{}, invalid("Unsupported group mode")
 	}
 	var out Group
-	err := Write(ctx, db, func(tx *sqlx.Tx) error {
-		if err := tx.GetContext(ctx, &out, tx.Rebind(lockQuery(tx, `SELECT id,name,mode,enabled,active_item_id,origin_key FROM upstream_groups WHERE id=?`)), id); err != nil {
+	err := Write(ctx, db, func(tx *store.Tx) error {
+		if err := tx.GetContext(ctx, &out, lockQuery(tx, `SELECT id,name,mode,enabled,active_item_id,origin_key FROM upstream_groups WHERE id=?`), id); err != nil {
 			return err
 		}
 		if in.Name != nil {
@@ -205,7 +204,7 @@ func UpdateGroup(ctx context.Context, db *store.DB, id int64, in GroupUpdate) (G
 		}
 		if out.ActiveMemberID != 0 {
 			var count int
-			if err := tx.GetContext(ctx, &count, tx.Rebind(`SELECT COUNT(*) FROM upstream_group_items WHERE id=? AND group_id=?`), out.ActiveMemberID, id); err != nil {
+			if err := tx.GetContext(ctx, &count, `SELECT COUNT(*) FROM upstream_group_items WHERE id=? AND group_id=?`, out.ActiveMemberID, id); err != nil {
 				return err
 			}
 			if count != 1 {
@@ -215,14 +214,14 @@ func UpdateGroup(ctx context.Context, db *store.DB, id int64, in GroupUpdate) (G
 		if out.Mode == "manual" && out.Enabled && out.ActiveMemberID == 0 {
 			return invalid("Enabled manual group requires an active member")
 		}
-		if _, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE upstream_groups SET name=?,mode=?,enabled=?,active_item_id=? WHERE id=?`), out.Name, out.Mode, out.Enabled, out.ActiveMemberID, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE upstream_groups SET name=?,mode=?,enabled=?,active_item_id=? WHERE id=?`, out.Name, out.Mode, out.Enabled, out.ActiveMemberID, id); err != nil {
 			return err
 		}
-		if err := tx.GetContext(ctx, &out, tx.Rebind(groupSelect+` WHERE g.id=?`), id); err != nil {
+		if err := tx.GetContext(ctx, &out, groupSelect+` WHERE g.id=?`, id); err != nil {
 			return err
 		}
 		out.Members = []Member{}
-		return tx.SelectContext(ctx, &out.Members, tx.Rebind(memberSelect+` WHERE i.group_id=? ORDER BY i.priority,i.id`), id)
+		return tx.SelectContext(ctx, &out.Members, memberSelect+` WHERE i.group_id=? ORDER BY i.priority,i.id`, id)
 	})
 	out.Ownership = Ownership(out.Origin)
 	for i := range out.Members {
@@ -232,7 +231,7 @@ func UpdateGroup(ctx context.Context, db *store.DB, id int64, in GroupUpdate) (G
 	return out, err
 }
 
-func createMember(ctx context.Context, tx *sqlx.Tx, groupID int64, in MemberCreate) (Member, error) {
+func createMember(ctx context.Context, tx *store.Tx, groupID int64, in MemberCreate) (Member, error) {
 	weight := int64(1)
 	if in.Weight != nil {
 		weight = *in.Weight
@@ -241,7 +240,7 @@ func createMember(ctx context.Context, tx *sqlx.Tx, groupID int64, in MemberCrea
 		return Member{}, invalid("Priority must fit int32; weight must be a positive int32")
 	}
 	var mask int
-	if err := tx.GetContext(ctx, &mask, tx.Rebind(lockQuery(tx, `SELECT protocols FROM upstream_grants WHERE id=?`)), in.GrantID); err != nil {
+	if err := tx.GetContext(ctx, &mask, lockQuery(tx, `SELECT protocols FROM upstream_grants WHERE id=?`), in.GrantID); err != nil {
 		return Member{}, err
 	}
 	if err := validOrder(in.ProtocolOrder, mask); err != nil {
@@ -255,16 +254,16 @@ func createMember(ctx context.Context, tx *sqlx.Tx, groupID int64, in MemberCrea
 		return Member{}, err
 	}
 	var out Member
-	err = tx.GetContext(ctx, &out, tx.Rebind(memberSelect+` WHERE i.id=?`), id)
+	err = tx.GetContext(ctx, &out, memberSelect+` WHERE i.id=?`, id)
 	out.Ownership = "native"
 	return out, err
 }
 
 func CreateMember(ctx context.Context, db *store.DB, groupID int64, in MemberCreate) (Member, error) {
 	var out Member
-	err := Write(ctx, db, func(tx *sqlx.Tx) error {
+	err := Write(ctx, db, func(tx *store.Tx) error {
 		var exists int
-		if err := tx.GetContext(ctx, &exists, tx.Rebind(lockQuery(tx, `SELECT 1 FROM upstream_groups WHERE id=?`)), groupID); err != nil {
+		if err := tx.GetContext(ctx, &exists, lockQuery(tx, `SELECT 1 FROM upstream_groups WHERE id=?`), groupID); err != nil {
 			return err
 		}
 		var err error

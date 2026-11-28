@@ -498,8 +498,8 @@ func TestModelsMarketplace_QueryScale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stmt := tx.Rebind(`INSERT INTO model_availability (account_id, model_name, available, is_manual, latency_ms, checked_at)
-		 VALUES (?, ?, true, false, ?, ?)`)
+	stmt := `INSERT INTO model_availability (account_id, model_name, available, is_manual, latency_ms, checked_at)
+		 VALUES (?, ?, true, false, ?, ?)`
 	for i := 0; i < 1200; i++ {
 		name := "mq-scale-gpt-" + strconv.Itoa(i)
 		if i%7 == 0 {

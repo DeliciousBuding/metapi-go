@@ -42,8 +42,8 @@ func captureDirectVideoDriver(ctx context.Context, tx channelplugins.TaskCapture
 	// not sent anything yet and will only release a matching pending row.
 	proxyCtx.videoCapture = capture
 	now := videoTaskNow().UTC().Format(time.RFC3339)
-	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,requested_model,actual_model,channel_id,direct_identity,accounting_state,created_at,updated_at)
-		VALUES(?,'','','',?,?,?,?,'{"version":1}',?,?)`), capture.publicID, proxyCtx.RequestedModel, model, -direct.ItemID, capture.identity, now, now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO proxy_video_tasks(public_id,upstream_video_id,site_url,token_value,requested_model,actual_model,channel_id,direct_identity,accounting_state,created_at,updated_at)
+		VALUES(?,'','','',?,?,?,?,'{"version":1}',?,?)`, capture.publicID, proxyCtx.RequestedModel, model, -direct.ItemID, capture.identity, now, now)
 	return capture.publicID, err
 }
 

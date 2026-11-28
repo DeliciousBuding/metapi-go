@@ -6,9 +6,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
-
-	"github.com/jmoiron/sqlx"
 )
+
+type catalogReader interface {
+	GetContext(context.Context, any, string, ...any) error
+	SelectContext(context.Context, any, string, ...any) error
+}
 
 type catalogModelRow struct {
 	ID      int64  `db:"id"`
@@ -17,9 +20,9 @@ type catalogModelRow struct {
 	Origin  string `db:"origin_key"`
 }
 
-func loadCatalogModels(ctx context.Context, db sqlx.ExtContext, channelID int64) ([]catalogModelRow, error) {
+func loadCatalogModels(ctx context.Context, db catalogReader, channelID int64) ([]catalogModelRow, error) {
 	rows := []catalogModelRow{}
-	if err := sqlx.SelectContext(ctx, db, &rows, db.Rebind(`SELECT id,name,enabled,origin_key FROM upstream_models WHERE channel_id=? ORDER BY id`), channelID); err != nil {
+	if err := db.SelectContext(ctx, &rows, `SELECT id,name,enabled,origin_key FROM upstream_models WHERE channel_id=? ORDER BY id`, channelID); err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -46,13 +49,13 @@ func catalogBasisToken(rows []catalogModelRow, discovered []string, identity ...
 
 // staleImpact counts the grants and the routes referencing one model, so the
 // operator sees what disabling it affects before confirming.
-func staleImpact(ctx context.Context, db sqlx.ExtContext, modelID int64) (int, []int64, error) {
+func staleImpact(ctx context.Context, db catalogReader, modelID int64) (int, []int64, error) {
 	var grantCount int
-	if err := sqlx.GetContext(ctx, db, &grantCount, db.Rebind(`SELECT COUNT(*) FROM upstream_grants WHERE model_id=?`), modelID); err != nil {
+	if err := db.GetContext(ctx, &grantCount, `SELECT COUNT(*) FROM upstream_grants WHERE model_id=?`, modelID); err != nil {
 		return 0, nil, err
 	}
 	routeIDs := []int64{}
-	if err := sqlx.SelectContext(ctx, db, &routeIDs, db.Rebind(`SELECT DISTINCT rg.route_id FROM upstream_route_groups rg JOIN upstream_group_items i ON i.group_id=rg.group_id JOIN upstream_grants g ON g.id=i.grant_id WHERE g.model_id=? ORDER BY rg.route_id`), modelID); err != nil {
+	if err := db.SelectContext(ctx, &routeIDs, `SELECT DISTINCT rg.route_id FROM upstream_route_groups rg JOIN upstream_group_items i ON i.group_id=rg.group_id JOIN upstream_grants g ON g.id=i.grant_id WHERE g.model_id=? ORDER BY rg.route_id`, modelID); err != nil {
 		return 0, nil, err
 	}
 	return grantCount, routeIDs, nil

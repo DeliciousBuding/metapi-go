@@ -15,8 +15,34 @@ type marketplaceAccountAgg struct {
 	Username *string
 	Latency  *float64
 	Balance  float64
-	Tokens   []map[string]any
+	Tokens   []marketplaceToken
 	tokenIDs map[int64]struct{}
+}
+
+type marketplaceToken struct {
+	ID        int64  `json:"id"`
+	IsDefault bool   `json:"isDefault"`
+	Name      string `json:"name"`
+}
+
+func tokenFromMarketplaceRow(row map[string]any) marketplaceToken {
+	value := row["isDefault"]
+	return marketplaceToken{
+		ID:        coerceInt64(row["tokenId"]),
+		Name:      coerceString(row["tokenName"]),
+		IsDefault: coerceInt(value) == 1 || coerceString(value) == "true" || coerceString(value) == "1",
+	}
+}
+
+func (acc *marketplaceAccountAgg) addToken(token marketplaceToken) {
+	if token.ID <= 0 {
+		return
+	}
+	if _, exists := acc.tokenIDs[token.ID]; exists {
+		return
+	}
+	acc.tokenIDs[token.ID] = struct{}{}
+	acc.Tokens = append(acc.Tokens, token)
 }
 
 // marketplaceModelAgg accumulates one model's per-account availability rows
@@ -74,30 +100,38 @@ func (h *statsHandler) buildMarketplaceAggregation() (*marketplaceAggregation, e
 		byModel[model] = agg
 		return agg
 	}
-	ensureAccount := func(agg *marketplaceModelAgg, accountID int64, site, username string, balance float64, latency *float64) *marketplaceAccountAgg {
-		acc, ok := agg.accounts[accountID]
-		if !ok {
-			var userPtr *string
-			if strings.TrimSpace(username) != "" {
-				u := username
-				userPtr = &u
-			}
+	accountForRow := func(row map[string]any) *marketplaceAccountAgg {
+		model := strings.TrimSpace(coerceString(row["modelName"]))
+		if model == "" {
+			return nil
+		}
+		agg := ensure(model)
+		accountID := coerceInt64(row["accountId"])
+		acc := agg.accounts[accountID]
+		if acc == nil {
 			acc = &marketplaceAccountAgg{
 				ID:       accountID,
-				Site:     site,
-				Username: userPtr,
-				Balance:  balance,
-				Tokens:   []map[string]any{},
+				Site:     coerceString(row["siteName"]),
+				Balance:  coerceFloat(row["balance"]),
+				Tokens:   []marketplaceToken{},
 				tokenIDs: map[int64]struct{}{},
+			}
+			if username := coerceString(row["username"]); strings.TrimSpace(username) != "" {
+				acc.Username = &username
 			}
 			agg.accounts[accountID] = acc
 		}
-		if latency != nil {
-			if acc.Latency == nil || *latency < *acc.Latency {
-				v := *latency
-				acc.Latency = &v
+		acc.SiteID = coerceInt64(row["siteId"])
+		acc.Kind = "account"
+		if strings.TrimSpace(coerceString(row["oauthProvider"])) != "" {
+			acc.Kind = "oauth"
+		}
+		if raw := row["latencyMs"]; raw != nil && coerceString(raw) != "" {
+			latency := coerceFloat(raw)
+			if acc.Latency == nil || latency < *acc.Latency {
+				acc.Latency = &latency
 			}
-			agg.latSum += *latency
+			agg.latSum += latency
 			agg.latCount++
 		}
 		return acc
@@ -111,9 +145,9 @@ func (h *statsHandler) buildMarketplaceAggregation() (*marketplaceAggregation, e
 	// single scan grouped in Go is safe on both dialects. Rows arrive ordered
 	// (account_id, is_default DESC, id ASC), so each account's slice keeps
 	// exactly the ordering the legacy per-account query produced.
-	enabledTokensByAccount := make(map[int64][]map[string]any)
+	enabledTokensByAccount := make(map[int64][]marketplaceToken)
 	enabledTokenRows, err := queryRowsErr(h.db, `
-		SELECT id, account_id, name, is_default
+		SELECT id AS token_id, account_id, name AS token_name, is_default
 		FROM account_tokens
 		WHERE enabled = true
 			AND (value_status IS NULL OR value_status <> 'expired')
@@ -123,16 +157,8 @@ func (h *statsHandler) buildMarketplaceAggregation() (*marketplaceAggregation, e
 		return nil, err
 	}
 	for _, tr := range enabledTokenRows {
-		tid := coerceInt64(tr["id"])
-		if tid <= 0 {
-			continue
-		}
 		accountID := coerceInt64(tr["accountId"])
-		enabledTokensByAccount[accountID] = append(enabledTokensByAccount[accountID], map[string]any{
-			"id":        tid,
-			"name":      coerceString(tr["name"]),
-			"isDefault": coerceInt(tr["isDefault"]) == 1 || coerceString(tr["isDefault"]) == "true" || coerceString(tr["isDefault"]) == "1",
-		})
+		enabledTokensByAccount[accountID] = append(enabledTokensByAccount[accountID], tokenFromMarketplaceRow(tr))
 	}
 
 	// Account-level availability.
@@ -158,37 +184,10 @@ func (h *statsHandler) buildMarketplaceAggregation() (*marketplaceAggregation, e
 		return nil, err
 	}
 	for _, row := range accountRows {
-		model := strings.TrimSpace(coerceString(row["modelName"]))
-		if model == "" {
-			continue
-		}
-		agg := ensure(model)
-		var latency *float64
-		if row["latencyMs"] != nil && coerceString(row["latencyMs"]) != "" {
-			v := coerceFloat(row["latencyMs"])
-			latency = &v
-		}
-		acc := ensureAccount(agg,
-			coerceInt64(row["accountId"]),
-			coerceString(row["siteName"]),
-			coerceString(row["username"]),
-			coerceFloat(row["balance"]),
-			latency,
-		)
-		acc.SiteID = coerceInt64(row["siteId"])
-		acc.Kind = "account"
-		if strings.TrimSpace(coerceString(row["oauthProvider"])) != "" {
-			acc.Kind = "oauth"
-		}
-		// Attach enabled tokens for this account (may also appear via token
-		// availability) from the single pre-loaded batch above.
-		for _, token := range enabledTokensByAccount[acc.ID] {
-			tid := coerceInt64(token["id"])
-			if _, exists := acc.tokenIDs[tid]; exists {
-				continue
+		if acc := accountForRow(row); acc != nil {
+			for _, token := range enabledTokensByAccount[acc.ID] {
+				acc.addToken(token)
 			}
-			acc.tokenIDs[tid] = struct{}{}
-			acc.Tokens = append(acc.Tokens, token)
 		}
 	}
 
@@ -220,41 +219,9 @@ func (h *statsHandler) buildMarketplaceAggregation() (*marketplaceAggregation, e
 		return nil, err
 	}
 	for _, row := range tokenAvailRows {
-		model := strings.TrimSpace(coerceString(row["modelName"]))
-		if model == "" {
-			continue
+		if acc := accountForRow(row); acc != nil {
+			acc.addToken(tokenFromMarketplaceRow(row))
 		}
-		agg := ensure(model)
-		var latency *float64
-		if row["latencyMs"] != nil && coerceString(row["latencyMs"]) != "" {
-			v := coerceFloat(row["latencyMs"])
-			latency = &v
-		}
-		acc := ensureAccount(agg,
-			coerceInt64(row["accountId"]),
-			coerceString(row["siteName"]),
-			coerceString(row["username"]),
-			coerceFloat(row["balance"]),
-			latency,
-		)
-		acc.SiteID = coerceInt64(row["siteId"])
-		acc.Kind = "account"
-		if strings.TrimSpace(coerceString(row["oauthProvider"])) != "" {
-			acc.Kind = "oauth"
-		}
-		tid := coerceInt64(row["tokenId"])
-		if tid <= 0 {
-			continue
-		}
-		if _, exists := acc.tokenIDs[tid]; exists {
-			continue
-		}
-		acc.tokenIDs[tid] = struct{}{}
-		acc.Tokens = append(acc.Tokens, map[string]any{
-			"id":        tid,
-			"name":      coerceString(row["tokenName"]),
-			"isDefault": coerceInt(row["isDefault"]) == 1 || coerceString(row["isDefault"]) == "true" || coerceString(row["isDefault"]) == "1",
-		})
 	}
 
 	// Exact-model token_routes contribute model names even when availability is empty

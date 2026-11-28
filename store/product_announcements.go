@@ -52,14 +52,14 @@ func (db *DB) ReviseProductAnnouncement(id int64, previous, a ProductAnnouncemen
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.Exec(tx.Rebind(`UPDATE product_announcements
-		SET title = ?, message = ?, severity = ?, link = ?, enabled = ?, updated_at = ? WHERE id = ?`),
+	_, err = tx.Exec(`UPDATE product_announcements
+		SET title = ?, message = ?, severity = ?, link = ?, enabled = ?, updated_at = ? WHERE id = ?`,
 		a.Title, a.Message, a.Severity, a.Link, a.Enabled, time.Now().UTC().Format(time.RFC3339), id)
 	if err != nil {
 		return false, err
 	}
 	if changed {
-		if _, err := tx.Exec(tx.Rebind("DELETE FROM announcement_dismissals WHERE announcement_id = ?"), id); err != nil {
+		if _, err := tx.Exec("DELETE FROM announcement_dismissals WHERE announcement_id = ?", id); err != nil {
 			return false, err
 		}
 	}

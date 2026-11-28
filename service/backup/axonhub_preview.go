@@ -71,7 +71,7 @@ func PreviewAxonHubV14(db *store.DB, raw []byte, originKey string) (*AxonHubImpo
 			return nil, err
 		}
 		defer tx.Rollback()
-		owned, err := mappedSourceIDs(tx, db, originKey)
+		owned, err := mappedSourceIDs(tx, originKey)
 		if err != nil {
 			return nil, err
 		}

@@ -79,7 +79,7 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 
 	if v, ok := body["modelPattern"]; ok {
 		if s, ok2 := v.(string); ok2 {
-			if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET model_pattern = ?, updated_at = ? WHERE id = ?"), strings.TrimSpace(s), now, id); err != nil {
+			if _, err := tx.Exec("UPDATE token_routes SET model_pattern = ?, updated_at = ? WHERE id = ?", strings.TrimSpace(s), now, id); err != nil {
 				writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 				return
 			}
@@ -87,7 +87,7 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 	}
 	if v, ok := body["displayName"]; ok {
 		if s, ok2 := v.(string); ok2 {
-			if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET display_name = ?, updated_at = ? WHERE id = ?"), s, now, id); err != nil {
+			if _, err := tx.Exec("UPDATE token_routes SET display_name = ?, updated_at = ? WHERE id = ?", s, now, id); err != nil {
 				writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 				return
 			}
@@ -95,14 +95,14 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 	}
 	if v, ok := body["displayIcon"]; ok {
 		if s, ok2 := v.(string); ok2 {
-			if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET display_icon = ?, updated_at = ? WHERE id = ?"), s, now, id); err != nil {
+			if _, err := tx.Exec("UPDATE token_routes SET display_icon = ?, updated_at = ? WHERE id = ?", s, now, id); err != nil {
 				writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 				return
 			}
 		}
 	}
 	if v, ok := body["enabled"]; ok {
-		if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET enabled = ?, updated_at = ? WHERE id = ?"), toBool(v), now, id); err != nil {
+		if _, err := tx.Exec("UPDATE token_routes SET enabled = ?, updated_at = ? WHERE id = ?", toBool(v), now, id); err != nil {
 			writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 			return
 		}
@@ -114,7 +114,7 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 				writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid routeMode. Expected pattern or explicit_group.")
 				return
 			}
-			if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET route_mode = ?, updated_at = ? WHERE id = ?"), mode, now, id); err != nil {
+			if _, err := tx.Exec("UPDATE token_routes SET route_mode = ?, updated_at = ? WHERE id = ?", mode, now, id); err != nil {
 				writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 				return
 			}
@@ -122,7 +122,7 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 	}
 	if v, ok := body["routingStrategy"]; ok {
 		if s, ok2 := v.(string); ok2 {
-			if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET routing_strategy = ?, updated_at = ? WHERE id = ?"), s, now, id); err != nil {
+			if _, err := tx.Exec("UPDATE token_routes SET routing_strategy = ?, updated_at = ? WHERE id = ?", s, now, id); err != nil {
 				writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 				return
 			}
@@ -134,14 +134,14 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 			writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid traceStickyMode")
 			return
 		}
-		if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET trace_sticky_mode=?,updated_at=? WHERE id=?"), mode, now, id); err != nil {
+		if _, err := tx.Exec("UPDATE token_routes SET trace_sticky_mode=?,updated_at=? WHERE id=?", mode, now, id); err != nil {
 			writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 			return
 		}
 	}
 	if v, ok := body["modelMapping"]; ok {
 		mappingJSON, _ := json.Marshal(v)
-		if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET model_mapping = ?, updated_at = ? WHERE id = ?"), string(mappingJSON), now, id); err != nil {
+		if _, err := tx.Exec("UPDATE token_routes SET model_mapping = ?, updated_at = ? WHERE id = ?", string(mappingJSON), now, id); err != nil {
 			writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 			return
 		}
@@ -149,7 +149,7 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 	// contextLength: present key updates (including explicit null/0 clear → NULL).
 	// Metadata only — no proxy max-token enforcement is wired from this field yet.
 	if v, ok := body["contextLength"]; ok {
-		if _, err := tx.Exec(tx.Rebind("UPDATE token_routes SET context_length = ?, updated_at = ? WHERE id = ?"), normalizeContextLengthOrNull(v), now, id); err != nil {
+		if _, err := tx.Exec("UPDATE token_routes SET context_length = ?, updated_at = ? WHERE id = ?", normalizeContextLengthOrNull(v), now, id); err != nil {
 			writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route")
 			return
 		}
@@ -158,14 +158,14 @@ func (h *tokenRoutesHandler) updateRoute(w http.ResponseWriter, r *http.Request)
 	// Update source route IDs for explicit_group
 	if v, ok := body["sourceRouteIds"]; ok {
 		if ids, ok2 := v.([]any); ok2 {
-			if _, err := tx.Exec(tx.Rebind("DELETE FROM route_group_sources WHERE group_route_id = ?"), id); err != nil {
+			if _, err := tx.Exec("DELETE FROM route_group_sources WHERE group_route_id = ?", id); err != nil {
 				writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route group source")
 				return
 			}
 			for _, rawID := range ids {
 				switch rid := rawID.(type) {
 				case float64:
-					if _, err := tx.Exec(tx.Rebind("INSERT INTO route_group_sources (group_route_id, source_route_id) VALUES (?, ?)"), id, int64(rid)); err != nil {
+					if _, err := tx.Exec("INSERT INTO route_group_sources (group_route_id, source_route_id) VALUES (?, ?)", id, int64(rid)); err != nil {
 						writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to update route group source")
 						return
 					}

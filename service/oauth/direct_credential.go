@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
@@ -170,10 +169,10 @@ func (key directRefreshKey) publishOAuth(ctx context.Context, family *store.Cred
 		_, err := verifyDirectRefreshPublication(checkCtx, db, id, row, fresh.AccessToken, next)
 		return err
 	}
-	return publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, next.RefreshToken), "direct", id, ErrDirectCredentialChanged, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, db.Rebind(`UPDATE upstream_credentials SET secret=?,oauth_state=?
+	return publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, next.RefreshToken), "direct", id, ErrDirectCredentialChanged, func(tx *store.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET secret=?,oauth_state=?
 		WHERE id=? AND kind=? AND enabled=? AND secret=? AND oauth_state=? AND channel_id=? AND origin_key=? AND source_id=?
-		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`),
+		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`,
 			fresh.AccessToken, next, id, store.DirectCredentialOAuth, true, row.Secret, row.RawOAuth, row.ChannelID, row.Origin, row.SourceID, true, row.Provider, row.RawEndpoints, row.ChannelOrigin, row.ChannelSource)
 		if err != nil {
 			return err
