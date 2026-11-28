@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
@@ -88,16 +88,16 @@ export function KeySheetForm({
   // Sheet's initialFocus resolver (the dialog focus trap would steal a
   // directly-focused control). Runs once per mount — the parent remounts the
   // form per key via the `key` prop.
-  const initialLocate = initialLocateField
+  const initialLocate = useRef(initialLocateField)
   useEffect(() => {
-    if (!initialLocate) return
+    const field = initialLocate.current
+    if (!field) return
     const frame = requestAnimationFrame(() => {
-      resolveKeyScopeControl(initialLocate)?.scrollIntoView?.({
+      resolveKeyScopeControl(field)?.scrollIntoView?.({
         block: 'center',
       })
     })
     return () => cancelAnimationFrame(frame)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const routeGrantCount = parseIdArray(editingKey?.allowedRouteIds).length

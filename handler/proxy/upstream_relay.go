@@ -10,21 +10,19 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/handler/shared"
 	"github.com/deliciousbuding/metapi-go/proxy"
-	"github.com/deliciousbuding/metapi-go/routing"
 )
 
 // relay decides whether an upstream reply is terminal or permits another attempt.
-func (reply endpointReply) relay(
-	w http.ResponseWriter, r *http.Request, ctx *Ctx, cfg *UpstreamConfig,
-	selected *routing.SelectedChannel, upstreamModel, upstreamPath string,
-	retry, maxRetries int, isLastEndpoint, disableCrossProtocolFallback bool, requestID string,
-) (finished bool, nextPending *pendingUpstreamFailure, cont bool) {
+func (reply endpointReply) relay(w http.ResponseWriter, r *http.Request) (finished bool, nextPending *pendingUpstreamFailure, cont bool) {
+	ctx, cfg, selected := reply.ctx, reply.cfg, reply.selected
+	upstreamPath, upstreamModel := reply.upstreamPath, reply.upstreamModel
+	retry, requestID := reply.retry, reply.requestID
 	resp, startedAt := reply.response, reply.startedAt
 	firstByteLatencyMs, aggregatedUsage := reply.firstByteLatencyMs, reply.aggregatedUsage
 	stream := reply.effectiveStream
 	rejected := resp.StatusCode < 200 || resp.StatusCode >= 300
 	if stream && !rejected {
-		reply.relayStream(w, r, ctx, cfg, selected, upstreamModel, upstreamPath, retry, requestID)
+		reply.relayStream(w, r)
 		return true, nil, false
 	}
 
@@ -48,13 +46,13 @@ func (reply endpointReply) relay(
 				"request_id", requestID, "retry", retry)
 		}
 		errText := readErr.Error()
-		if rejected && shouldContinueEndpointFallback(http.StatusBadGateway, errText, isLastEndpoint, disableCrossProtocolFallback, classifyEndpointTransportFailure(readErr)) {
+		if rejected && shouldContinueEndpointFallback(http.StatusBadGateway, errText, reply.isLastEndpoint, reply.disableCrossProtocolFallback, classifyEndpointTransportFailure(readErr)) {
 			writeFailureProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, http.StatusBadGateway, stream, ParsedUsage{Source: usageSourceUnknown}, retry, requestID, truncateErrText(errText))
 			return false, nil, true
 		}
 		recordUpstreamFailure(r.Context(), cfg, selected, upstreamModel, http.StatusBadGateway, errText)
 		writeFailureProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, http.StatusBadGateway, stream, ParsedUsage{Source: usageSourceUnknown}, retry, requestID, errText)
-		if rejected && retry < maxRetries {
+		if rejected && retry < reply.maxRetries {
 			return false, jsonPendingUpstreamFailure(http.StatusBadGateway, "Failed to read upstream response", "upstream_error"), false
 		}
 		writeJSONErrorWithRequest(w, 502, "Failed to read upstream response", "upstream_error", requestID)
@@ -121,7 +119,7 @@ func (reply endpointReply) relay(
 		rawErrText := string(respBody)
 		failUsage := body.parseUsage()
 		executed := responseHasExecutionEvidence(respBody, failUsage, resp.StatusCode)
-		if !executed && shouldContinueEndpointResponseFallback(selected, resp.StatusCode, rawErrText, isLastEndpoint, disableCrossProtocolFallback, body.readable) {
+		if !executed && shouldContinueEndpointResponseFallback(selected, resp.StatusCode, rawErrText, reply.isLastEndpoint, reply.disableCrossProtocolFallback, body.readable) {
 			writeFailureProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, resp.StatusCode, stream, failUsage, retry, requestID, truncateErrText(rawErrText))
 			return false, nil, true
 		}
@@ -129,7 +127,7 @@ func (reply endpointReply) relay(
 		// (measurable under-count after disconnect partial).
 		recordUpstreamFailure(r.Context(), cfg, selected, upstreamModel, resp.StatusCode, rawErrText)
 		writeFailureProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, resp.StatusCode, stream, failUsage, retry, requestID, truncateErrText(rawErrText))
-		if !executed && retry < maxRetries && proxy.ShouldRetryProxyRequest(resp.StatusCode, rawErrText) {
+		if !executed && retry < reply.maxRetries && proxy.ShouldRetryProxyRequest(resp.StatusCode, rawErrText) {
 			return false, bufferedPendingUpstreamFailure(resp, respBody), false
 		}
 		if stream {
@@ -220,7 +218,7 @@ func (reply endpointReply) relay(
 			"retry", retry,
 		)
 		executed := responseHasExecutionEvidence(respBody, usage, resp.StatusCode) || aggregatedUsage != nil
-		if !executed && shouldContinueEndpointFallback(verdict.Status, verdict.Reason, isLastEndpoint, disableCrossProtocolFallback, endpointFailureResponse) {
+		if !executed && shouldContinueEndpointFallback(verdict.Status, verdict.Reason, reply.isLastEndpoint, reply.disableCrossProtocolFallback, endpointFailureResponse) {
 			writeFailureProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, verdict.Status, false, usage, retry, requestID, truncateErrText(verdict.Reason))
 			return false, nil, true
 		}
@@ -228,7 +226,7 @@ func (reply endpointReply) relay(
 		// content edge cases with non-zero tokens). Persist failed row + tokens.
 		recordUpstreamFailure(r.Context(), cfg, selected, upstreamModel, verdict.Status, verdict.Reason)
 		writeFailureProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, verdict.Status, false, usage, retry, requestID, verdict.Reason)
-		if !executed && retry < maxRetries && proxy.ShouldRetryProxyRequest(verdict.Status, verdict.Reason) {
+		if !executed && retry < reply.maxRetries && proxy.ShouldRetryProxyRequest(verdict.Status, verdict.Reason) {
 			return false, jsonPendingUpstreamFailure(verdict.Status, "Upstream returned an error response", "upstream_error"), false
 		}
 		writeJSONErrorWithRequest(w, verdict.Status, "Upstream returned an error response", "upstream_error", requestID)

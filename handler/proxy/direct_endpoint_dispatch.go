@@ -2,14 +2,12 @@ package proxyhandler
 
 import (
 	"net/http"
-	"time"
 
-	"github.com/deliciousbuding/metapi-go/platform"
-	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
-func dispatchDirectEndpoint(w http.ResponseWriter, r *http.Request, ctx *Ctx, cfg *UpstreamConfig, selected *routing.SelectedChannel, model string, proxyConfig *platform.ProxyConfig, body []byte, contentType string, firstByteTimeoutMs, configuredFirstByteTimeoutMs int64, retry, maxRetries int, disableCrossProtocolFallback bool, requestID string) (bool, *pendingUpstreamFailure) {
+func (a channelAttempt) dispatchDirect(w http.ResponseWriter, r *http.Request, body []byte, contentType string) (bool, *pendingUpstreamFailure) {
+	ctx, selected := a.ctx, a.selected
 	openCode := selected.Direct.Provider == "opencode_go" || selected.Direct.Provider == "opencode_go_anthropic"
 	if openCode && ctx.directOpenCodeSession == "" {
 		ctx.directOpenCodeSession = directOpenCodeSessionID(r.Header, ctx.ClientCtx.SessionID)
@@ -30,21 +28,21 @@ func dispatchDirectEndpoint(w http.ResponseWriter, r *http.Request, ctx *Ctx, cf
 	}
 	var err error
 	if err := selected.Direct.RequestConfig.ValidateEndpoints(selected.Direct.Endpoints); err != nil {
-		writeJSONErrorWithRequest(w, http.StatusServiceUnavailable, "Selected channel request operations are incompatible with its endpoints", "upstream_error", requestID)
+		writeJSONErrorWithRequest(w, http.StatusServiceUnavailable, "Selected channel request operations are incompatible with its endpoints", "upstream_error", a.requestID)
 		return true, nil
 	}
 	selected, err = pinDirectVideoTaskCandidate(ctx, selected)
 	if err != nil {
-		writeJSONErrorWithRequest(w, http.StatusServiceUnavailable, err.Error(), "upstream_error", requestID)
+		writeJSONErrorWithRequest(w, http.StatusServiceUnavailable, err.Error(), "upstream_error", a.requestID)
 		return true, nil
 	}
 	upstreamStream := ctx.IsStream || selected.Direct.StreamPolicy == store.DirectStreamRequire
-	paths, err := directCandidatePaths(selected.Direct, ctx.DownstreamPath, model, upstreamStream)
+	paths, err := directCandidatePaths(selected.Direct, ctx.DownstreamPath, a.upstreamModel, upstreamStream)
 	if err != nil {
-		writeJSONErrorWithRequest(w, http.StatusBadRequest, err.Error(), "invalid_request_error", requestID)
+		writeJSONErrorWithRequest(w, http.StatusBadRequest, err.Error(), "invalid_request_error", a.requestID)
 		return true, nil
 	}
-	if disableCrossProtocolFallback && len(paths) > 1 {
+	if a.disableCrossProtocolFallback && len(paths) > 1 {
 		paths = paths[:1]
 	}
 	if ctx.messagesBridgeReplayRequired {
@@ -56,12 +54,16 @@ func dispatchDirectEndpoint(w http.ResponseWriter, r *http.Request, ctx *Ctx, cf
 		}
 		paths = bridged
 		if len(paths) == 0 {
-			writeMessagesReplayFailure(w, ctx, requestID)
+			writeMessagesReplayFailure(w, ctx, a.requestID)
 			return true, nil
 		}
 	}
+	a.ctx, a.selected = ctx, selected
+	// Direct candidates have their own protocol-rejection policy.
+	a.disableCrossProtocolFallback = true
 	for i, path := range paths {
-		finished, pending, cont := dispatchDirectEndpointAttempt(w, r, ctx, cfg, selected, model, proxyConfig, path, body, contentType, firstByteTimeoutMs, retry, maxRetries, i == len(paths)-1, requestID)
+		endpoint := endpointAttempt{channelAttempt: a, upstreamPath: path, isLastEndpoint: i == len(paths)-1}
+		finished, pending, cont := endpoint.dispatchDirectCandidate(w, r, body, contentType)
 		if finished || !cont {
 			return finished, pending
 		}
@@ -69,8 +71,7 @@ func dispatchDirectEndpoint(w http.ResponseWriter, r *http.Request, ctx *Ctx, cf
 		// retry budget after a fallback-authorized response so the next protocol
 		// gets a fresh bounded window (never leaving deadline zeroed or reusing
 		// a stale clamped remainder).
-		ctx.startRetryBudget(time.Duration(configuredFirstByteTimeoutMs) * time.Millisecond)
-		firstByteTimeoutMs = ctx.remaining(configuredFirstByteTimeoutMs)
+		a.refreshHeaderBudget()
 	}
 	return false, jsonPendingUpstreamFailure(http.StatusBadGateway, "No compatible direct endpoint", "upstream_error")
 }

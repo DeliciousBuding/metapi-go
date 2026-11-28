@@ -12,9 +12,9 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/channelplugin"
 	"github.com/deliciousbuding/metapi-go/internal/requestoverride"
 	"github.com/deliciousbuding/metapi-go/internal/upstreamadapter"
-	"github.com/deliciousbuding/metapi-go/platform"
+
 	"github.com/deliciousbuding/metapi-go/proxy"
-	"github.com/deliciousbuding/metapi-go/routing"
+
 	"github.com/deliciousbuding/metapi-go/service/oauth"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/deliciousbuding/metapi-go/transform/anthropic/messages"
@@ -24,7 +24,9 @@ import (
 // Every candidate starts from the unchanged downstream body. A failed local
 // conversion writes nothing, and an HTTP miss only continues via the narrow
 // direct-endpoint rejection policy in direct_fallback.go.
-func dispatchDirectEndpointAttempt(w http.ResponseWriter, r *http.Request, ctx *Ctx, cfg *UpstreamConfig, selected *routing.SelectedChannel, model string, proxyConfig *platform.ProxyConfig, path string, body []byte, contentType string, firstByteTimeoutMs int64, retry, maxRetries int, isLastEndpoint bool, requestID string) (bool, *pendingUpstreamFailure, bool) {
+func (a endpointAttempt) dispatchDirectCandidate(w http.ResponseWriter, r *http.Request, body []byte, contentType string) (bool, *pendingUpstreamFailure, bool) {
+	ctx, cfg, selected := a.ctx, a.cfg, a.selected
+	path, model, requestID := a.upstreamPath, a.upstreamModel, a.requestID
 	aggregateStream := !ctx.IsStream && selected.Direct.StreamPolicy == store.DirectStreamRequire
 	upstreamStream := ctx.IsStream || aggregateStream
 	if aggregateStream && (directStreamAggregateProtocol(ctx.DownstreamPath) == "" || directStreamAggregateProtocol(path) == "") {
@@ -58,8 +60,8 @@ func dispatchDirectEndpointAttempt(w http.ResponseWriter, r *http.Request, ctx *
 	credential := &oauth.DirectCredentialResult{AccessToken: selected.TokenValue, Kind: store.DirectCredentialAPIKey, Provider: selected.Direct.Provider}
 	if cfg.ResolveDirectCredential != nil && selected.Direct.CredentialID > 0 {
 		var proxyURL *string
-		if proxyConfig != nil && proxyConfig.ProxyURL != "" {
-			value := proxyConfig.ProxyURL
+		if a.proxyConfig != nil && a.proxyConfig.ProxyURL != "" {
+			value := a.proxyConfig.ProxyURL
 			proxyURL = &value
 		}
 		credential, err = cfg.ResolveDirectCredential(r.Context(), selected.Direct.CredentialID, proxyURL, false)
@@ -127,7 +129,7 @@ func dispatchDirectEndpointAttempt(w http.ResponseWriter, r *http.Request, ctx *
 		if isRequestBodyTooLarge(err) {
 			status = http.StatusRequestEntityTooLarge
 		}
-		if !isLastEndpoint && !ctx.messagesBridgeReplayRequired {
+		if !a.isLastEndpoint && !ctx.messagesBridgeReplayRequired {
 			return false, nil, true
 		}
 		writeJSONErrorWithRequest(w, status, "Cannot convert request for selected upstream: "+err.Error(), "invalid_request_error", requestID)
@@ -176,7 +178,7 @@ func dispatchDirectEndpointAttempt(w http.ResponseWriter, r *http.Request, ctx *
 		wire, err = prepareDirectProviderWire(endpoint, selected.Direct.ChannelID, credential, body, r.Header, sessionNamespace, directProviderRequest{Model: model, Stream: upstreamStream})
 	}
 	if err != nil {
-		if !isLastEndpoint {
+		if !a.isLastEndpoint {
 			return false, nil, true
 		}
 		writeJSONErrorWithRequest(w, http.StatusBadRequest, err.Error(), "invalid_request_error", requestID)
@@ -228,8 +230,8 @@ func dispatchDirectEndpointAttempt(w http.ResponseWriter, r *http.Request, ctx *
 	if openCode {
 		wire.Headers.Set("X-Opencode-Session", upstreamadapter.NamespaceSessionID(sessionNamespace, ctx.directOpenCodeSession))
 		// Source channel headers are explicit overrides of provider defaults.
-		if proxyConfig != nil {
-			for name, value := range proxyConfig.CustomHeaders {
+		if a.proxyConfig != nil {
+			for name, value := range a.proxyConfig.CustomHeaders {
 				if strings.EqualFold(name, "X-Opencode-Session") {
 					wire.Headers.Set("X-Opencode-Session", value)
 				}
@@ -246,8 +248,12 @@ func dispatchDirectEndpointAttempt(w http.ResponseWriter, r *http.Request, ctx *
 	}
 	wire.ProtocolSession = protocolSession
 	if wire.DriverOperation != "" || proxy.DirectProtocolForPath(path) == store.DirectProtocolVideo && (r.Method == http.MethodPost || endpoint != nil && isDirectNativeVideoProfile(endpoint.Profile)) {
-		maxRetries = retry
+		a.maxRetries = a.retry
 	}
 	r = r.WithContext(withDirectProviderWire(r.Context(), wire))
-	return dispatchEndpointAttemptWithContinue(w, r, ctx, cfg, selected, model, proxyConfig, path, contentType, wire.Body, firstByteTimeoutMs, retry, maxRetries, isLastEndpoint, true, ctx.IsStream || wire.ForceStream, expectUsage, requestID, options)
+	a.upstreamPath, a.selected = path, selected
+	return a.send(w, r, endpointRequest{
+		body: wire.Body, contentType: contentType, stream: ctx.IsStream || wire.ForceStream,
+		expectStreamUsage: expectUsage, bridgeOptions: options,
+	})
 }

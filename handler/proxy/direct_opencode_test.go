@@ -300,7 +300,15 @@ func runOpenCodeWireAttempt(t *testing.T, target, model string, down directWireF
 	logs := make(chan proxy.ProxyLogEntry, 1)
 	cfg := &UpstreamConfig{LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error { logs <- entry; return nil }}
 	out := httptest.NewRecorder()
-	finished, pending, cont := dispatchEndpointAttemptWithContinue(out, req, ctx, cfg, selected, model, nil, path, "application/json", wire.Body, 5000, 0, 0, true, true, stream, stream && protocol == store.DirectProtocolChat, "request-fixture", messages.Options{})
+	attempt := endpointAttempt{
+		channelAttempt: channelAttempt{ctx: ctx, cfg: cfg, selected: selected, upstreamModel: model,
+			firstByteTimeoutMs: 5000, disableCrossProtocolFallback: true, requestID: "request-fixture"},
+		upstreamPath: path, isLastEndpoint: true,
+	}
+	finished, pending, cont := attempt.send(out, req, endpointRequest{
+		body: wire.Body, contentType: "application/json", stream: stream,
+		expectStreamUsage: stream && protocol == store.DirectProtocolChat,
+	})
 	if !finished || pending != nil || cont {
 		t.Fatalf("wire attempt did not terminate: finished=%t pending=%v continue=%t", finished, pending, cont)
 	}

@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Inbox, ShieldCheck, TriangleAlert } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -20,37 +19,17 @@ import {
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toBcp47 } from '@/i18n/languages'
-import { api } from '@/lib/api'
 import {
   attentionLabel,
+  keyedAttentionItems,
+  attentionQuery,
+  attentionTone,
   type AttentionItem,
-  type AttentionResponse,
-} from '@/lib/attention-label'
+} from '@/lib/attention'
 import { formatAbsoluteDateTime, formatRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import {
-  resolveAttentionTarget,
-  type AttentionTargetLocation,
-} from './attention-target'
-
-const SEVERITY_TONE: Record<
-  'critical' | 'warning' | 'info',
-  { dot: string; variant: 'destructive' | 'warning' | 'info' }
-> = {
-  critical: {
-    dot: 'bg-destructive',
-    variant: 'destructive',
-  },
-  warning: {
-    dot: 'bg-warning',
-    variant: 'warning',
-  },
-  info: {
-    dot: 'bg-info',
-    variant: 'info',
-  },
-}
+import { resolveAttentionTarget } from './attention-target'
 
 /**
  * Merge consecutive duplicate items (same category / label / severity /
@@ -58,11 +37,9 @@ const SEVERITY_TONE: Record<
  * scan window) into a single row carrying a ×N count. The row keeps the
  * newest createdAt; distinct events stay separate.
  */
-function mergeAttentionItems(
-  items: AttentionItem[]
-): Array<{ item: AttentionItem; count: number }> {
-  const merged: Array<{ item: AttentionItem; count: number }> = []
-  for (const item of items) {
+function mergeAttentionItems(items: AttentionItem[]) {
+  const merged: Array<{ key: string; item: AttentionItem; count: number }> = []
+  for (const { key, item } of keyedAttentionItems(items)) {
     const previous = merged.at(-1)
     if (
       previous &&
@@ -74,76 +51,17 @@ function mergeAttentionItems(
       previous.count += 1
       if (item.createdAt > previous.item.createdAt) previous.item = item
     } else {
-      merged.push({ item, count: 1 })
+      merged.push({ key, item, count: 1 })
     }
   }
   return merged
-}
-
-/**
- * Router-aware rendering of a parsed attention target. The backend target
- * contract is small and pinned by handler tests, so a switch over the parsed
- * discriminant keeps `to` / `search` / `params` fully typed (a union `Link`
- * props object would need a cast). A parsed target is always SPA-navigable:
- * the settings route redirects unknown sections to the subarea default, and
- * the accounts/sites one-shot params resolve against the loaded snapshot.
- */
-function AttentionTargetLink({
-  location,
-  children,
-  title,
-}: {
-  location: AttentionTargetLocation
-  children: ReactNode
-  /** Full label text — hover tooltip when the row is truncated. */
-  title: string
-}) {
-  switch (location.to) {
-    case '/accounts':
-      return (
-        <Link
-          to='/accounts'
-          search={{ accountId: location.search.accountId }}
-          title={title}
-          className='block truncate text-sm hover:underline'
-        >
-          {children}
-        </Link>
-      )
-    case '/sites':
-      return (
-        <Link
-          to='/sites'
-          search={{ edit: location.search.edit }}
-          title={title}
-          className='block truncate text-sm hover:underline'
-        >
-          {children}
-        </Link>
-      )
-    case '/settings/$subarea/$section':
-      return (
-        <Link
-          to='/settings/$subarea/$section'
-          params={location.params}
-          title={title}
-          className='block truncate text-sm hover:underline'
-        >
-          {children}
-        </Link>
-      )
-  }
 }
 
 export function AttentionPanel() {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['dashboard-attention', 20],
-    queryFn: () => api.getAttention(20) as Promise<AttentionResponse>,
-    // Auto-refresh the attention panel so expired accounts / low balances
-    // surface without a manual reload (the realtime QPS panel uses the ops
-    // WebSocket stream; this covers the REST half of availability).
+    ...attentionQuery(),
     refetchInterval: 10 * 1000,
   })
 
@@ -184,8 +102,8 @@ export function AttentionPanel() {
     }
     return (
       <ul className='space-y-2'>
-        {mergeAttentionItems(items).map(({ item, count }, index) => {
-          const tone = SEVERITY_TONE[item.severity] ?? SEVERITY_TONE.info
+        {mergeAttentionItems(items).map(({ key, item, count }) => {
+          const tone = attentionTone[item.severity] ?? attentionTone.info
           const label = t(
             `dashboard.availability.monitors.severity.${item.severity}`
           )
@@ -193,16 +111,9 @@ export function AttentionPanel() {
           const relativeTime = formatRelativeTime(item.createdAt, locale)
           // Unrecognized targets (backend drift, malformed url) render as
           // plain text — never a dead anchor.
-          const targetLocation = item.target
-            ? resolveAttentionTarget(item.target)
-            : null
+          const targetLocation = resolveAttentionTarget(item.target)
           return (
-            <li
-              // The API has no stable item ID; position distinguishes repeated summaries.
-              // eslint-disable-next-line react/no-array-index-key
-              key={`${item.target}-${index}`}
-              className='flex items-start gap-3'
-            >
+            <li key={key} className='flex items-start gap-3'>
               <div className='mt-1 flex shrink-0 items-center gap-1'>
                 <Badge variant={tone.variant}>
                   <span
@@ -224,12 +135,13 @@ export function AttentionPanel() {
               </div>
               <div className='min-w-0 flex-1'>
                 {targetLocation ? (
-                  <AttentionTargetLink
-                    location={targetLocation}
+                  <Link
+                    {...targetLocation}
+                    className='block truncate text-sm hover:underline'
                     title={itemLabel}
                   >
                     {itemLabel}
-                  </AttentionTargetLink>
+                  </Link>
                 ) : (
                   <span className='block truncate text-sm' title={itemLabel}>
                     {itemLabel}

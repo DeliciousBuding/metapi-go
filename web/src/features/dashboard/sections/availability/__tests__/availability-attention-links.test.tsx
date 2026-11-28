@@ -163,6 +163,26 @@ describe('AvailabilitySection attention deep links', () => {
     expect(link).toHaveAttribute('title', 'Site disabled: legacy-site')
   })
 
+  it('links an upstream announcement to its notices page', async () => {
+    mockGetAttention.mockResolvedValue({
+      items: [
+        {
+          category: 'site_announcement',
+          severity: 'info',
+          label: 'Scheduled maintenance',
+          target: '/site-announcements',
+          createdAt: '',
+          params: { announcementId: 42 },
+        },
+      ],
+      total: 1,
+    })
+    renderWithClient(<AvailabilitySection />)
+    expect(
+      await screen.findByRole('link', { name: 'Scheduled maintenance' })
+    ).toHaveAttribute('href', '/site-announcements')
+  })
+
   it('links an event item to the settings program-logs section', async () => {
     mockGetAttention.mockResolvedValue({
       items: [

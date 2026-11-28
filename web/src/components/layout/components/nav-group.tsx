@@ -11,7 +11,7 @@
 
 import { Link, useLocation, type LinkProps } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import { type ReactNode, useState, useEffect } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -65,30 +65,18 @@ export function NavGroup({ title, items }: NavGroupProps) {
 
           // If no sub-items, render regular link
           if (!item.items) {
-            return (
-              <SidebarMenuLink key={key} item={item as NavLink} href={href} />
-            )
+            return <SidebarMenuLink key={key} item={item} href={href} />
           }
 
           // In collapsed state on non-mobile, render dropdown menu
           if (state === 'collapsed' && !isMobile) {
             return (
-              <SidebarMenuCollapsedDropdown
-                key={key}
-                item={item as NavCollapsible}
-                href={href}
-              />
+              <SidebarMenuCollapsedDropdown key={key} item={item} href={href} />
             )
           }
 
           // Render collapsible menu
-          return (
-            <SidebarMenuCollapsible
-              key={key}
-              item={item as NavCollapsible}
-              href={href}
-            />
-          )
+          return <SidebarMenuCollapsible key={key} item={item} href={href} />
         })}
       </SidebarMenu>
     </SidebarGroup>
@@ -227,19 +215,19 @@ function SidebarMenuCollapsible({
 }) {
   const { t } = useTranslation()
   const isSubItemActive = checkIsActive(href, item)
-  const [isOpen, setIsOpen] = useState(() => isSubItemActive)
-
-  useEffect(() => {
-    if (isSubItemActive) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsOpen(true)
-    }
-  }, [isSubItemActive])
+  const [group, setGroup] = useState({
+    active: isSubItemActive,
+    open: isSubItemActive,
+  })
+  // Entering a group opens it. Leaving or navigating within it preserves the manual toggle.
+  if (group.active !== isSubItemActive) {
+    setGroup({ active: isSubItemActive, open: isSubItemActive || group.open })
+  }
 
   return (
     <Collapsible
-      open={isOpen}
-      onOpenChange={setIsOpen}
+      open={group.open}
+      onOpenChange={(open) => setGroup({ active: isSubItemActive, open })}
       className='group/collapsible'
       render={<SidebarMenuItem />}
     >

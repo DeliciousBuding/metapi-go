@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import i18n from '@/i18n/config'
 
-import { attentionLabel, type AttentionItem } from '../attention-label'
+import { attentionLabel, type AttentionItem } from '../attention'
 
 function item(overrides: Partial<AttentionItem>): AttentionItem {
   return {
