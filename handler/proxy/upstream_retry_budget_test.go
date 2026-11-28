@@ -63,7 +63,7 @@ func TestFirstByteTimeoutSharesRemainingBudgetAcrossChannels(t *testing.T) {
 				body = `{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 			}
 			req := makeProxyReq(http.MethodPost, "/v1/chat/completions", body)
-			state, req := newRequestLifecycle(store.GetDB(), req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
+			state, req := newRequestLifecycle(nil, req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
 			rec := httptest.NewRecorder()
 			started := time.Now()
 			HandleChatCompletions(&requestResponseWriter{ResponseWriter: rec, state: state}, req)
@@ -183,7 +183,7 @@ func TestFirstByteTimeoutRearmsForCrossProtocolFallback(t *testing.T) {
 	SetUpstreamConfig(&UpstreamConfig{Router: router, Executor: proxy.NewRuntimeExecutor(5 * time.Second), LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error { logs = append(logs, entry); return nil }})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 	req := makeProxyReq(http.MethodPost, "/v1/messages", `{"model":"test-model","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
-	state, req := newRequestLifecycle(store.GetDB(), req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
+	state, req := newRequestLifecycle(nil, req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
 	rec := httptest.NewRecorder()
 	HandleClaudeMessages(&requestResponseWriter{ResponseWriter: rec, state: state}, req)
 	state.finish(req.Context())
@@ -231,7 +231,7 @@ func TestFastFailureAllowsHealthyFallbackAndPreservesFirstCause(t *testing.T) {
 	SetUpstreamConfig(&UpstreamConfig{Router: router, Executor: proxy.NewRuntimeExecutor(5 * time.Second), LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error { logs = append(logs, entry); return nil }})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 	req := makeProxyReq(http.MethodPost, "/v1/chat/completions", `{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	state, req := newRequestLifecycle(store.GetDB(), req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
+	state, req := newRequestLifecycle(nil, req, "http", func(_ context.Context, entry store.GatewayRequest) error { gateway = entry; return nil })
 	rec := httptest.NewRecorder()
 	HandleChatCompletions(&requestResponseWriter{ResponseWriter: rec, state: state}, req)
 	state.finish(req.Context())

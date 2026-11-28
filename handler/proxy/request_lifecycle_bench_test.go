@@ -58,8 +58,6 @@ func BenchmarkGatewayLifecycleSQLite(b *testing.B) {
 					}
 					var writer *proxyLogBatchWriter
 					if async {
-						store.OverrideDB(db)
-						defer store.OverrideDB(nil)
 						writer = newProxyLogBatchWriter(db, 50, 1000)
 						writer.start()
 						defer writer.shutdown(context.Background())

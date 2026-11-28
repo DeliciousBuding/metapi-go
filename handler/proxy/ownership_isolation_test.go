@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/auth"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -75,7 +76,7 @@ func uploadAsKey(t *testing.T, router http.Handler, keyID int64, filename, conte
 }
 
 func TestFilesOwnershipIsolatesKeys(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	upstream, hits := newOwnershipUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -88,7 +89,7 @@ func TestFilesOwnershipIsolatesKeys(t *testing.T) {
 		}
 	})
 	wireOwnershipUpstream(t, upstream.URL)
-	router := chiRouterForFilesWithKeys()
+	router := chiRouterForFilesWithKeys(db)
 
 	const keyOne, keyTwo = int64(101), int64(202)
 
@@ -154,7 +155,7 @@ func TestFilesOwnershipIsolatesKeys(t *testing.T) {
 }
 
 func TestFilesListReturnsOnlyOwnedObjects(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	upstream, _ := newOwnershipUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"object":"list","data":[` +
@@ -163,7 +164,7 @@ func TestFilesListReturnsOnlyOwnedObjects(t *testing.T) {
 			`"first_id":"file_key_one","last_id":"file_key_two","has_more":false}`))
 	})
 	wireOwnershipUpstream(t, upstream.URL)
-	router := chiRouterForFilesWithKeys()
+	router := chiRouterForFilesWithKeys(db)
 
 	insertFileOwner(t, db, "file_key_one", managedKeyOwner(101))
 	insertFileOwner(t, db, "file_key_two", managedKeyOwner(202))
@@ -197,7 +198,7 @@ func TestFilesListReturnsOnlyOwnedObjects(t *testing.T) {
 }
 
 func TestFilesListFailsClosedOnUnparseableResponse(t *testing.T) {
-	openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	for _, tc := range []struct {
 		name string
 		body string
@@ -214,7 +215,7 @@ func TestFilesListFailsClosedOnUnparseableResponse(t *testing.T) {
 				_, _ = w.Write([]byte(tc.body))
 			})
 			wireOwnershipUpstream(t, upstream.URL)
-			router := chiRouterForFilesWithKeys()
+			router := chiRouterForFilesWithKeys(db)
 
 			req := managedKeyRequest(http.MethodGet, "/v1/files", "", 101)
 			req.Header.Set("X-Test-Key-ID", "101")
@@ -232,7 +233,7 @@ func TestFilesListFailsClosedOnUnparseableResponse(t *testing.T) {
 }
 
 func TestVideosOwnershipIsolatesKeysAcrossRestart(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	var (
 		pathsMu  sync.Mutex
 		gotPaths []string
@@ -253,7 +254,7 @@ func TestVideosOwnershipIsolatesKeysAcrossRestart(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"upstream_vid_shared","object":"video","status":"completed"}`))
 	})
 	wireOwnershipUpstream(t, upstream.URL)
-	router := chiRouterForVideoWithKeys()
+	router := chiRouterForVideoWithKeys(db)
 
 	const keyOne, keyTwo = int64(101), int64(202)
 
@@ -338,12 +339,12 @@ func TestVideosOwnershipIsolatesKeysAcrossRestart(t *testing.T) {
 }
 
 func TestVideosOwnerlessLegacyRowIsDenied(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	upstream, hits := newOwnershipUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("ownerless task reached the upstream: %s %s", r.Method, r.URL.Path)
 	})
 	wireOwnershipUpstream(t, upstream.URL)
-	router := chiRouterForVideoWithKeys()
+	router := chiRouterForVideoWithKeys(db)
 
 	const publicID = "video_legacy_ownerless"
 	if _, err := db.Exec(`INSERT INTO proxy_video_tasks (public_id, upstream_video_id, site_url, token_value)
@@ -367,14 +368,14 @@ func TestVideosOwnerlessLegacyRowIsDenied(t *testing.T) {
 }
 
 func TestVideosDeleteUpstreamFailureKeepsDurableMapping(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	upstream, _ := newOwnershipUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":{"message":"nope","type":"server_error"}}`))
 	})
 	wireOwnershipUpstream(t, upstream.URL)
-	router := chiRouterForVideoWithKeys()
+	router := chiRouterForVideoWithKeys(db)
 
 	const publicID = "video_delete_failure_durable"
 	SaveProxyVideoTask(db, &ProxyVideoTask{

@@ -83,11 +83,10 @@ func TestImportedKeyRoutingHTTPAffinityAndPolicyIsolation(t *testing.T) {
 			}
 			videoExec(t, db, `UPDATE upstream_group_items SET last_selected_at='2001-01-01T00:00:00Z' WHERE origin_key='key-routing'`)
 			videoExec(t, db, `UPDATE upstream_group_items SET last_selected_at='2000-01-01T00:00:00Z' WHERE grant_id IN (SELECT g.id FROM upstream_grants g JOIN upstream_models m ON m.id=g.model_id JOIN upstream_channels c ON c.id=m.channel_id WHERE c.origin_key='key-routing' AND c.source_id=1)`)
-			previousDB, previousCfg := store.GetDB(), config.GetSafe()
-			store.OverrideDB(db)
+			previousCfg := config.GetSafe()
 			cfg := &config.Config{ProxyMaxChannelAttempts: 2}
 			config.Set(cfg)
-			t.Cleanup(func() { store.OverrideDB(previousDB); config.Set(previousCfg) })
+			t.Cleanup(func() { config.Set(previousCfg) })
 			router := routing.NewTokenRouter(service.NewProxyRoutingStore(db), cfg, nil, nil)
 			SetUpstreamConfig(&UpstreamConfig{
 				Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil },

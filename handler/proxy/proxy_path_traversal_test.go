@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
@@ -19,7 +20,7 @@ func newPathTraversalHarness(t *testing.T) (chi.Router, *atomic.Int32) {
 	// Path validation and ownership are independent gates: these tests target
 	// the former, so seed a valid owner for the ids whose "allowed shape" case
 	// must reach the upstream.
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file-abc_123", testOwner())
 	SaveProxyVideoTask(db, &ProxyVideoTask{
 		PublicID:        "video_abc-123",

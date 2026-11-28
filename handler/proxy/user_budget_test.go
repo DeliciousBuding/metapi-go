@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
@@ -123,7 +124,7 @@ func TestUserBudgetTextEstimate(t *testing.T) {
 
 func newBudgetProxyUser(t *testing.T) (*store.DB, *store.GatewayUserStore, store.GatewayUser, []string) {
 	t.Helper()
-	db := setupManagedKeyCostTestDB(t)
+	db := sqlitetest.Open(t)
 	users := store.NewGatewayUserStore(db)
 	ctx := context.Background()
 	user, err := users.CreateUser(ctx, "budget-user", "", 0, true)
@@ -200,13 +201,13 @@ func TestUserBudgetHTTPAllKeysAndRequestSettlement(t *testing.T) {
 }
 
 func TestUserBudgetUnknownUsageAndZeroDispatch(t *testing.T) {
-	_, users, user, keys := newBudgetProxyUser(t)
+	db, users, user, keys := newBudgetProxyUser(t)
 	ctx := context.Background()
 	if _, err := users.SetUserBudget(ctx, user.ID, 1, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, dispatched := range []bool{false, true} {
-		h := requestLifecycleMiddleware(store.GetDB(), auth.ProxyAuth(store.GetDB())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if dispatched {
 				beginGatewayAttempt(r.Context())
 			}
@@ -275,13 +276,13 @@ func TestUserBudgetSSEInvalidUsageCannotBeHidden(t *testing.T) {
 }
 
 func TestUserBudgetUnsupportedProtocolNeverDispatches(t *testing.T) {
-	_, users, user, keys := newBudgetProxyUser(t)
+	db, users, user, keys := newBudgetProxyUser(t)
 	ctx := context.Background()
 	if _, err := users.SetUserBudget(ctx, user.ID, 0, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/v1/videos", "/v1/images/generations", "/v1/audio/speech", "/v1/responses/compact"} {
-		h := requestLifecycleMiddleware(store.GetDB(), auth.ProxyAuth(store.GetDB())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("unsupported dispatched") })), func(context.Context, store.GatewayRequest) error { return nil })
+		h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("unsupported dispatched") })), func(context.Context, store.GatewayRequest) error { return nil })
 		r := httptest.NewRequest("POST", path, strings.NewReader(`{"model":"fixture"}`))
 		r.Header.Set("Authorization", "Bearer "+keys[0])
 		w := httptest.NewRecorder()
@@ -292,8 +293,8 @@ func TestUserBudgetUnsupportedProtocolNeverDispatches(t *testing.T) {
 	}
 	// System Keys retain their exact old body and do not acquire a user hold.
 	key := "sk-budget-system"
-	insertWSAdmissionKey(t, store.GetDB(), key, nil, 0, nil, 0)
-	h := requestLifecycleMiddleware(store.GetDB(), auth.ProxyAuth(store.GetDB())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	insertWSAdmissionKey(t, db, key, nil, 0, nil, 0)
+	h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		if string(raw) != `{"model":"fixture"}` {
 			t.Fatalf("system body changed %s", raw)
@@ -324,7 +325,7 @@ func TestGeminiDetailBudgetSettlement(t *testing.T) {
 		{"fraction", "generateContent", `[{"modality":"TEXT","tokenCount":1.00000000000000001}]`, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, users, user, keys := newBudgetProxyUser(t)
+			db, users, user, keys := newBudgetProxyUser(t)
 			ctx := context.Background()
 			if _, err := users.SetUserBudget(ctx, user.ID, 1, false); err != nil {
 				t.Fatal(err)
@@ -345,7 +346,7 @@ func TestGeminiDetailBudgetSettlement(t *testing.T) {
 			prior := getUpstreamConfig()
 			t.Cleanup(func() { SetUpstreamConfig(prior) })
 			SetUpstreamConfig(&UpstreamConfig{Router: &upstreamTestRouter{selected: routing.SelectedChannel{Channel: store.RouteChannel{ID: 42, Enabled: true}, Account: store.Account{ID: 7, Status: "active"}, Site: store.Site{ID: 3, URL: server.URL, Platform: "gemini", Status: "active"}, TokenValue: "fixture", ActualModel: "fixture"}}, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }})
-			h := requestLifecycleMiddleware(store.GetDB(), auth.ProxyAuth(store.GetDB())(http.HandlerFunc(HandleGeminiGenerateContent)), func(context.Context, store.GatewayRequest) error { return nil })
+			h := requestLifecycleMiddleware(db, auth.ProxyAuth(db)(http.HandlerFunc(HandleGeminiGenerateContent)), func(context.Context, store.GatewayRequest) error { return nil })
 			for i := range 2 {
 				r := httptest.NewRequest("POST", "/v1beta/models/fixture:"+test.action, strings.NewReader(`{"contents":[{"parts":[{"text":"hi"}]}]}`))
 				r.Header.Set("Authorization", "Bearer "+keys[0])

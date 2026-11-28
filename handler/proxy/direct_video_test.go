@@ -83,18 +83,16 @@ func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *
 	for _, key := range []string{"client-one", "client-two"} {
 		videoExec(t, db, `INSERT INTO downstream_api_keys (name, key, enabled, supported_models) VALUES (?, ?, ?, '["client-alias"]')`, key, key, true)
 	}
-	previousDB, previousRuntime, previousUpstream := store.GetDB(), config.RuntimeSafe(), getUpstreamConfig()
+	previousRuntime, previousUpstream := config.RuntimeSafe(), getUpstreamConfig()
 	previousConfig := config.Get()
 	cfg := *previousConfig
 	cfg.ProxyVideoTaskRetentionDays = 7
 	config.Set(&cfg)
 	t.Cleanup(func() { config.Set(previousConfig) })
-	store.OverrideDB(db)
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() {
 		SetUpstreamConfig(previousUpstream)
 		config.SetRuntime(previousRuntime)
-		store.OverrideDB(previousDB)
 	})
 	var ingress atomic.Pointer[chi.Mux]
 	wire := func(current *store.DB) {
@@ -119,7 +117,6 @@ func directVideoFixture(t *testing.T, dialect, upstreamURL string) (*store.DB, *
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = peer.Close() })
-		store.OverrideDB(peer)
 		wire(peer)
 		videoTaskStoreMu.Lock()
 		clear(videoTaskStore)

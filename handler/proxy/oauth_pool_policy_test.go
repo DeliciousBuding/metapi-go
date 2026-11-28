@@ -79,11 +79,9 @@ func TestOAuthPoolDownstreamPolicyHTTP(t *testing.T) {
 			for _, table := range []string{"token_routes", "oauth_route_units", "oauth_route_unit_members"} {
 				videoExec(t, db, `UPDATE `+table+` SET created_at='2026-10-17T00:00:00Z',updated_at='2026-10-17T00:00:00Z'`)
 			}
-			previousDB, previousRuntime, previousUpstream := store.GetDB(), config.RuntimeSafe(), getUpstreamConfig()
-			store.OverrideDB(db)
+			previousRuntime, previousUpstream := config.RuntimeSafe(), getUpstreamConfig()
 			config.SetRuntime(&config.RuntimeSettings{})
 			t.Cleanup(func() {
-				store.OverrideDB(previousDB)
 				config.SetRuntime(previousRuntime)
 				SetUpstreamConfig(previousUpstream)
 				routing.SetGlobalCache(nil)
@@ -91,7 +89,7 @@ func TestOAuthPoolDownstreamPolicyHTTP(t *testing.T) {
 			router := routing.NewTokenRouter(service.NewProxyRoutingStore(db), &config.Config{TokenRouterCacheTtlMs: 60000}, nil, nil)
 			SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }})
 			r := chi.NewRouter()
-			r.Use(auth.ProxyAuth(store.GetDB()))
+			r.Use(auth.ProxyAuth(db))
 			r.Route("/v1", RegisterProxyRoutes)
 			for _, strategy := range []string{"round_robin", "stick_until_unavailable"} {
 				videoExec(t, db, `UPDATE oauth_route_units SET strategy=?`, strategy)

@@ -9,14 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
 
-func chiRouterForFiles() chi.Router {
+func chiRouterForFiles(db *store.DB) chi.Router {
 	r := chi.NewRouter()
-	r.Use(RequestLifecycle(store.GetDB()), injectAuth)
+	r.Use(RequestLifecycle(db), injectAuth)
 	r.Route("/v1", func(r chi.Router) {
 		RegisterFilesRoutes(r)
 	})
@@ -24,9 +25,9 @@ func chiRouterForFiles() chi.Router {
 }
 
 func TestRegisterFilesRoutes_PathsExist(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file_test", testOwner())
-	r := chiRouterForFiles()
+	r := chiRouterForFiles(db)
 	paths := []struct {
 		method string
 		path   string
@@ -86,7 +87,7 @@ func TestHandleFilesList_Unauthorized(t *testing.T) {
 }
 
 func TestHandleFilesList_ForwardsToUpstream(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file_1", testOwner())
 
 	pathCh := make(chan string, 1)
@@ -132,7 +133,7 @@ func TestHandleFilesList_ForwardsToUpstream(t *testing.T) {
 }
 
 func TestHandleFilesUpload_MultipartForwardsToUpstream(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	var gotModel, gotPurpose, gotFilename string
 	var gotFileBody string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +251,7 @@ func TestHandleFilesUpload_Unauthorized(t *testing.T) {
 }
 
 func TestHandleFilesInfo_ForwardsToUpstream(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file_xyz", testOwner())
 
 	pathCh := make(chan string, 1)
@@ -272,7 +273,7 @@ func TestHandleFilesInfo_ForwardsToUpstream(t *testing.T) {
 	})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 
-	r := chiRouterForFiles()
+	r := chiRouterForFiles(db)
 	req := makeProxyReqNoBody("GET", "/v1/files/file_xyz")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -289,7 +290,7 @@ func TestHandleFilesInfo_ForwardsToUpstream(t *testing.T) {
 }
 
 func TestHandleFilesDownload_ForwardsBinaryContent(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file_pdf", testOwner())
 
 	pathCh := make(chan string, 1)
@@ -312,7 +313,7 @@ func TestHandleFilesDownload_ForwardsBinaryContent(t *testing.T) {
 	})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 
-	r := chiRouterForFiles()
+	r := chiRouterForFiles(db)
 	req := makeProxyReqNoBody("GET", "/v1/files/file_pdf/content")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -332,7 +333,7 @@ func TestHandleFilesDownload_ForwardsBinaryContent(t *testing.T) {
 }
 
 func TestHandleFilesDelete_ForwardsToUpstream(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file_del", testOwner())
 
 	pathCh := make(chan string, 1)
@@ -356,7 +357,7 @@ func TestHandleFilesDelete_ForwardsToUpstream(t *testing.T) {
 	})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 
-	r := chiRouterForFiles()
+	r := chiRouterForFiles(db)
 	req := makeProxyReqNoBody("DELETE", "/v1/files/file_del")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -389,7 +390,7 @@ func TestHandleFilesInfo_MissingFileID(t *testing.T) {
 }
 
 func TestHandleFiles_UpstreamErrorShape(t *testing.T) {
-	db := openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	insertFileOwner(t, db, "file_missing", testOwner())
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -410,7 +411,7 @@ func TestHandleFiles_UpstreamErrorShape(t *testing.T) {
 	})
 	t.Cleanup(func() { SetUpstreamConfig(nil) })
 
-	r := chiRouterForFiles()
+	r := chiRouterForFiles(db)
 	req := makeProxyReqNoBody("GET", "/v1/files/file_missing")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -424,7 +425,7 @@ func TestHandleFiles_UpstreamErrorShape(t *testing.T) {
 }
 
 func TestHandleFiles_ModelOverrideFromQuery(t *testing.T) {
-	openProxyOwnershipDB(t)
+	db := sqlitetest.Open(t)
 	modelSeen := make(chan string, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// GET has no body; selection uses RequestedModel only. Capture via auth path.
@@ -449,7 +450,7 @@ func TestHandleFiles_ModelOverrideFromQuery(t *testing.T) {
 
 	req := makeProxyReqNoBody("GET", "/v1/files?model=my-files-model")
 	rec := httptest.NewRecorder()
-	RequestLifecycle(store.GetDB())(http.HandlerFunc(HandleFilesList)).ServeHTTP(rec, req)
+	RequestLifecycle(db)(http.HandlerFunc(HandleFilesList)).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}

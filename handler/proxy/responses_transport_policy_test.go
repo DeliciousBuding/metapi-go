@@ -54,9 +54,7 @@ func TestDirectResponsesWSCurrentPoliciesOverrideAffinity(t *testing.T) {
 					Responses:          &store.DirectEndpoint{URL: upstream.URL + "/http", Auth: store.DirectAuthBearer},
 					ResponsesWebsocket: &store.DirectEndpoint{URL: "ws" + strings.TrimPrefix(upstream.URL, "http") + "/ws", Auth: store.DirectAuthBearer},
 				}, store.DirectProtocolResponses|store.DirectProtocolResponsesWebsocket, "")
-				previousDB := store.GetDB()
-				store.OverrideDB(db)
-				t.Cleanup(func() { store.OverrideDB(previousDB) })
+
 				for _, key := range []string{"policy-sticky", "policy-independent"} {
 					strategy := "round_robin"
 					if key == "policy-independent" {

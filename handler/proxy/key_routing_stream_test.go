@@ -63,11 +63,10 @@ func TestKeyAffinityRespectsStreamPreferenceAndChannelFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			videoExec(t, db, `UPDATE upstream_channels SET enabled=FALSE WHERE origin_key='stream-affinity' AND source_id=2`)
-			priorDB, priorCfg := store.GetDB(), config.GetSafe()
-			store.OverrideDB(db)
+			priorCfg := config.GetSafe()
 			cfg := &config.Config{ProxyMaxChannelAttempts: 3}
 			config.Set(cfg)
-			t.Cleanup(func() { store.OverrideDB(priorDB); config.Set(priorCfg) })
+			t.Cleanup(func() { config.Set(priorCfg) })
 			router := routing.NewTokenRouter(service.NewProxyRoutingStore(db), cfg, nil, nil)
 			SetUpstreamConfig(&UpstreamConfig{Router: router, LogProxy: func(context.Context, proxy.ProxyLogEntry) error { return nil }, ResolveDirectCredential: func(ctx context.Context, id int64, proxyURL *string, force bool) (*oauth.DirectCredentialResult, error) {
 				return oauth.ResolveDirectCredential(ctx, db, id, proxyURL, force)

@@ -23,11 +23,9 @@ import (
 
 func TestDownstreamModelPolicyHTTP(t *testing.T) {
 	db := sqlitetest.Open(t)
-	previousDB, previousRuntime, previousUpstream := store.GetDB(), config.RuntimeSafe(), getUpstreamConfig()
-	store.OverrideDB(db)
+	previousRuntime, previousUpstream := config.RuntimeSafe(), getUpstreamConfig()
 	config.SetRuntime(&config.RuntimeSettings{})
 	t.Cleanup(func() {
-		store.OverrideDB(previousDB)
 		config.SetRuntime(previousRuntime)
 		SetUpstreamConfig(previousUpstream)
 		routing.SetGlobalCache(nil)

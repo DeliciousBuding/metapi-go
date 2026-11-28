@@ -55,11 +55,9 @@ func TestUserBudgetFailoverAfterAuthRejectionSettlesNormally(t *testing.T) {
 		videoExec(t, db, `UPDATE `+table+` SET created_at='now',updated_at='now'`)
 	}
 
-	priorCfg, priorUpstream, priorDB := config.GetSafe(), getUpstreamConfig(), store.GetDB()
-	store.OverrideDB(db)
+	priorCfg, priorUpstream := config.GetSafe(), getUpstreamConfig()
 	config.Set(&config.Config{ProxyMaxChannelAttempts: 2})
 	t.Cleanup(func() {
-		store.OverrideDB(priorDB)
 		config.Set(priorCfg)
 		SetUpstreamConfig(priorUpstream)
 		routing.SetGlobalCache(nil)

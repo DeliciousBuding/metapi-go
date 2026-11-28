@@ -148,9 +148,6 @@ func TestResponsesWebsocketBridgeQueuedRevalidationPreservesClientIP(t *testing.
 			db := installDirectMediaRuntime(t, store.DialectSQLite, store.DirectEndpoints{
 				Responses: &store.DirectEndpoint{URL: upstream.URL + "/v1/responses", Auth: store.DirectAuthBearer},
 			}, store.DirectProtocolResponses, "")
-			prevDB := store.GetDB()
-			store.OverrideDB(db)
-			t.Cleanup(func() { store.OverrideDB(prevDB) })
 
 			var channelID int64
 			if err := db.QueryRow(`SELECT id FROM upstream_channels LIMIT 1`).Scan(&channelID); err != nil {
