@@ -16,20 +16,9 @@ import (
 	"github.com/deliciousbuding/metapi-go/service/events"
 	notifypkg "github.com/deliciousbuding/metapi-go/service/notify"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
-// outcomeStore keeps the check-in pool and its placeholder dialect together when
-// passing it to services that take the store handle.
-func outcomeStore(db *sqlx.DB) *store.DB {
-	dialect := db.DriverName()
-	if dialect == "pgx" {
-		dialect = store.DialectPostgres
-	}
-	return &store.DB{DB: db, Dialect: dialect}
-}
-
-func skipIneligibleAccount(db *sqlx.DB, aws *service.AccountWithSite, options *CheckinOptions) *CheckinResult {
+func skipIneligibleAccount(db *store.DB, aws *service.AccountWithSite, options *CheckinOptions) *CheckinResult {
 	var reason, message, eventWarning string
 	disabled := false
 	switch {
@@ -57,12 +46,12 @@ func skipIneligibleAccount(db *sqlx.DB, aws *service.AccountWithSite, options *C
 			return &CheckinResult{Status: CheckinFailed, Message: "failed to persist runtime health: " + err.Error()}
 		}
 	}
-	if _, err := db.Exec(db.Rebind("INSERT INTO checkin_logs (account_id, status, message, failure_reason, created_at) VALUES (?, ?, ?, ?, ?)"),
+	if _, err := db.Exec("INSERT INTO checkin_logs (account_id, status, message, failure_reason, created_at) VALUES (?, ?, ?, ?, ?)",
 		accountID, "skipped", message, classifyAndMarshalFailureReason(message, CheckinSkipped), createdAt); err != nil {
 		return &CheckinResult{Status: CheckinFailed, Message: "failed to persist checkin log: " + err.Error()}
 	}
 	if !options.SkipEvent {
-		if err := events.WriteEvent(outcomeStore(db), events.Ref{Key: "checkinSkipped", Params: map[string]any{
+		if err := events.WriteEvent(db, events.Ref{Key: "checkinSkipped", Params: map[string]any{
 			"account": orUsername(aws.Account.Username, accountID), "site": aws.Site.Name, "reason": message,
 		}}, events.Options{Level: "info", RelatedID: accountID, RelatedType: "account"}); err != nil {
 			slog.Warn(eventWarning, "accountID", accountID, "error", err)
@@ -71,7 +60,7 @@ func skipIneligibleAccount(db *sqlx.DB, aws *service.AccountWithSite, options *C
 	return &CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: reason, Message: message}
 }
 
-func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWithSite, options *CheckinOptions, result *platform.CheckinResult, guessedPlatformUserID int64) CheckinResult {
+func recordCheckinResult(cfg *config.Config, db *store.DB, aws *service.AccountWithSite, options *CheckinOptions, result *platform.CheckinResult, guessedPlatformUserID int64) CheckinResult {
 	account, site := &aws.Account, &aws.Site
 	accountID := account.ID
 	isCloudflare := alert.IsCloudflareChallenge(result.Message)
@@ -154,14 +143,14 @@ func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWi
 		if len(setClauses) > 0 {
 			query := "UPDATE accounts SET " + strings.Join(setClauses, ", ") + " WHERE id = ?"
 			args = append(args, accountID)
-			if _, err := db.Exec(db.Rebind(query), args...); err != nil {
+			if _, err := db.Exec(query, args...); err != nil {
 				return CheckinResult{Success: false, Status: CheckinFailed, Message: "failed to update account after checkin: " + err.Error()}
 			}
 		}
 
 		// Refresh balance if needed
 		if shouldRefreshBalance {
-			balanceResult, balErr := balance.RefreshBalance(cfg, outcomeStore(db), accountID)
+			balanceResult, balErr := balance.RefreshBalance(cfg, db, accountID)
 			if balErr == nil && balanceResult != nil {
 				refreshedBalanceInfo = balanceResult.BalanceInfo
 			}
@@ -184,7 +173,7 @@ func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWi
 
 	// Write checkin_logs
 	createdAt := time.Now().UTC().Format(time.RFC3339)
-	if _, err := db.Exec(db.Rebind("INSERT INTO checkin_logs (account_id, status, message, reward, failure_reason, created_at) VALUES (?, ?, ?, ?, ?, ?)"),
+	if _, err := db.Exec("INSERT INTO checkin_logs (account_id, status, message, reward, failure_reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
 		accountID, string(normalizedStatus), logMessage, logReward, classifyAndMarshalFailureReason(logMessage, normalizedStatus), createdAt); err != nil {
 		return CheckinResult{Success: false, Status: CheckinFailed, Message: "failed to persist checkin log: " + err.Error()}
 	}
@@ -210,7 +199,7 @@ func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWi
 		}
 
 		if alert.ShouldMarkAccountExpired(0, result.Message) {
-			alert.ReportTokenExpired(config.RuntimeSafe(), outcomeStore(db), alert.TokenExpiredParams{
+			alert.ReportTokenExpired(config.RuntimeSafe(), db, alert.TokenExpiredParams{
 				AccountID: account.ID, Username: account.Username,
 				SiteName: &site.Name, Detail: result.Message,
 			})
@@ -241,7 +230,7 @@ func recordCheckinResult(cfg *config.Config, db *sqlx.DB, aws *service.AccountWi
 	return outcome
 }
 
-func writeCheckinEvent(db *sqlx.DB, aws *service.AccountWithSite, outcome CheckinResult, isCloudflare bool) {
+func writeCheckinEvent(db *store.DB, aws *service.AccountWithSite, outcome CheckinResult, isCloudflare bool) {
 	accountID := aws.Account.ID
 	eventRef := events.Ref{Key: "checkinSuccess"}
 	eventLevel := "info"
@@ -270,7 +259,7 @@ func writeCheckinEvent(db *sqlx.DB, aws *service.AccountWithSite, outcome Checki
 		params["reason"] = outcome.Message
 	}
 	eventRef.Params = params
-	if err := events.WriteEvent(outcomeStore(db), eventRef, events.Options{Level: eventLevel, RelatedID: accountID, RelatedType: "account"}); err != nil {
+	if err := events.WriteEvent(db, eventRef, events.Options{Level: eventLevel, RelatedID: accountID, RelatedType: "account"}); err != nil {
 		slog.Warn("CheckinAccount: failed to persist event", "accountID", accountID, "error", err)
 	}
 }

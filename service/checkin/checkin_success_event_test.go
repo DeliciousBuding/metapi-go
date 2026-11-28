@@ -71,7 +71,7 @@ func TestCheckinAccount_SuccessPersistsItsEvent(t *testing.T) {
 	accountID, _ := acctRes.LastInsertId()
 
 	// Events stay on: the persisted event is the thing under test.
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{ScheduleMode: "manual"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{ScheduleMode: "manual"})
 	if !result.Success || result.Status != CheckinSuccess {
 		t.Fatalf("result = %+v, want a successful check-in", result)
 	}

@@ -12,7 +12,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/config"
 	notifypkg "github.com/deliciousbuding/metapi-go/service/notify"
-	"github.com/jmoiron/sqlx"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // CheckinAllResult is a result entry for CheckinAll.
@@ -28,7 +28,7 @@ type CheckinAllResult struct {
 // here (SkipNotification) and aggregated into ONE round notification sent at
 // the end (issue #667): a 50-account failure burst now yields a single
 // "Checkin round <id>: N ok, M failed" alert instead of 50 separate ones.
-func CheckinAll(cfg *config.Config, db *sqlx.DB, accountIDs []int64, scheduleMode string) []CheckinAllResult {
+func CheckinAll(cfg *config.Config, db *store.DB, accountIDs []int64, scheduleMode string) []CheckinAllResult {
 	return CheckinAllContext(context.Background(), cfg, db, accountIDs, scheduleMode)
 }
 
@@ -43,7 +43,7 @@ func CheckinAll(cfg *config.Config, db *sqlx.DB, accountIDs []int64, scheduleMod
 // A per-account checkin still derives its own budget inside CheckinAccount,
 // which has no ctx-taking variant: cancelling the round therefore stops the next
 // account, while the in-flight one finishes inside its own checkinTimeout.
-func CheckinAllContext(ctx context.Context, cfg *config.Config, db *sqlx.DB, accountIDs []int64, scheduleMode string) []CheckinAllResult {
+func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, accountIDs []int64, scheduleMode string) []CheckinAllResult {
 	query := `SELECT a.id AS "accounts.id", a.site_id AS "accounts.site_id", a.username AS "accounts.username",
 		a.access_token AS "accounts.access_token", a.balance AS "accounts.balance",
 		a.balance_used AS "accounts.balance_used", a.quota AS "accounts.quota",
@@ -77,7 +77,7 @@ func CheckinAllContext(ctx context.Context, cfg *config.Config, db *sqlx.DB, acc
 		} `db:"sites"`
 	}
 
-	if err := db.Select(&rows, db.Rebind(query)); err != nil {
+	if err := db.Select(&rows, query); err != nil {
 		slog.Error("CheckinAll: failed to query accounts", "error", err)
 		return nil
 	}

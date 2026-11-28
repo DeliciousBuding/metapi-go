@@ -53,10 +53,8 @@ func NewCheckinScheduler(db *store.DB, cfg *config.Config) *CheckinScheduler {
 		cfg:              cfg,
 		mode:             config.Runtime().CheckinScheduleMode,
 		attemptByAccount: make(map[int64]int64),
-		checkinAll: func(ctx context.Context, cfg *config.Config, db *store.DB, ids []int64, mode string) []checkin.CheckinAllResult {
-			return checkin.CheckinAllContext(ctx, cfg, db.DB, ids, mode)
-		},
-		ctx: context.Background(),
+		checkinAll:       checkin.CheckinAllContext,
+		ctx:              context.Background(),
 	}
 }
 

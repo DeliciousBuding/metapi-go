@@ -37,7 +37,7 @@ type checkinHandler struct {
 // keeps its own checkin_logs row, so a cancelled round leaves an honest partial
 // result rather than a half-written one.
 func (h *checkinHandler) triggerAll(w http.ResponseWriter, r *http.Request) {
-	results := checkinservice.CheckinAllContext(r.Context(), h.cfg, h.db.DB, nil, "manual")
+	results := checkinservice.CheckinAllContext(r.Context(), h.cfg, h.db, nil, "manual")
 	summary := summarizeCheckinResults(results)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": summary.Failed == 0,
@@ -56,7 +56,7 @@ func (h *checkinHandler) triggerOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := checkinservice.CheckinAccount(h.cfg, h.db.DB, id, &checkinservice.CheckinOptions{
+	result := checkinservice.CheckinAccount(h.cfg, h.db, id, &checkinservice.CheckinOptions{
 		ScheduleMode: "manual",
 	})
 	if result.Message == "account not found" {

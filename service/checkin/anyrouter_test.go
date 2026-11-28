@@ -58,7 +58,7 @@ func TestCheckinAccount_AnyRouterUsesPlatformAdapter(t *testing.T) {
 	siteID := insertAnyRouterSite(t, db, server.URL, now)
 	accountID := insertAnyRouterAccount(t, db, siteID, now)
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "cron"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "cron"})
 	if !result.Success || result.Status != CheckinSuccess {
 		t.Fatalf("CheckinAccount result = %+v, want success", result)
 	}
@@ -141,7 +141,7 @@ func TestCheckinAccount_UsesSiteCustomHeaders(t *testing.T) {
 	siteID := insertAnyRouterSiteWithCustomHeaders(t, db, server.URL, `{"X-Metapi-Site":"site-header"}`, now)
 	accountID := insertAnyRouterAccount(t, db, siteID, now)
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "cron"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "cron"})
 	if !result.Success || result.Status != CheckinSuccess {
 		t.Fatalf("CheckinAccount result = %+v, want success", result)
 	}
@@ -174,7 +174,7 @@ func TestCheckinAccount_AnyRouterAPIKeyAccountIsSkipped(t *testing.T) {
 	siteID := insertAnyRouterSite(t, db, server.URL, now)
 	accountID := insertAnyRouterAPIKeyAccount(t, db, siteID, now)
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 	if !result.Success || result.Status != CheckinSkipped || result.Reason != "checkin_not_supported" {
 		t.Fatalf("CheckinAccount result = %+v, want skipped unsupported capability", result)
 	}
@@ -216,7 +216,7 @@ func TestCheckinAccount_LegacyMirroredAPIKeyAccountIsSkipped(t *testing.T) {
 		t.Fatalf("clear credentialMode: %v", err)
 	}
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 	if !result.Success || result.Status != CheckinSkipped || result.Reason != "checkin_not_supported" {
 		t.Fatalf("CheckinAccount result = %+v, want skipped unsupported capability", result)
 	}
@@ -249,7 +249,7 @@ func TestCheckinAccount_DisabledAnyRouterAccountIsSkippedWithoutUpstream(t *test
 		t.Fatalf("disable account: %v", err)
 	}
 
-	result := CheckinAccount(&config.Config{}, db.DB, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
+	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true, ScheduleMode: "manual"})
 	if !result.Success || result.Status != CheckinSkipped || result.Reason != "account_disabled" {
 		t.Fatalf("CheckinAccount result = %+v, want skipped account_disabled", result)
 	}

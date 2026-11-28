@@ -14,7 +14,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
 	"github.com/deliciousbuding/metapi-go/store"
-	"github.com/jmoiron/sqlx"
 )
 
 // CheckinExecutionStatus is the status of a checkin execution.
@@ -87,7 +86,7 @@ func checkinContext(parent context.Context) (context.Context, context.CancelFunc
 
 // CheckinAccount performs a checkin for a single account.
 // Mirrors TS checkinAccount().
-func CheckinAccount(cfg *config.Config, db *sqlx.DB, accountID int64, options *CheckinOptions) CheckinResult {
+func CheckinAccount(cfg *config.Config, db *store.DB, accountID int64, options *CheckinOptions) CheckinResult {
 	if options == nil {
 		options = &CheckinOptions{}
 	}
@@ -213,7 +212,7 @@ func shouldAttemptAutoRelogin(message string) bool {
 }
 
 // tryAutoRelogin attempts to re-login and get a new access token.
-func tryAutoRelogin(cfg *config.Config, db *sqlx.DB, account *store.Account, site *store.Site) (string, error) {
+func tryAutoRelogin(cfg *config.Config, db *store.DB, account *store.Account, site *store.Site) (string, error) {
 	adp := platform.GetAdapter(site.Platform)
 	if adp == nil {
 		return "", fmt.Errorf("no adapter for platform %s", site.Platform)
@@ -246,7 +245,7 @@ func tryAutoRelogin(cfg *config.Config, db *sqlx.DB, account *store.Account, sit
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	_, err = db.Exec(
-		db.Rebind("UPDATE accounts SET access_token = ?, status = ?, updated_at = ? WHERE id = ?"),
+		"UPDATE accounts SET access_token = ?, status = ?, updated_at = ? WHERE id = ?",
 		result.AccessToken, newStatus, now, account.ID,
 	)
 	if err != nil {
