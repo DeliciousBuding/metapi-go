@@ -1,6 +1,6 @@
 # Architecture Overview
 
-**Last updated**: 2026-11-26
+**Last updated**: 2026-11-28
 
 > **Navigation**: full docs map in [`docs/README.md`](README.md) · route list in [`api/routes-inventory.md`](api/routes-inventory.md) · environment variables in [`configuration.md`](configuration.md).
 >
@@ -73,17 +73,19 @@ Approved exceptions are enumerated in [`docs/package_boundary_test.go`](package_
 for the upstream composition helper, `platform → proxy/profiles` for client
 detection, `handler/proxy → transform/*` for one-way protocol wiring, and the
 `storeAllowedInternalImports` allowlist).
-Both `docs/package_boundary_test.go` and [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go)
-enforce stale-exemption failure: once an allowed store import, direct `sqlx` admin handler,
-or global `store.GetDB()` lookup is removed, the gate fails until its baseline
-entry is deleted. Production files must not import `testing` or `net/http/httptest`.
+There are no file-specific cross-layer exemptions. The package boundary test also
+flags unused entries in `storeAllowedInternalImports`. The [coupling gate](coupling_ratchet_test.go)
+rejects direct `sqlx` imports under `handler/...` and any `store.GetDB` reference
+in production Go files throughout the repository, including `cmd/` and `internal/`.
+`cmd/server` passes the database returned by bootstrap to its dependencies.
+Production files must not import `testing` or `net/http/httptest`.
 The rule for adding an exception is: move the import to an allowed edge first;
 only if that is impossible, add a scoped exception with written justification.
 
 `proxycore/` and `protocol/` do not exist and must not be reintroduced — the
 test rejects those TypeScript-era names.
 
-The test also names what it does **not** police: standalone `cmd` tools, `e2e`, `docs`,
+For package dependency rules, standalone `cmd` tools, `e2e`, `docs`,
 `web` and most of `internal/` are out of scope, because those are repo-private
 helpers and fixtures rather than a layer (`store → internal/*` is allowlisted
 explicitly so persistence stays free of domain packages).
@@ -489,8 +491,8 @@ Direct 渠道由多个独立配置维度组成，不将供应商名称当作完�
 
 ## Related docs
 
-- [`docs/package_boundary_test.go`](package_boundary_test.go) — the executable dependency denylist, scoped legacy exemptions, and stale-exemption check; read this before moving an import
-- [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go) — monotonic coupling ratchets (`handler/admin/...` direct `sqlx` import baseline and per-file `store.GetDB` occurrence ceilings)
+- [`docs/package_boundary_test.go`](package_boundary_test.go) — the executable dependency denylist and the allowlist for `store` imports of internal packages; read this before moving an import
+- [`docs/coupling_ratchet_test.go`](coupling_ratchet_test.go) — monotonic coupling gates (`handler/...` direct `sqlx` imports and repository-wide `store.GetDB` prohibition, including `cmd/` and `internal/`)
 - [`docs/api.md`](api.md) — admin API reference index; [`docs/api/routes-inventory.md`](api/routes-inventory.md) is the complete registered `/api` route list, checked against the code by [`docs/api_inventory_parity_test.go`](api_inventory_parity_test.go)
 - [`docs/api/conventions.md`](api/conventions.md) — auth surfaces, error envelope, pagination: read before calling any `/api` route
 - [`docs/api/proxy.md`](api/proxy.md) — the `/v1` data-plane contract

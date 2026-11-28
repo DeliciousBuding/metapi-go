@@ -52,7 +52,7 @@ func TestBootstrapRuntimeFailsOnUnavailablePostgres(t *testing.T) {
 		"DATA_DIR":     t.TempDir(),
 	})
 
-	err := bootstrapRuntime(cfg, rt, "", "")
+	_, err := bootstrapRuntime(cfg, rt, "", "")
 	if err == nil {
 		t.Fatal("bootstrapRuntime succeeded with unavailable PostgreSQL")
 	}
@@ -96,11 +96,13 @@ func TestBootstrapRuntimeInitializesSQLite(t *testing.T) {
 		"AUTH_TOKEN": "bootstrap-test-admin-token",
 	})
 
-	if err := bootstrapRuntime(cfg, rt, "bootstrap-test-admin-token", ""); err != nil {
+	db, err := bootstrapRuntime(cfg, rt, "bootstrap-test-admin-token", "")
+	if err != nil {
 		t.Fatalf("bootstrapRuntime sqlite: %v", err)
 	}
-	if db := store.GetDB(); db == nil {
-		t.Fatal("bootstrapRuntime did not initialize active DB")
+	again, err := store.OpenRuntimeDatabase(cfg, rt)
+	if err != nil || db == nil || again != db {
+		t.Fatalf("reopen returned %p, %v; want original database %p", again, err, db)
 	}
 }
 
@@ -140,9 +142,9 @@ func TestBootstrapRuntimeRejectsPersistedDefaultAuthToken(t *testing.T) {
 		"DATA_DIR":   dataDir,
 		"AUTH_TOKEN": "strong-env-admin-token",
 	})
-	err := bootstrapRuntime(cfg, rt, "strong-env-admin-token", "")
-	if err == nil {
-		t.Fatal("bootstrapRuntime accepted a persisted default auth_token")
+	db, err := bootstrapRuntime(cfg, rt, "strong-env-admin-token", "")
+	if err == nil || db != nil {
+		t.Fatalf("bootstrapRuntime with a persisted default auth_token returned %p, %v", db, err)
 	}
 	if !strings.Contains(err.Error(), "auth_token") {
 		t.Fatalf("bootstrapRuntime error = %v, want auth_token context", err)
@@ -169,7 +171,7 @@ func TestBootstrapRuntimeRejectsPersistedWeakAuthToken(t *testing.T) {
 		"DATA_DIR":   dataDir,
 		"AUTH_TOKEN": "strong-env-admin-token",
 	})
-	err := bootstrapRuntime(cfg, rt, "strong-env-admin-token", "")
+	_, err := bootstrapRuntime(cfg, rt, "strong-env-admin-token", "")
 	if err == nil {
 		t.Fatal("bootstrapRuntime accepted a persisted auth_token shorter than 8 bytes")
 	}
@@ -204,7 +206,7 @@ func TestBootstrapRuntimeUsesPersistedAuthTokenAndWarns(t *testing.T) {
 		"DATA_DIR":   dataDir,
 		"AUTH_TOKEN": envToken,
 	})
-	if err := bootstrapRuntime(cfg, rt, envToken, ""); err != nil {
+	if _, err := bootstrapRuntime(cfg, rt, envToken, ""); err != nil {
 		t.Fatalf("bootstrapRuntime: %v", err)
 	}
 	if rt.AuthToken != persisted {
@@ -251,14 +253,15 @@ func TestBootstrapRuntimePersistsGeneratedAdminToken(t *testing.T) {
 	}
 	rt.AuthToken = token
 
-	if err := bootstrapRuntime(cfg, rt, "", token); err != nil {
+	db, err := bootstrapRuntime(cfg, rt, "", token)
+	if err != nil {
 		t.Fatalf("bootstrapRuntime: %v", err)
 	}
 	if rt.AuthToken != token {
 		t.Fatalf("AuthToken = %q, want the generated token", rt.AuthToken)
 	}
 	var stored string
-	if err := store.GetDB().Get(&stored, "SELECT value FROM settings WHERE key = 'auth_token'"); err != nil {
+	if err := db.Get(&stored, "SELECT value FROM settings WHERE key = 'auth_token'"); err != nil {
 		t.Fatalf("read persisted auth_token: %v", err)
 	}
 	if stored != `"`+token+`"` {

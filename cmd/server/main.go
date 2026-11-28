@@ -101,7 +101,8 @@ func main() {
 	// Normalize DataDir (E11: trailing slash / Windows backslash)
 	cfg.DataDir = filepath.Clean(cfg.DataDir)
 
-	if err := bootstrapRuntime(cfg, rt, env["AUTH_TOKEN"], generatedAuthToken); err != nil {
+	db, err := bootstrapRuntime(cfg, rt, env["AUTH_TOKEN"], generatedAuthToken)
+	if err != nil {
 		slog.Error("startup bootstrap failed", "error", err)
 		os.Exit(1)
 	}
@@ -112,7 +113,6 @@ func main() {
 	// One-time OAuth identity column backfill (bounded, marker-gated). Runs
 	// before the server accepts traffic so the admin list endpoint never
 	// pays the old per-request scan+update cost. See app.RunOauthIdentityBackfill.
-	db := store.GetDB()
 	app.RunOauthIdentityBackfill(db)
 	// Apply operator-configured cache-ratio fallback overrides to routing.
 	app.ApplyCacheRatioOverrides()
@@ -157,39 +157,37 @@ func main() {
 	}
 }
 
-func bootstrapRuntime(cfg *config.Config, rt *config.RuntimeSettings, envAuthToken, generatedAuthToken string) (err error) {
+func bootstrapRuntime(cfg *config.Config, rt *config.RuntimeSettings, envAuthToken, generatedAuthToken string) (db *store.DB, err error) {
 	defer func() {
 		if r := recover(); r != nil {
+			db = nil
 			err = fmt.Errorf("startup bootstrap panicked: %v", r)
 		}
 	}()
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return fmt.Errorf("create data directory %q: %w", cfg.DataDir, err)
+		return nil, fmt.Errorf("create data directory %q: %w", cfg.DataDir, err)
 	}
-	if err := store.EnsureRuntimeDatabase(cfg, rt); err != nil {
-		return fmt.Errorf("ensure runtime database: %w", err)
+	db, err = store.OpenRuntimeDatabase(cfg, rt)
+	if err != nil {
+		return nil, fmt.Errorf("ensure runtime database: %w", err)
 	}
-	db := store.GetDB()
 	if err := store.LoadRuntimeSettings(db, cfg, rt); err != nil {
-		return fmt.Errorf("load runtime settings: %w", err)
+		return nil, fmt.Errorf("load runtime settings: %w", err)
 	}
 	// Hydration may have replaced the env token with the settings row; the
 	// earlier Validate only saw the env value. Re-check the downgrade risk
 	// before any listener starts.
 	if err := validateHydratedAuthToken(rt, envAuthToken); err != nil {
-		return err
+		return nil, err
 	}
 	// Persist a freshly generated token only when the settings table did not
 	// already carry one (hydration would have replaced rt.AuthToken). Writing
 	// it here means the next boot authenticates with the same token without
 	// requiring the operator to edit the environment.
 	if generatedAuthToken != "" && rt.AuthToken == generatedAuthToken {
-		if db == nil {
-			return fmt.Errorf("persist generated admin token: database unavailable")
-		}
 		if err := store.NewSettingsStore(db).Set("auth_token", strconv.Quote(generatedAuthToken)); err != nil {
-			return fmt.Errorf("persist generated admin token: %w", err)
+			return nil, fmt.Errorf("persist generated admin token: %w", err)
 		}
 		path, writeErr := admintoken.WriteFile(cfg.DataDir, generatedAuthToken)
 		if writeErr != nil {
@@ -202,7 +200,7 @@ func bootstrapRuntime(cfg *config.Config, rt *config.RuntimeSettings, envAuthTok
 	}
 
 	slog.Info("bootstrap complete")
-	return nil
+	return db, nil
 }
 
 // validateHydratedAuthToken re-checks the admin token after the settings table

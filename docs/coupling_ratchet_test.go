@@ -13,34 +13,12 @@ import (
 	"testing"
 )
 
-// Coupling ratchets freeze two concrete coupling surfaces so new code cannot
-// widen them while existing files are refactored down:
-//
-//  1. Direct `github.com/jmoiron/sqlx` imports in production files under `handler/...`.
-//  2. References to the process-wide `store.GetDB` singleton (per-file
-//     occurrence-count ratchet across all ownerPackage-scoped production files,
-//     including `package store` same-package references, function values, and
-//     dot imports, while respecting local variable/parameter/type shadowing and
-//     ignoring struct/interface field declarations).
-//
-// Scope notes:
-//   - Scans all non-test `.go` files not excluded by ownerPackage (every
-//     top-level directory outside cmd/, web/, internal/, e2e/, docs/ and any
-//     nested testdata/ tree; independent of GOOS/GOARCH build tags). The twelve
-//     core domain groups in boundaryGroups are asserted non-zero.
-//   - Every baseline entry is monotonic: adding a new file or increasing a
-//     file's count fails the test, and shrinking or removing a listed entry
-//     also fails until the baseline here is lowered to lock in the gain.
-
+// Scan repository Go sources across build tags, excluding tests, fixtures,
+// build artifacts, local worktrees and vendored code. Direct sqlx imports
+// are restricted in handlers; store.GetDB references are forbidden everywhere.
 // legacyHandlerSQLXFiles freezes handler/... production files that directly
 // import github.com/jmoiron/sqlx.
 var legacyHandlerSQLXFiles = map[string]bool{}
-
-// legacyStoreGetDBCounts freezes the exact per-file count of store.GetDB
-// references (including same-package calls inside package store). Increasing
-// any count or adding a new file fails the gate; lowering a count fails until
-// the ceiling here is lowered too.
-var legacyStoreGetDBCounts = map[string]int{}
 
 type couplingScan struct {
 	scannedByGroup map[string]int
@@ -75,11 +53,7 @@ func scanCouplingRatchets(root string) (couplingScan, error) {
 		if err != nil {
 			return err
 		}
-		relDir := filepath.ToSlash(relDirPath)
-		pkg, ok := ownerPackage(relDir)
-		if !ok {
-			return nil
-		}
+		pkg := filepath.ToSlash(relDirPath)
 		fset := token.NewFileSet()
 		file, perr := parser.ParseFile(fset, path, nil, 0)
 		if perr != nil {
@@ -498,26 +472,6 @@ func diffBoolRatchet(observed, allowed map[string]bool) (added, stale []string) 
 	return added, stale
 }
 
-func diffCountRatchet(observed, allowed map[string]int) (increased, stale []string) {
-	for f, obs := range observed {
-		lim, ok := allowed[f]
-		if !ok {
-			increased = append(increased, fmt.Sprintf("%s (observed %d, allowed 0)", f, obs))
-		} else if obs > lim {
-			increased = append(increased, fmt.Sprintf("%s (observed %d, allowed %d)", f, obs, lim))
-		}
-	}
-	for f, lim := range allowed {
-		obs := observed[f]
-		if obs < lim {
-			stale = append(stale, fmt.Sprintf("%s (observed %d, baseline %d)", f, obs, lim))
-		}
-	}
-	sort.Strings(increased)
-	sort.Strings(stale)
-	return increased, stale
-}
-
 func TestCouplingRatchets(t *testing.T) {
 	root := repoRoot(t)
 	scan, err := scanCouplingRatchets(root)
@@ -525,7 +479,7 @@ func TestCouplingRatchets(t *testing.T) {
 		t.Fatal(err)
 	}
 	var missing []string
-	for _, group := range boundaryGroups {
+	for _, group := range append([]string{"cmd"}, boundaryGroups...) {
 		if scan.scannedByGroup[group] == 0 {
 			missing = append(missing, group)
 		}
@@ -545,21 +499,18 @@ func TestCouplingRatchets(t *testing.T) {
 		}
 	}
 
-	if increased, stale := diffCountRatchet(scan.storeGetDB, legacyStoreGetDBCounts); len(increased) > 0 || len(stale) > 0 {
-		if len(increased) > 0 {
-			t.Errorf("store.GetDB singleton ratchet tripped (%d file(s)):\n  %s\nPass *store.DB explicitly via constructor or config struct instead of adding store.GetDB references.",
-				len(increased), strings.Join(increased, "\n  "))
-		}
-		if len(stale) > 0 {
-			t.Errorf("store.GetDB singleton ratchet has stale ceilings (%d file(s)) — lower or delete them to lock in the improvement:\n  %s",
-				len(stale), strings.Join(stale, "\n  "))
-		}
+	for path, count := range scan.storeGetDB {
+		t.Errorf("%s: found %d production reference(s) to store.GetDB; pass *store.DB explicitly", path, count)
 	}
 }
 
 func TestCouplingRatchetScannerDetectsEdgeCases(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
+		"cmd/server/main.go": `package main
+import "github.com/deliciousbuding/metapi-go/store"
+func main() { _ = store.GetDB() }
+`,
 		"handler/admin/bad_sqlx.go": `package admin
 import "github.com/jmoiron/sqlx"
 var _ *sqlx.DB
@@ -664,12 +615,8 @@ func f() { _ = store.GetDB() }
 		t.Fatalf("testdata file must be ignored: %v", scan.storeGetDB)
 	}
 
-	inc, stale := diffCountRatchet(
-		map[string]int{"a.go": 3, "b.go": 1, "new.go": 1},
-		map[string]int{"a.go": 2, "b.go": 2, "gone.go": 1},
-	)
-	if len(inc) != 2 || len(stale) != 2 {
-		t.Fatalf("unexpected count ratchet diff: inc=%v stale=%v", inc, stale)
+	if got := scan.storeGetDB["cmd/server/main.go"]; got != 1 {
+		t.Fatalf("cmd/server reference count = %d, want 1", got)
 	}
 
 	badRoot := t.TempDir()
