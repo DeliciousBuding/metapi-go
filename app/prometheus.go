@@ -9,8 +9,7 @@ import (
 )
 
 func refreshRuntimeGauges(db *store.DB) {
-	if db != nil && db.DB != nil && db.DB.DB != nil {
-		stats := db.DB.DB.Stats()
+	if stats, ok := db.PoolStats(); ok {
 		shared.SetDBConnections(int64(stats.OpenConnections))
 		shared.SetDBConnectionsInUse(int64(stats.InUse))
 	}
