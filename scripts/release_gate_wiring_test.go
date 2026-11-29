@@ -168,8 +168,15 @@ func TestReleaseGateWiring(t *testing.T) {
 	if got := strings.Count(workflow, "sigstore/cosign-installer@"); got < 2 {
 		t.Errorf("workflow pins cosign-installer %d time(s), want at least 2 (per-arch images and final manifest)", got)
 	}
-	if !strings.Contains(workflow, "cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}") {
-		t.Error("tag publications must not be cancelled by a concurrent run")
+	if !strings.Contains(workflow, "cancel-in-progress: ${{ github.event_name == 'pull_request' }}") {
+		t.Error("master pushes and tag publications must not be cancelled by a concurrent run")
+	}
+	nightlyRaw, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "nightly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(nightlyRaw), "concurrency:") || !strings.Contains(string(nightlyRaw), "cancel-in-progress: false") {
+		t.Error("nightly.yml must declare concurrency with cancel-in-progress: false")
 	}
 	// An index-only Accept returns 404 for a tag that exists as a single image
 	// manifest, which would let the immutable check overwrite it.
