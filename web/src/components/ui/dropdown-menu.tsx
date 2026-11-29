@@ -4,8 +4,7 @@
 // separator API; items take the familiar onClick + onSelect pair, bridged onto
 // Base UI's single click handler in ./dropdown-menu-events.
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
-import { Tick02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { Check } from 'lucide-react'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
@@ -140,7 +139,7 @@ function DropdownMenuCheckboxItem({
         data-slot='dropdown-menu-checkbox-item-indicator'
       >
         <MenuPrimitive.CheckboxItemIndicator>
-          <HugeiconsIcon icon={Tick02Icon} strokeWidth={2} />
+          <Check aria-hidden='true' strokeWidth={2} />
         </MenuPrimitive.CheckboxItemIndicator>
       </span>
       {children}
