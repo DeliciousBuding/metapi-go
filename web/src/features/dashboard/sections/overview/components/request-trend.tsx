@@ -20,8 +20,66 @@ import { Skeleton } from '@/components/ui/skeleton'
 import type { OverviewPeriod } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 
+import { formatCompactCount } from '../../../components/chart-axis-formatters'
 import { overviewTrendRows } from '../overview-trend'
 import { useOverviewReport } from '../use-overview-report'
+
+const LOW_SUCCESS_THRESHOLD_PERCENT = 95
+
+type SuccessRateDotProps = {
+  cx?: number
+  cy?: number
+  value?: number | null
+  payload?: { date?: string; successPercent?: number | null }
+  singlePoint: boolean
+}
+
+function renderSuccessRateDot({
+  cx,
+  cy,
+  value,
+  payload,
+  singlePoint,
+}: SuccessRateDotProps) {
+  if (
+    typeof cx !== 'number' ||
+    typeof cy !== 'number' ||
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(value)
+  ) {
+    return null
+  }
+  const key = payload?.date ?? `${cx}-${cy}`
+  const isDegraded = value < LOW_SUCCESS_THRESHOLD_PERCENT
+  const isCritical = value < 80
+  if (isDegraded) {
+    const tone = isCritical ? 'var(--destructive)' : 'var(--warning)'
+    return (
+      <circle
+        key={key}
+        cx={cx}
+        cy={cy}
+        r={4}
+        fill='var(--card)'
+        stroke={tone}
+        strokeWidth={2}
+        data-alert-dot={isCritical ? 'critical' : 'warning'}
+      />
+    )
+  }
+  return (
+    <circle
+      key={key}
+      cx={cx}
+      cy={cy}
+      r={singlePoint ? 4 : 3}
+      fill='var(--color-successPercent)'
+      stroke='var(--card)'
+      strokeWidth={1}
+    />
+  )
+}
 
 export function RequestTrend({ period = '7d' }: { period?: OverviewPeriod }) {
   const { t } = useTranslation()
@@ -39,6 +97,9 @@ export function RequestTrend({ period = '7d' }: { period?: OverviewPeriod }) {
     query.data,
     gateway ? 'gateway-request' : 'request'
   )
+  const activeSuccessPointCount = rows.filter(
+    (row) => row.successPercent !== null
+  ).length
   const countLabel = gateway
     ? 'requestLogs.requestCount'
     : 'dashboard.operations.requests'
@@ -143,8 +204,9 @@ export function RequestTrend({ period = '7d' }: { period?: OverviewPeriod }) {
                   yAxisId='requests'
                   tickLine={false}
                   axisLine={false}
-                  width={40}
+                  width={48}
                   allowDecimals={false}
+                  tickFormatter={formatCompactCount}
                 />
                 <YAxis
                   yAxisId='rate'
@@ -188,7 +250,15 @@ export function RequestTrend({ period = '7d' }: { period?: OverviewPeriod }) {
                   dataKey='successPercent'
                   stroke='var(--color-successPercent)'
                   strokeWidth={2}
-                  dot={{ r: 3 }}
+                  dot={(dotProps) =>
+                    renderSuccessRateDot({
+                      cx: dotProps.cx,
+                      cy: dotProps.cy,
+                      value: dotProps.value,
+                      payload: dotProps.payload,
+                      singlePoint: activeSuccessPointCount <= 1,
+                    })
+                  }
                   connectNulls={false}
                   isAnimationActive={false}
                 />

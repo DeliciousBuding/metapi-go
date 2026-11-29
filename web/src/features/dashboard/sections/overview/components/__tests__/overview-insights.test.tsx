@@ -314,6 +314,50 @@ describe('overview operational insights', () => {
     expect(screen.getByText('TTFB 210 ms')).toBeInTheDocument()
   })
 
+  it('formats long total latency with autoSeconds consistently alongside TTFB and drops the redundant totals dl from ModelUsagePanel', async () => {
+    vi.mocked(api.getOverviewReport).mockResolvedValue(
+      reportFixture({
+        summary: {
+          totalCount: 50,
+          successCount: 49,
+          failedCount: 1,
+          totalTokensAll: 99_999,
+          totalCost: 12.34,
+          averageLatencyMs: 8_420,
+        },
+        siteAvailability: [
+          {
+            siteId: 1,
+            siteName: 'Slow Upstream',
+            totalRequests: 50,
+            successCount: 49,
+            failedCount: 1,
+            averageLatencyMs: 8_420,
+            averageFirstByteMs: 1_200,
+          },
+        ],
+        models: [
+          { model: 'gpt-5.5', cost: 10, calls: 40, tokens: 80_000 },
+          { model: 'claude-sonnet-5-5', cost: 2.34, calls: 10, tokens: 19_999 },
+        ],
+      })
+    )
+
+    const { container } = mount(
+      <>
+        <UpstreamHealthPanel />
+        <ModelUsagePanel />
+      </>
+    )
+
+    expect(await screen.findByText('8.4 s')).toBeInTheDocument()
+    expect(screen.getByText('TTFB 1.2 s')).toBeInTheDocument()
+    expect(screen.queryByText('8,420 ms')).not.toBeInTheDocument()
+    // ModelUsagePanel no longer duplicates the 3-column summary <dl>.
+    expect(container.querySelector('dl')).toBeNull()
+    expect(screen.getByText('gpt-5.5')).toBeInTheDocument()
+  })
+
   it('shares the limit=20 attention cache, merges consecutive duplicates, and optimistically marks read', async () => {
     vi.mocked(api.markEventRead).mockResolvedValue({ success: true })
     const dupEvent = {

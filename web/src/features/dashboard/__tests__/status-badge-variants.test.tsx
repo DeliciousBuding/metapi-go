@@ -5,7 +5,13 @@
 
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -127,6 +133,9 @@ describe('dashboard status badge variants', () => {
 
     const { container } = renderSection(<MaintenancePanel />)
 
+    if (item.lastStatus !== 'failed') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Expand' }))
+    }
     await waitFor(() => {
       expect(screen.getByText('probe-job')).toBeInTheDocument()
     })

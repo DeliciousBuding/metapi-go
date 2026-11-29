@@ -28,8 +28,10 @@ export function FlowColumnPanel({
   metric,
   locale,
   selectedNodeId,
+  hoveredNodeId,
   highlightedNodes,
   onSelect,
+  onHover,
   registerRef,
 }: {
   title: string
@@ -38,8 +40,10 @@ export function FlowColumnPanel({
   metric: FlowMetric
   locale: string
   selectedNodeId: string | null
+  hoveredNodeId: string | null
   highlightedNodes: Set<string> | null
   onSelect: (nodeId: string) => void
+  onHover: (nodeId: string | null) => void
   registerRef: (nodeId: string, element: HTMLButtonElement | null) => void
 }) {
   const { t } = useTranslation()
@@ -56,9 +60,11 @@ export function FlowColumnPanel({
       <div className='flex flex-col gap-1.5'>
         {nodes.map((node) => {
           const isSelected = selectedNodeId === node.id
+          const isHovered = hoveredNodeId === node.id && !isSelected
           const isDimmed =
             highlightedNodes !== null && !highlightedNodes.has(node.id)
           const barWidth = `${Math.max(4, Math.round(node.share * 100))}%`
+          const barOpacity = Number((0.35 + node.share * 0.65).toFixed(2))
           return (
             <button
               key={node.id}
@@ -66,10 +72,15 @@ export function FlowColumnPanel({
               type='button'
               aria-pressed={isSelected}
               onClick={() => onSelect(node.id)}
+              onMouseEnter={() => onHover(node.id)}
+              onMouseLeave={() => onHover(null)}
+              onFocus={() => onHover(node.id)}
+              onBlur={() => onHover(null)}
               className={cn(
                 'bg-card hover:border-foreground/25 focus-visible:ring-ring relative flex w-full flex-col gap-1.5 rounded-lg border px-3 py-2 text-left transition-opacity outline-none focus-visible:ring-2',
                 isSelected &&
                   'border-primary bg-accent/40 ring-primary/30 ring-1',
+                isHovered && 'border-foreground/35 bg-muted/40',
                 isDimmed && 'opacity-35'
               )}
             >
@@ -78,7 +89,13 @@ export function FlowColumnPanel({
                   <span
                     aria-hidden='true'
                     className='size-2 shrink-0 rounded-full'
-                    style={{ backgroundColor: node.colorVar }}
+                    style={{
+                      backgroundColor:
+                        node.failedCount > 0
+                          ? 'var(--destructive)'
+                          : node.colorVar,
+                      opacity: node.failedCount > 0 ? 0.9 : barOpacity,
+                    }}
                   />
                   {node.column === 'model' && node.model ? (
                     <ModelPill model={node.model} variant='inline' />
@@ -108,6 +125,7 @@ export function FlowColumnPanel({
                     style={{
                       width: barWidth,
                       backgroundColor: node.colorVar,
+                      opacity: barOpacity,
                     }}
                   />
                 </div>

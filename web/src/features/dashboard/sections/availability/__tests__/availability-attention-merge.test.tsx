@@ -7,7 +7,14 @@
 
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -21,6 +28,8 @@ import { AvailabilitySection } from '../availability-section'
 vi.mock('@/lib/api', () => ({
   api: {
     getAttention: vi.fn(),
+    markEventRead: vi.fn(),
+    markSiteAnnouncementRead: vi.fn(),
   },
 }))
 
@@ -38,12 +47,16 @@ vi.mock('@tanstack/react-router', () => ({
     search,
     params,
     title,
+    onClick,
+    className,
   }: {
     children?: ReactNode
     to: string
     search?: Record<string, number | string | undefined>
     params?: Record<string, string | undefined>
     title?: string
+    onClick?: () => void
+    className?: string
   }) => {
     const query = search
       ? new URLSearchParams(
@@ -60,7 +73,12 @@ vi.mock('@tanstack/react-router', () => ({
         )
       : to
     return (
-      <a href={query ? path + '?' + query : path} title={title}>
+      <a
+        href={query ? path + '?' + query : path}
+        title={title}
+        onClick={onClick}
+        className={className}
+      >
         {children}
       </a>
     )
@@ -234,5 +252,26 @@ describe('AvailabilitySection attention duplicate merging', () => {
     })
     expect(rows).toHaveLength(2)
     expect(screen.queryByText('×2')).not.toBeInTheDocument()
+  })
+
+  it('acknowledges clicked events optimistically and wraps long copy with break-words', async () => {
+    vi.mocked(api.markEventRead).mockResolvedValue({ success: true })
+    mockGetAttention.mockResolvedValue({
+      items: [
+        {
+          ...PROXY_EVENT,
+          createdAt: '2026-08-23T05:01:14Z',
+          params: { eventId: 42 },
+        },
+      ],
+      total: 1,
+    })
+
+    renderWithClient(<AvailabilitySection />)
+
+    const link = await screen.findByRole('link', { name: 'All proxies failed' })
+    expect(link).toHaveClass('break-words')
+    fireEvent.click(link)
+    expect(api.markEventRead).toHaveBeenCalledWith(42)
   })
 })

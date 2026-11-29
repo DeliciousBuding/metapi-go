@@ -40,7 +40,10 @@ export function BreakerActions({
       <FailedAttemptsLink filters={{ siteId }} model={model} />
       <Link
         to='/channels'
-        search={{ status: 'breaker_open' }}
+        search={{
+          status: 'breaker_open',
+          ...(model ? { q: model } : {}),
+        }}
         className={buttonVariants({ size: 'xs', variant: 'ghost' })}
       >
         {t('observability.health.breakers.inspectChannels')}

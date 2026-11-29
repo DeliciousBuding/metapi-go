@@ -1,9 +1,9 @@
 // metapi-go/features/observability/sections/flow — three-column traffic flow
 // explorer (Downstream Key → Requested Model → Upstream Site/Channel) powered
 // by GET /api/stats/flow. Uses a crisp CSS Grid + responsive SVG Bézier curves
-// with solid OKLCH chart tokens (no gradients), full keyboard selection,
-// deep-link drill-downs into /proxy-logs and /channels, and an sr-only data
-// table for assistive technologies.
+// with restrained semantic tokens, hover preview + click lock, URL-synced
+// period/metric/failedOnly state, deep-link drill-downs into /proxy-logs and
+// /channels, and an sr-only data table for assistive technologies.
 
 import { GitFork, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -24,6 +24,10 @@ import {
   EmptyMedia,
 } from '@/components/ui/empty'
 import { KpiValue } from '@/components/ui/kpi-value'
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/ui/segmented-control'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { toBcp47 } from '@/i18n/languages'
@@ -32,11 +36,13 @@ import { formatCurrency, formatInt, formatRatio } from '@/lib/format'
 
 import { useTrafficFlow } from '../../api'
 import { ObservabilityErrorBanner } from '../../components/observability-error-banner'
+import { useFlowUrlState } from '../../context/flow-url-context'
 import { FlowDiagram } from './flow-diagram'
 import { FlowEdgeTable } from './flow-edge-table'
 import {
   buildFlowGraph,
   resolveSelectionHighlight,
+  resolveTopPeerPaths,
   type FlowMetric,
 } from './flow-graph'
 import { FlowSelectionDetails } from './flow-selection-details'
@@ -44,14 +50,63 @@ import { FlowSelectionDetails } from './flow-selection-details'
 const PERIODS: readonly OverviewPeriod[] = ['24h', '7d', '30d', 'all']
 const METRICS: readonly FlowMetric[] = ['requests', 'cost', 'tokens']
 
-export function FlowSection() {
+export type FlowUrlState = {
+  period?: OverviewPeriod
+  metric?: FlowMetric
+  failedOnly?: boolean
+}
+
+export function FlowSection({
+  urlState,
+  onUrlStateChange,
+}: {
+  urlState?: FlowUrlState
+  onUrlStateChange?: (patch: FlowUrlState) => void
+} = {}) {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
+  const urlContext = useFlowUrlState()
+  const resolvedUrlState = urlState ?? urlContext?.urlState
+  const resolvedUrlChange = onUrlStateChange ?? urlContext?.onUrlStateChange
 
-  const [period, setPeriod] = useState<OverviewPeriod>('24h')
-  const [metric, setMetric] = useState<FlowMetric>('requests')
-  const [failedOnly, setFailedOnly] = useState(false)
+  const [localPeriod, setLocalPeriod] = useState<OverviewPeriod>('24h')
+  const [localMetric, setLocalMetric] = useState<FlowMetric>('requests')
+  const [localFailedOnly, setLocalFailedOnly] = useState(false)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
+
+  const isUrlControlled = resolvedUrlChange !== undefined
+  const period = isUrlControlled
+    ? (resolvedUrlState?.period ?? '24h')
+    : localPeriod
+  const metric = isUrlControlled
+    ? (resolvedUrlState?.metric ?? 'requests')
+    : localMetric
+  const failedOnly = isUrlControlled
+    ? Boolean(resolvedUrlState?.failedOnly)
+    : localFailedOnly
+
+  const setPeriod = useCallback(
+    (next: OverviewPeriod) => {
+      if (resolvedUrlChange) resolvedUrlChange({ period: next })
+      else setLocalPeriod(next)
+    },
+    [resolvedUrlChange]
+  )
+  const setMetric = useCallback(
+    (next: FlowMetric) => {
+      if (resolvedUrlChange) resolvedUrlChange({ metric: next })
+      else setLocalMetric(next)
+    },
+    [resolvedUrlChange]
+  )
+  const setFailedOnly = useCallback(
+    (next: boolean) => {
+      if (resolvedUrlChange) resolvedUrlChange({ failedOnly: next })
+      else setLocalFailedOnly(next)
+    },
+    [resolvedUrlChange]
+  )
 
   const flowQuery = useTrafficFlow({ period, topN: 20 })
   const data = flowQuery.data
@@ -93,18 +148,62 @@ export function FlowSection() {
     }
   }, [selectedNode, selectedNodeId])
 
+  const hoveredNode = useMemo(
+    () =>
+      hoveredNodeId
+        ? (allNodes.find((node) => node.id === hoveredNodeId) ?? null)
+        : null,
+    [allNodes, hoveredNodeId]
+  )
+
+  // Click locks selection; hovering previews connected paths when nothing is locked.
+  const activeHighlightNodeId = selectedNode?.id ?? hoveredNode?.id ?? null
+
   const highlight = useMemo(
+    () => resolveSelectionHighlight(graph, activeHighlightNodeId),
+    [graph, activeHighlightNodeId]
+  )
+
+  const selectionHighlight = useMemo(
     () => resolveSelectionHighlight(graph, selectedNode?.id ?? null),
     [graph, selectedNode?.id]
   )
+
+  const topPeerPaths = useMemo(
+    () => resolveTopPeerPaths(graph, selectedNode),
+    [graph, selectedNode]
+  )
+
   const toggleNode = useCallback((nodeId: string) => {
     setSelectedNodeId((prev) => (prev === nodeId ? null : nodeId))
   }, [])
 
-  const totalRequests = data?.totalRequests ?? 0
-  const totalFailed = data?.totalFailed ?? 0
-  const totalTokens = data?.totalTokens ?? 0
-  const totalCost = data?.totalCost ?? 0
+  // When failedOnly is active, summarize the filtered failed paths honestly
+  // rather than showing global all-traffic totals that contradict the graph.
+  const summaryTotals = useMemo(() => {
+    if (!failedOnly) {
+      return {
+        requests: data?.totalRequests ?? 0,
+        failed: data?.totalFailed ?? 0,
+        tokens: data?.totalTokens ?? 0,
+        cost: data?.totalCost ?? 0,
+      }
+    }
+    return filteredEdges.reduce(
+      (acc, edge) => ({
+        requests: acc.requests + (edge.requests > 0 ? edge.requests : 0),
+        failed: acc.failed + (edge.failedCount > 0 ? edge.failedCount : 0),
+        tokens: acc.tokens + (edge.totalTokens > 0 ? edge.totalTokens : 0),
+        cost: acc.cost + (edge.totalCost > 0 ? edge.totalCost : 0),
+      }),
+      { requests: 0, failed: 0, tokens: 0, cost: 0 }
+    )
+  }, [data, failedOnly, filteredEdges])
+
+  const totalRequests = summaryTotals.requests
+  const totalFailed = summaryTotals.failed
+  const totalTokens = summaryTotals.tokens
+  const totalCost = summaryTotals.cost
   const successCount = Math.max(0, totalRequests - totalFailed)
 
   const summaryStrip = (
@@ -159,45 +258,37 @@ export function FlowSection() {
       {/* Controls bar: period + metric + failed-only switch */}
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex flex-wrap items-center gap-2'>
-          <div
-            role='group'
+          <SegmentedControl
+            size='xs'
             aria-label={t('observability.flow.periodLabel')}
-            className='bg-muted inline-flex items-center gap-1 rounded-lg p-1'
           >
             {PERIODS.map((value) => (
-              <Button
+              <SegmentedControlItem
                 key={value}
-                type='button'
-                size='sm'
-                variant={period === value ? 'secondary' : 'ghost'}
-                aria-pressed={period === value}
+                size='xs'
+                active={period === value}
                 onClick={() => setPeriod(value)}
-                className='h-7 px-2.5 text-xs'
               >
                 {t(`dashboard.operations.period.${value}`)}
-              </Button>
+              </SegmentedControlItem>
             ))}
-          </div>
+          </SegmentedControl>
 
-          <div
-            role='group'
+          <SegmentedControl
+            size='xs'
             aria-label={t('observability.flow.metricLabel')}
-            className='bg-muted inline-flex items-center gap-1 rounded-lg p-1'
           >
             {METRICS.map((value) => (
-              <Button
+              <SegmentedControlItem
                 key={value}
-                type='button'
-                size='sm'
-                variant={metric === value ? 'secondary' : 'ghost'}
-                aria-pressed={metric === value}
+                size='xs'
+                active={metric === value}
                 onClick={() => setMetric(value)}
-                className='h-7 px-2.5 text-xs'
               >
                 {t(`observability.flow.metric.${value}`)}
-              </Button>
+              </SegmentedControlItem>
             ))}
-          </div>
+          </SegmentedControl>
         </div>
 
         <label className='flex cursor-pointer items-center gap-2 text-xs'>
@@ -274,14 +365,17 @@ export function FlowSection() {
                     graph={graph}
                     highlight={highlight}
                     selectedNodeId={selectedNode?.id ?? null}
+                    hoveredNodeId={hoveredNode?.id ?? null}
                     metric={metric}
                     locale={locale}
                     onSelect={toggleNode}
-                    failedOnly={failedOnly}
+                    onHover={setHoveredNodeId}
                   />
                   <FlowSelectionDetails
                     selectedNode={selectedNode}
-                    matchingEdgeCount={highlight.matchingEdgeCount}
+                    topPeerPaths={topPeerPaths}
+                    metric={metric}
+                    matchingEdgeCount={selectionHighlight.matchingEdgeCount}
                     timeWindow={data?.window}
                     failedOnly={failedOnly}
                     locale={locale}

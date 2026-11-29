@@ -6,13 +6,42 @@
 // Live-verified against 127.0.0.1:4120 (see wave7-fix-l7b evidence).
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
 
 import type { UsageHeatmapCell } from '../../../types'
 import { OverviewSection } from '../overview-section'
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    to,
+    search,
+    children,
+    ...rest
+  }: {
+    to: string
+    search?: Record<string, string | number | undefined>
+    children?: ReactNode
+    'aria-label'?: string
+    className?: string
+  }) => {
+    const query = search
+      ? new URLSearchParams(
+          Object.entries(search)
+            .filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [key, String(value)])
+        ).toString()
+      : ''
+    return (
+      <a href={query ? `${to}?${query}` : to} {...rest}>
+        {children}
+      </a>
+    )
+  },
+}))
 
 function makeCells(hours: number[]): UsageHeatmapCell[] {
   const cells: UsageHeatmapCell[] = []
@@ -117,5 +146,60 @@ describe('OverviewSection heatmap time axis', () => {
     render(<OverviewSection />)
 
     expect(screen.getByText('05:00')).toBeInTheDocument()
+  })
+
+  it('resolves row label even when bucket[0] has no call for that key, switches site/model dimension, and links cells to /proxy-logs', () => {
+    mockedHeatmap.mockReturnValue({
+      data: {
+        dimension: 'site',
+        days: 7,
+        since: '2026-08-16T00:00:00Z',
+        source: 'seed',
+        cellLimit: 200,
+        count: 2,
+        cells: [
+          {
+            bucket: '2026-08-23T05:00:00Z',
+            key: '1',
+            label: 'Alpha Site',
+            calls: 5,
+            tokens: 100,
+            spend: 0.1,
+          },
+          {
+            // No entry for key '2' at buckets[0] (05:00) — only at 06:00!
+            bucket: '2026-08-23T06:00:00Z',
+            key: '2',
+            label: 'Beta Site',
+            calls: 9,
+            tokens: 200,
+            spend: 0.2,
+          },
+        ],
+      },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+    } as never)
+
+    render(<OverviewSection />)
+
+    // Row label resolves to 'Beta Site', never falls back to raw '2'
+    expect(screen.getByText('Beta Site')).toBeInTheDocument()
+    const cellLink = screen.getByRole('link', {
+      name: /Beta Site · 08-23 06:00 UTC · 9/,
+    })
+    expect(cellLink).toHaveAttribute(
+      'href',
+      '/proxy-logs?view=attempts&siteId=2&from=2026-08-23T06%3A00%3A00.000Z&to=2026-08-23T07%3A00%3A00.000Z'
+    )
+
+    // Switch dimension to Models
+    fireEvent.click(screen.getByRole('button', { name: 'Models' }))
+    expect(mockedHeatmap).toHaveBeenLastCalledWith({
+      days: 7,
+      dimension: 'model',
+    })
   })
 })

@@ -127,6 +127,7 @@ export function MaintenancePanel() {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
   const [expandedJob, setExpandedJob] = useState<string | null>(null)
+  const [tableExpanded, setTableExpanded] = useState(false)
   const {
     data: schedulerStatus,
     isLoading: schedulerLoading,
@@ -138,6 +139,19 @@ export function MaintenancePanel() {
   })
 
   const schedulerRows = schedulerStatus?.items ?? []
+  const hasFailedJob = schedulerRows.some((row) => row.lastStatus === 'failed')
+  const canCollapse =
+    !schedulerLoading &&
+    !schedulerError &&
+    schedulerRows.length > 0 &&
+    !hasFailedJob
+  const isTableVisible = !canCollapse || tableExpanded
+  const enabledCount = schedulerRows.filter((row) => row.enabled).length
+  const totalRuns24h = schedulerRows.reduce((sum, row) => sum + row.runs24h, 0)
+  const totalSuccess24h = schedulerRows.reduce(
+    (sum, row) => sum + row.success24h,
+    0
+  )
 
   const triggerProbeMutation = useMutation({
     mutationFn: () => api.probeModelsNow(),
@@ -333,15 +347,47 @@ export function MaintenancePanel() {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className='flex items-center gap-2'>
-          <Activity className='size-4' />
-          {t('dashboard.overview.scheduledTasks.title')}
+      <CardHeader className={cn(!isTableVisible && 'pb-6')}>
+        <CardTitle className='flex flex-wrap items-center gap-2'>
+          <Activity className='size-4 shrink-0' />
+          <span>{t('dashboard.overview.scheduledTasks.title')}</span>
+          {canCollapse && (
+            <Badge variant='success' className='font-normal tabular-nums'>
+              {`${enabledCount}/${schedulerRows.length} ${t('dashboard.overview.scheduledTasks.enabled')}`}
+            </Badge>
+          )}
+          {canCollapse && totalRuns24h > 0 && (
+            <span className='text-muted-foreground text-xs font-normal tabular-nums'>
+              {`${formatInt(totalSuccess24h, locale)}/${formatInt(totalRuns24h, locale)} ${t('dashboard.overview.scheduledTasks.colRuns24h')}`}
+            </span>
+          )}
         </CardTitle>
         <CardDescription className='text-xs'>
           {t('dashboard.overview.scheduledTasks.description')}
         </CardDescription>
-        <CardAction>
+        <CardAction className='flex items-center gap-1'>
+          {canCollapse && (
+            <Button
+              type='button'
+              variant='ghost'
+              size='sm'
+              aria-expanded={tableExpanded}
+              onClick={() => setTableExpanded((open) => !open)}
+            >
+              <span>
+                {tableExpanded
+                  ? t('tokenRoutes.preview.inventory.collapseGroup')
+                  : t('tokenRoutes.preview.inventory.expandGroup')}
+              </span>
+              <ChevronDown
+                aria-hidden='true'
+                className={cn(
+                  'size-3.5 transition-transform',
+                  tableExpanded && 'rotate-180'
+                )}
+              />
+            </Button>
+          )}
           <Link
             to='/settings/$subarea/$section'
             params={{ subarea: 'operations', section: 'scheduling' }}
@@ -351,7 +397,7 @@ export function MaintenancePanel() {
           </Link>
         </CardAction>
       </CardHeader>
-      <CardContent>{renderSchedulerBody()}</CardContent>
+      {isTableVisible && <CardContent>{renderSchedulerBody()}</CardContent>}
     </Card>
   )
 }

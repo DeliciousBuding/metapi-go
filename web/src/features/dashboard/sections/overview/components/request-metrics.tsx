@@ -132,7 +132,13 @@ export function RequestMetrics({ period = '7d' }: { period?: OverviewPeriod }) {
                 ...query.data?.window,
                 ...(useGatewayOutcomes &&
                 (metric.title === 'requests' || metric.failed)
-                  ? { view: 'requests' as const }
+                  ? {
+                      view: 'requests' as const,
+                      ...(metric.failed &&
+                      (gatewaySummary?.failedCount ?? 0) > 0
+                        ? { requestStatus: 'upstream_failed' as const }
+                        : {}),
+                    }
                   : {
                       view: 'attempts' as const,
                       ...(metric.failed ? { status: 'failed' as const } : {}),

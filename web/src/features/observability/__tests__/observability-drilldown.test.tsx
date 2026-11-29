@@ -172,7 +172,7 @@ describe('HealthSection breakers and cooldown actions', () => {
     )
     expect(screen.getByRole('link', { name: 'Channels' })).toHaveAttribute(
       'href',
-      '/channels?status=breaker_open'
+      '/channels?status=breaker_open&q=gpt-4o'
     )
     expect(screen.getByRole('link', { name: 'Channel' })).toHaveAttribute(
       'href',

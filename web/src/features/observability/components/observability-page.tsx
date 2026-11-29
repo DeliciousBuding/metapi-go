@@ -13,12 +13,16 @@ import {
   getObservabilitySectionNavItems,
 } from '../config/observability-config'
 import { ObservabilityAutoRefreshProvider } from '../context/auto-refresh-context'
+import { FlowUrlStateProvider } from '../context/flow-url-context'
+import type { FlowUrlState } from '../sections/flow'
 import type { ObservabilitySectionId } from '../types'
 import { ObservabilityAutoRefreshToggle } from './observability-auto-refresh-toggle'
 
 export type ObservabilityPageProps = {
   activeSection?: string
   onSectionChange?: (sectionId: ObservabilitySectionId) => void
+  flowState?: FlowUrlState
+  onFlowStateChange?: (patch: FlowUrlState) => void
 }
 
 function resolveSectionId(
@@ -38,6 +42,8 @@ function resolveSectionId(
 export function ObservabilityPage({
   activeSection,
   onSectionChange,
+  flowState,
+  onFlowStateChange,
 }: ObservabilityPageProps) {
   const { t } = useTranslation()
   const sectionId = resolveSectionId(activeSection)
@@ -45,39 +51,44 @@ export function ObservabilityPage({
 
   return (
     <ObservabilityAutoRefreshProvider>
-      <div className='page-padding flex flex-col gap-6'>
-        <header className='flex flex-wrap items-start justify-between gap-3'>
-          <div className='flex flex-col gap-1'>
-            <h1 className='page-title'>{t('observability.title')}</h1>
-            <p className='text-muted-foreground text-sm'>
-              {t('observability.description')}
-            </p>
+      <FlowUrlStateProvider
+        urlState={flowState}
+        onUrlStateChange={onFlowStateChange}
+      >
+        <div className='page-padding flex flex-col gap-6'>
+          <header className='flex flex-wrap items-start justify-between gap-3'>
+            <div className='flex flex-col gap-1'>
+              <h1 className='page-title'>{t('observability.title')}</h1>
+              <p className='text-muted-foreground text-sm'>
+                {t('observability.description')}
+              </p>
+            </div>
+            <ObservabilityAutoRefreshToggle />
+          </header>
+
+          <Tabs
+            value={sectionId}
+            onValueChange={(value) =>
+              onSectionChange?.(value as ObservabilitySectionId)
+            }
+          >
+            <TabsList className='w-fit max-w-full overflow-x-auto'>
+              {navItems.map((item) => {
+                const id = item.url.split('=').pop() ?? item.title
+                return (
+                  <TabsTrigger key={id} value={id}>
+                    {t(item.title)}
+                  </TabsTrigger>
+                )
+              })}
+            </TabsList>
+          </Tabs>
+
+          <div className='min-w-0 flex-1'>
+            {getObservabilitySectionContent(sectionId)}
           </div>
-          <ObservabilityAutoRefreshToggle />
-        </header>
-
-        <Tabs
-          value={sectionId}
-          onValueChange={(value) =>
-            onSectionChange?.(value as ObservabilitySectionId)
-          }
-        >
-          <TabsList className='w-fit max-w-full overflow-x-auto'>
-            {navItems.map((item) => {
-              const id = item.url.split('=').pop() ?? item.title
-              return (
-                <TabsTrigger key={id} value={id}>
-                  {t(item.title)}
-                </TabsTrigger>
-              )
-            })}
-          </TabsList>
-        </Tabs>
-
-        <div className='min-w-0 flex-1'>
-          {getObservabilitySectionContent(sectionId)}
         </div>
-      </div>
+      </FlowUrlStateProvider>
     </ObservabilityAutoRefreshProvider>
   )
 }

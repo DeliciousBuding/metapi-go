@@ -20,7 +20,7 @@
 
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -172,5 +172,30 @@ describe('AvailabilitySection realtime sparkline health', () => {
     expect(
       screen.queryByRole('img', { name: 'Traffic healthy' })
     ).not.toBeInTheDocument()
+  })
+
+  it('shows a fixed single-line hover readout for the hovered bar and resets on mouse leave', async () => {
+    mockUseRealtimeOps.mockReturnValue(
+      realtimeReturn(sampleWithLatest({ qps: 18, successRate: 0.92 }))
+    )
+
+    renderWithClient(<AvailabilitySection />)
+
+    const spark = await screen.findByRole('img', { name: 'Traffic degraded' })
+    const readout = screen.getByTestId('realtime-sparkline-readout')
+    expect(readout).toHaveTextContent('Traffic degraded')
+
+    const bars = [...spark.children]
+    expect(bars).toHaveLength(3)
+    fireEvent.mouseEnter(bars[0])
+    expect(readout).toHaveTextContent('-2s')
+    expect(readout).toHaveTextContent('10 QPS · 99.0% success')
+
+    fireEvent.mouseEnter(bars[2])
+    expect(readout).toHaveTextContent('0s')
+    expect(readout).toHaveTextContent('18 QPS · 92.0% success')
+
+    fireEvent.mouseLeave(spark)
+    expect(readout).toHaveTextContent('Traffic degraded')
   })
 })

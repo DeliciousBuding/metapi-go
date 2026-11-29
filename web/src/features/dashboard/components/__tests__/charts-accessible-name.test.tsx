@@ -119,10 +119,13 @@ describe('dashboard charts carry an explicit accessible name', () => {
     ).toBeInTheDocument()
   })
 
-  it('names the model cost donut', () => {
+  it('names the model cost donut and renders an external scrollable model list', () => {
     render(
       <ModelCostChart
-        data={[{ model: 'gpt-5', label: '', cost: 9, calls: 30, tokens: 500 }]}
+        data={[
+          { model: 'gpt-5', label: '', cost: 9, calls: 30, tokens: 500 },
+          { model: 'other', label: 'Other', cost: 1, calls: 5, tokens: 100 },
+        ]}
         labels={{
           cost: 'Cost',
           calls: 'Calls',
@@ -131,8 +134,14 @@ describe('dashboard charts carry an explicit accessible name', () => {
         }}
       />
     )
-    expect(
-      screen.getByRole('figure', { name: 'Cost share by model' })
-    ).toBeInTheDocument()
+    const figure = screen.getByRole('figure', { name: 'Cost share by model' })
+    expect(figure).toBeInTheDocument()
+    const legend = screen.getByRole('list', { name: 'Cost distribution' })
+    expect(figure).not.toContainElement(legend)
+    expect(legend).toHaveTextContent('gpt-5')
+    expect(legend).toHaveTextContent('90.0%')
+    expect(legend).toHaveTextContent('$9.00')
+    expect(legend).toHaveTextContent('Other')
+    expect(legend).toHaveTextContent('10.0%')
   })
 })
