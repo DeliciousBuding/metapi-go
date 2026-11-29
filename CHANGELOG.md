@@ -21,6 +21,39 @@ Metapi-Go 的版本叙事。格式基于 [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [v0.29.3] — 2026-11-29
+
+### 安全
+
+- IP 白名单与出站访问：白名单统一识别同一 IP 的 IPv6 等价写法及映射 IPv4 地址。仅允许公网的出站请求在 DNS 解析前拒绝云元数据主机名（#1666）。
+- 限流与下游配额：IP 达到窗口上限后持续拒绝请求直至窗口重置。预计输入 token 超过剩余额度时返回 429，同一计费事件重复结算只计费一次（#1666）。
+- 下游密钥：控制台编辑时保留允许和排除列表中的 `direct_grant` 及未知 `kind` 引用。保存后若返回 `staleRouteIds` 或 `prunedRouteIds`，页面提示检查路由（#1674）。
+
+### 修复
+
+- 管理 API：要求 JSON 对象的写请求收到顶层 `null` 时返回 400。`POST /api/downstream-keys` 和 `PUT /api/downstream-keys/:id` 对无效配额值返回 400，更新时按字段名精确区分大小写（#1672）。
+- `POST /api/settings/backup/import`：恢复与 `/api/settings/backup/import/preview` 预览采用相同校验，遇到无效渠道限流、流式策略或密钥配额时均返回 400，保留现有数据（#1672）。
+- 模型路由：无效的 `re:` 模式不匹配模型，通配符 `*` 可匹配含星号的模型名（#1666）。
+- SSE 流：超长事件的结束符跨越网络分块时，仍能识别后续事件和 `[DONE]` 结束标记（#1669）。
+- New API：查询用户分组时支持通过 Cookie 读取 `/api/user_group_map`。创建令牌时，即使后续凭据尝试失败，仍保留上游已明确拒绝创建的结果（#1668）。
+- Direct OAuth：刷新异常中断时，并发等待者收到错误，后续请求停止重复兑换状态未明的凭据（#1670）。
+- 控制台：路由与 OAuth 页面连续修改筛选时保留各项更改。金额、延迟和百分比舍入到零时显示零，越界日期不再中断页面渲染（#1667）。
+
+### 变更
+
+- `GET /api/channels`：新增 `q`，可按源模型、路由模型模式、站点名、账号用户名、OAuth 路由单元名或令牌名搜索。支持与状态筛选和分页合用，`%` 和 `_` 按字面匹配（#1678）。
+- `GET /api/stats/proxy-logs`：`view=meta` 和 `view=full` 的 `clientOptions` 列出日志中的客户端族。尝试视图按 UTC RFC3339 提交 `from` 和 `to`，结束时间包含所选分钟的最后一秒（#1674、#1678）。
+- `GET /api/stats/requests/:id`：返回 `downstreamKeyName`，请求未记录 `ownerUserId` 时从关联密钥补齐。请求列表按当前页汇总各次尝试的用量与费用（#1678）。
+- `GET /api/oauth/connections`：按账号返回可用模型总数 `modelCount`、按名称排序的 `modelsPreview` 和关联渠道数 `routeChannelCount`。控制台重新绑定时可直接完成授权并查看结果（#1674、#1678）。
+- `gateway_requests`：升级自动补建用户分页索引 `(owner_user_id, started_at, id)`，并移除 `proxy_logs_created_at_idx` 和 `proxy_logs_client_app_id_created_at_idx`（#1673）。
+- 可观测页：流量图将 `period`、`metric` 和 `failedOnly` 写入 URL，便于分享筛选结果。只看失败时汇总随之更新，用量热图可按站点或模型跳转至 `/proxy-logs`（#1671）。
+- 控制台资源：移除 `streamdown` 和 `@hugeicons` 依赖以精简前端包，图标统一使用 `lucide-react`。Markdown 图片仅显示替代文本，链接仅允许 HTTP、HTTPS 和 `mailto`（#1677）。
+- 运行时设置：站点、路由、代理和鉴权等表单复用已加载的设置，减少编辑时的重复计算，保存时仅提交改动字段（#1675）。
+
+### 开发者可见
+
+- 功能地图：开发文档按接入、调用、诊断和恢复列出控制台页面、对应的后端 API 与关键交互，方便从页面定位功能入口（#1676）。
+
 ## [v0.29.2] — 2026-11-29
 
 ### 安全
