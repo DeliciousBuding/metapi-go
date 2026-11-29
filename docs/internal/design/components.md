@@ -35,7 +35,7 @@ tables share these controls; feature owners supply the detail content and state.
 输入框工具栏显示当前渠道和协议；渠道、协议、对比、模板、系统提示词与采样
 参数集中在按需打开的设置侧栏，手机使用全宽面板。校验失败会打开对应设置。
 消息组件采用 [Vercel AI Elements Message](https://elements.ai-sdk.dev/components/message)
-的组合方式，并用 Streamdown 渲染 Markdown；控件继续复用现有 Base UI 原语。
+的组合方式；控件继续复用现有 Base UI 原语。
 共享 Markdown 渲染由 `components/common/markdown-content.tsx` 维护，供诊断画布
 与公告正文复用；HTML 标签不参与页面渲染，远程图片仅显示说明文字。
 每轮响应独立保留推理、用量与原始数据。当前测试接口完成同步请求后返回响应，

@@ -2,13 +2,7 @@
 'use client'
 
 import { Select as SelectPrimitive } from '@base-ui/react/select'
-import {
-  UnfoldMoreIcon,
-  Tick02Icon,
-  ArrowUp01Icon,
-  ArrowDown01Icon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { Check, ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
@@ -56,8 +50,8 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <HugeiconsIcon
-            icon={UnfoldMoreIcon}
+          <ChevronsUpDown
+            aria-hidden='true'
             strokeWidth={2}
             className='text-muted-foreground pointer-events-none size-4'
           />
@@ -146,8 +140,8 @@ function SelectItem({
           <span className='pointer-events-none absolute right-2 flex size-4 items-center justify-center' />
         }
       >
-        <HugeiconsIcon
-          icon={Tick02Icon}
+        <Check
+          aria-hidden='true'
           strokeWidth={2}
           className='pointer-events-none'
         />
@@ -169,7 +163,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <HugeiconsIcon icon={ArrowUp01Icon} strokeWidth={2} />
+      <ChevronUp aria-hidden='true' strokeWidth={2} />
     </SelectPrimitive.ScrollUpArrow>
   )
 }
@@ -187,7 +181,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
+      <ChevronDown aria-hidden='true' strokeWidth={2} />
     </SelectPrimitive.ScrollDownArrow>
   )
 }

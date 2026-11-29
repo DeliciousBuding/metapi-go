@@ -1,8 +1,7 @@
 // metapi-go/layout — AppSidebar: the navigation shell, and the mount point for
 // the drill-in view swap.
 
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { InterfaceControls } from '@/components/layout/components/interface-controls'
@@ -53,7 +52,7 @@ function SidebarMobileHeader() {
         aria-label={t('common.close')}
         onClick={() => setOpenMobile(false)}
       >
-        <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+        <X aria-hidden='true' strokeWidth={2} />
       </Button>
     </SidebarHeader>
   )

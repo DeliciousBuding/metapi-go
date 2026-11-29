@@ -1,19 +1,18 @@
 // metapi-go/ui — Toaster: the app-wide sonner toast host.
 //
-// Wires sonner to the metapi theme (light / dark / system) and the hugeicons
-// set, and retints each toast variant onto the design-system soft-fill tokens
+// Wires sonner to the metapi theme (light / dark / system) and lucide-react
+// icons, and retints each toast variant onto the design-system soft-fill tokens
 // (DESIGN.md §2.4 status semantics, §2.6 glass material) via color-mix, so
 // toasts stay theme- and preset-aware instead of hard-coding colors.
 'use client'
 
 import {
-  CheckmarkCircle02Icon,
-  InformationCircleIcon,
-  Alert02Icon,
-  MultiplicationSignCircleIcon,
-  Loading03Icon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+  CircleCheck,
+  Info,
+  Loader2,
+  OctagonX,
+  TriangleAlert,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
@@ -39,36 +38,22 @@ export function Toaster({ containerAriaLabel, ...props }: ToasterProps) {
       className='toaster group'
       icons={{
         success: (
-          <HugeiconsIcon
-            icon={CheckmarkCircle02Icon}
-            strokeWidth={2}
-            className='size-4'
-          />
+          <CircleCheck aria-hidden='true' strokeWidth={2} className='size-4' />
         ),
-        info: (
-          <HugeiconsIcon
-            icon={InformationCircleIcon}
-            strokeWidth={2}
-            className='size-4'
-          />
-        ),
+        info: <Info aria-hidden='true' strokeWidth={2} className='size-4' />,
         warning: (
-          <HugeiconsIcon
-            icon={Alert02Icon}
+          <TriangleAlert
+            aria-hidden='true'
             strokeWidth={2}
             className='size-4'
           />
         ),
         error: (
-          <HugeiconsIcon
-            icon={MultiplicationSignCircleIcon}
-            strokeWidth={2}
-            className='size-4'
-          />
+          <OctagonX aria-hidden='true' strokeWidth={2} className='size-4' />
         ),
         loading: (
-          <HugeiconsIcon
-            icon={Loading03Icon}
+          <Loader2
+            aria-hidden='true'
             strokeWidth={2}
             className='size-4 animate-spin'
           />

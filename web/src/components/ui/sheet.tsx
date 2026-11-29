@@ -2,8 +2,7 @@
 'use client'
 
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { X } from 'lucide-react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -98,7 +97,7 @@ function SheetContent({
                 />
               }
             >
-              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+              <X aria-hidden='true' strokeWidth={2} />
               <span className='sr-only'>{t('common.close')}</span>
             </SheetPrimitive.Close>
             {/* Mobile escape hatch: at ≤640px the panel is

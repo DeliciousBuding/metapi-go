@@ -8,13 +8,7 @@
 // onRevealRequest/onCopyRequest and supply `value` once the read returns; the
 // component never fetches credentials itself.
 
-import {
-  CheckIcon,
-  Copy01Icon,
-  EyeIcon,
-  EyeOffIcon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { Check, Copy, Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -103,9 +97,9 @@ export function SecretField({
           }
         >
           {revealed ? (
-            <HugeiconsIcon icon={EyeOffIcon} strokeWidth={2} />
+            <EyeOff aria-hidden='true' strokeWidth={2} />
           ) : (
-            <HugeiconsIcon icon={EyeIcon} strokeWidth={2} />
+            <Eye aria-hidden='true' strokeWidth={2} />
           )}
         </Button>
       )}
@@ -118,13 +112,9 @@ export function SecretField({
         aria-label={t('common.copySecret')}
       >
         {copied ? (
-          <HugeiconsIcon
-            icon={CheckIcon}
-            strokeWidth={2}
-            className='text-success'
-          />
+          <Check aria-hidden='true' strokeWidth={2} className='text-success' />
         ) : (
-          <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
+          <Copy aria-hidden='true' strokeWidth={2} />
         )}
       </Button>
     </span>
