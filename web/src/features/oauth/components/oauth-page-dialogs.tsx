@@ -16,10 +16,15 @@ import { toast } from '@/lib/toast'
 import { useDeleteOAuthConnection } from '../api'
 import type { OAuthClient } from '../types'
 import { OAuthDetailSheet } from './oauth-detail-sheet'
-import { OAuthStartDialog } from './oauth-start-dialog'
+import {
+  OAuthStartDialog,
+  type OAuthPendingSession,
+} from './oauth-start-dialog'
 
 export function useOAuthDialogs(connections: OAuthClient[]) {
   const [startOpen, setStartOpen] = useState(false)
+  const [pendingSession, setPendingSession] =
+    useState<OAuthPendingSession | null>(null)
   const [deletingClient, setDeletingClient] = useState<OAuthClient | null>(null)
   // The detail sheet tracks the account id rather than a row snapshot: the
   // sheet's own refresh-quota action invalidates the connections query, and a
@@ -34,8 +39,19 @@ export function useOAuthDialogs(connections: OAuthClient[]) {
 
   return {
     startOpen,
-    setStartOpen,
-    openStart: () => setStartOpen(true),
+    pendingSession,
+    onStartOpenChange: (open: boolean) => {
+      setStartOpen(open)
+      if (!open) setPendingSession(null)
+    },
+    openStart: () => {
+      setPendingSession(null)
+      setStartOpen(true)
+    },
+    openPendingSession: (session: OAuthPendingSession) => {
+      setPendingSession(session)
+      setStartOpen(true)
+    },
     detailConnection,
     detailOpen,
     openDetails: (client: OAuthClient) => {
@@ -66,7 +82,8 @@ export function OAuthPageDialogs({
 }) {
   const {
     startOpen,
-    setStartOpen,
+    pendingSession,
+    onStartOpenChange,
     detailConnection,
     detailOpen,
     onDetailOpenChange,
@@ -89,7 +106,11 @@ export function OAuthPageDialogs({
   }
   return (
     <>
-      <OAuthStartDialog open={startOpen} onOpenChange={setStartOpen} />
+      <OAuthStartDialog
+        open={startOpen}
+        onOpenChange={onStartOpenChange}
+        initialSession={pendingSession}
+      />
 
       <OAuthDetailSheet
         connection={detailConnection}

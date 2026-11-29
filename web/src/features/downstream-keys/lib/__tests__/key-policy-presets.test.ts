@@ -34,16 +34,26 @@ describe('key-policy-presets', () => {
       })
     ).not.toContain('emptyModels')
 
+    // Legacy top-level maxRequests=0 / maxCost=0 normalize to NULL (unlimited)
+    // on the backend and must NOT trigger zeroQuota.
+    expect(
+      detectPolicyIntersectionWarnings({
+        supportedModels: ['claude-*'],
+        maxRequests: 0,
+        maxCost: 0,
+      })
+    ).toEqual([])
+
     expect(
       detectPolicyIntersectionWarnings({
         supportedModels: ['claude-*'],
         accessPolicy: {
           allowedUpstreamChannelIds: [],
           modelIds: ['gpt-4o'],
+          quota: { requests: 0 },
         },
         allowedCredentialRefs: [{ kind: 'account', id: 1 }],
         excludedCredentialRefs: [{ kind: 'account', id: 1 }],
-        maxRequests: 0,
       })
     ).toEqual([
       'emptyDirectChannels',
@@ -51,5 +61,14 @@ describe('key-policy-presets', () => {
       'modelIntersectionEmpty',
       'zeroQuota',
     ])
+
+    // Real CredentialRef shapes (account_token / direct_grant) also detect full overlap.
+    expect(
+      detectPolicyIntersectionWarnings({
+        supportedModels: ['*'],
+        allowedCredentialRefs: [{ kind: 'direct_grant', grantId: 12 }],
+        excludedCredentialRefs: [{ kind: 'direct_grant', grantId: 12 }],
+      })
+    ).toEqual(['credentialConflict'])
   })
 })

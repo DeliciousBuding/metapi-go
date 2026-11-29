@@ -243,7 +243,7 @@ export function AccountDetailSheet({
           {account.tags && account.tags.length > 0 && (
             <div className='flex flex-wrap gap-1'>
               {account.tags.map((tag) => (
-                <Badge key={tag} variant='outline' className='text-3xs'>
+                <Badge key={tag} variant='outline' className='text-2xs'>
                   {tag}
                 </Badge>
               ))}

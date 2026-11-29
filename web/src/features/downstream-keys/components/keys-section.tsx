@@ -7,7 +7,6 @@ import {
   CredentialExportDialog,
   type CredentialExportTarget,
 } from '@/components/common/credential-export-dialog'
-import { SectionCard } from '@/components/common/section-card'
 import { SectionError } from '@/components/common/section-error'
 import { DataTablePage, useDataTable } from '@/components/data-table'
 import { useDirtyDialogClose } from '@/components/form/dirty-dialog-close'
@@ -34,12 +33,15 @@ type KeysSectionProps = {
   editId?: number
   initialLocateField?: string
   onEditDrilldownConsumed?: () => void
+  /** Incremented by PageHeader's primary CTA to open the create sheet. */
+  createTrigger?: number
 }
 
 export function KeysSection({
   editId,
   initialLocateField,
   onEditDrilldownConsumed,
+  createTrigger = 0,
 }: KeysSectionProps = {}) {
   const { t } = useTranslation()
   const [createOpen, setCreateOpen] = useState(false)
@@ -82,11 +84,18 @@ export function KeysSection({
     null
   )
 
-  function openCreate() {
+  const openCreate = useCallback(() => {
     setEditingKey(null)
     setLocateField(null)
     setCreateOpen(true)
-  }
+  }, [])
+
+  const lastCreateTrigger = useRef(createTrigger)
+  useEffect(() => {
+    if (createTrigger === lastCreateTrigger.current) return
+    lastCreateTrigger.current = createTrigger
+    openCreate()
+  }, [createTrigger, openCreate])
 
   const openEdit = useCallback(
     (item: DownstreamApiKeyItem, locateField?: string | null) => {
@@ -145,18 +154,9 @@ export function KeysSection({
   })
 
   return (
-    <SectionCard
-      title={t('settings.downstream.keys.title')}
-      description={t('settings.downstream.keys.description')}
-      hideHeaderCopy
-      actions={
-        <Button size='sm' onClick={() => openCreate()}>
-          {t('settings.downstream.keys.create')}
-        </Button>
-      }
-    >
+    <div className='flex min-h-0 flex-1 flex-col gap-3'>
       {migratedKey && (
-        <Notice tone='info' role='status' className='mb-3'>
+        <Notice tone='info' role='status'>
           <KeySquare className='mt-0.5 size-4 shrink-0' />
           <div>
             <p className='font-medium'>{t('downstreamKeys.migration.title')}</p>
@@ -195,8 +195,8 @@ export function KeysSection({
         />
       )}
       {/* The mobile empty state carries no action button (MobileCardList
-          contract) — the section header's Create action stays visible on
-          every viewport, so the empty flow loses nothing. */}
+          contract) — the PageHeader Create action stays visible on every
+          viewport, so the empty flow loses nothing. */}
 
       <Sheet open={createOpen} onOpenChange={guardedSheetOpenChange}>
         {/* Mobile contract comes from the SheetContent base: full-width panel
@@ -239,6 +239,6 @@ export function KeysSection({
           if (!open) setCheckTarget(null)
         }}
       />
-    </SectionCard>
+    </div>
   )
 }

@@ -22,6 +22,7 @@ import {
   downstreamKeysQueryKeys,
   type CreateDownstreamKeyResponse,
   type DownstreamApiKeyItem,
+  type UpdateDownstreamKeyResponse,
 } from '../types'
 import { KeyScopeFields, KeyAccessPolicyField } from './key-access-fields'
 import { KeyIdentityFields, KeyLimitFields } from './key-details-fields'
@@ -121,9 +122,33 @@ export function KeySheetForm({
     },
     onSuccess: (result, input) => {
       const values = input.values
+      const response = result as
+        | CreateDownstreamKeyResponse
+        | UpdateDownstreamKeyResponse
+        | undefined
       void queryClient.invalidateQueries({
         queryKey: downstreamKeysQueryKeys.all,
       })
+
+      const staleIds = response?.staleRouteIds ?? []
+      const prunedIds = response?.prunedRouteIds ?? []
+      const staleNotice = response?.staleRouteGrantNotice?.trim()
+      if (staleNotice || staleIds.length > 0) {
+        toast.warning(
+          t('settings.downstream.keys.toast.staleRoutesWarning', {
+            ids: staleIds.map((id) => `#${id}`).join(', '),
+          }),
+          staleNotice ? { description: staleNotice } : undefined
+        )
+      }
+      if (prunedIds.length > 0) {
+        toast.warning(
+          t('settings.downstream.keys.toast.prunedRoutesWarning', {
+            ids: prunedIds.map((id) => `#${id}`).join(', '),
+          })
+        )
+      }
+
       if (isEdit) {
         toast.success(t('settings.downstream.keys.toast.updated'))
         onDone()

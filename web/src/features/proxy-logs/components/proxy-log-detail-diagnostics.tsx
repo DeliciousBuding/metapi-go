@@ -50,10 +50,10 @@ export function DetailDiagnostics({
       <ConversationFileLinks
         downstreamPath={detail.downstreamPath ?? null}
         upstreamPath={pathMeta.upstreamPath}
-        clientFamily={pathMeta.clientFamily}
+        clientFamily={detail.clientFamily ?? pathMeta.clientFamily}
         clientAppName={detail.clientAppName ?? null}
         sessionId={pathMeta.sessionId}
-        usageSource={pathMeta.usageSource}
+        usageSource={detail.usageSource ?? pathMeta.usageSource}
       />
       <AttemptsSection detail={detail} onViewAttempt={onViewAttempt} />
       <ErrorSection errorMessage={pathMeta.errorMessage} />
@@ -82,7 +82,8 @@ function ConversationFileLinks({
     !upstreamPath &&
     !clientFamily &&
     !clientAppName &&
-    !sessionId
+    !sessionId &&
+    !usageSource
   ) {
     return null
   }

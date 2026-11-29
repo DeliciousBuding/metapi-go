@@ -97,7 +97,7 @@ export function useGatewayRequestToolbar(
       <div className='flex w-full flex-wrap items-center gap-2'>
         <Input
           type='datetime-local'
-          className='w-50 max-sm:w-full'
+          className='h-8 w-50 text-xs max-sm:w-full'
           aria-label={t('proxyLogs.page.startTime')}
           value={filters.from}
           onChange={(event) =>
@@ -109,7 +109,7 @@ export function useGatewayRequestToolbar(
         />
         <Input
           type='datetime-local'
-          className='w-50 max-sm:w-full'
+          className='h-8 w-50 text-xs max-sm:w-full'
           aria-label={t('proxyLogs.page.endTime')}
           value={filters.to}
           onChange={(event) =>

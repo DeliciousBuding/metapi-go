@@ -53,6 +53,14 @@ const connection = {
 
 const pageState = vi.hoisted(() => ({
   capturedActions: null as OAuthColumnActions | null,
+  capturedStartDialogProps: null as {
+    open: boolean
+    initialSession?: {
+      state: string
+      authorizationUrl: string | null
+      instructions: unknown
+    } | null
+  } | null,
   refreshMutate: vi.fn(),
   rebindMutate: vi.fn(),
   refetch: vi.fn(),
@@ -104,7 +112,17 @@ vi.mock('../oauth-columns', async (importOriginal) => {
 })
 
 vi.mock('../oauth-start-dialog', () => ({
-  OAuthStartDialog: () => null,
+  OAuthStartDialog: (props: {
+    open: boolean
+    initialSession?: {
+      state: string
+      authorizationUrl: string | null
+      instructions: unknown
+    } | null
+  }) => {
+    pageState.capturedStartDialogProps = props
+    return null
+  },
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -147,6 +165,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   pageState.capturedActions = null
+  pageState.capturedStartDialogProps = null
   pageState.refreshMutate.mockReset()
   pageState.rebindMutate.mockReset()
   pageState.refetch.mockReset()
@@ -195,13 +214,45 @@ describe('OAuthPage detail sheet wiring', () => {
     expect(pageState.refreshMutate.mock.calls[0][0]).toBe(42)
   })
 
-  it('routes the footer rebind action into the page mutation', () => {
-    openDetailSheet()
+  it('routes the footer rebind action into the page mutation and opens OAuthSessionPanel with returned state/instructions', () => {
+    const windowOpen = vi.fn()
+    vi.stubGlobal('open', windowOpen)
+    pageState.rebindMutate.mockImplementation(
+      (
+        _accountId: number,
+        opts?: {
+          onSuccess?: (result: {
+            state: string
+            authorizationUrl: string
+            instructions: { redirectUri: string }
+          }) => void
+        }
+      ) => {
+        opts?.onSuccess?.({
+          state: 'rebind-state-77',
+          authorizationUrl: 'https://provider.example.com/rebind',
+          instructions: { redirectUri: 'http://localhost:8080/cb' },
+        })
+      }
+    )
+    try {
+      openDetailSheet()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rebind' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Rebind' }))
 
-    expect(pageState.rebindMutate).toHaveBeenCalledTimes(1)
-    expect(pageState.rebindMutate.mock.calls[0][0]).toBe(42)
+      expect(pageState.rebindMutate).toHaveBeenCalledTimes(1)
+      expect(pageState.rebindMutate.mock.calls[0][0]).toBe(42)
+      expect(pageState.capturedStartDialogProps).toMatchObject({
+        open: true,
+        initialSession: {
+          state: 'rebind-state-77',
+          authorizationUrl: 'https://provider.example.com/rebind',
+          instructions: { redirectUri: 'http://localhost:8080/cb' },
+        },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('shows quiet freshness status, summary strip, and triggers manual refresh', () => {

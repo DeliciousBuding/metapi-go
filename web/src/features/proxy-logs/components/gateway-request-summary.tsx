@@ -6,7 +6,11 @@ import { ModelPill } from '@/components/common/model-pill'
 import { Button } from '@/components/ui/button'
 import type { GatewayRequestDetail } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
-import { formatDateTime, formatLatency } from '@/lib/format'
+import {
+  formatDateTime,
+  formatLatency,
+  LATENCY_AUTO_SECONDS_OPTIONS,
+} from '@/lib/format'
 import { toast } from '@/lib/toast'
 
 import { RequestOutcome } from './request-outcome'
@@ -66,7 +70,7 @@ export function GatewayRequestSummary({
           {formatDateTime(detail.endedAt, locale)}
         </DetailField>
         <DetailField label={t('requestLogs.duration')}>
-          {formatLatency(detail.latencyMs)}
+          {formatLatency(detail.latencyMs, LATENCY_AUTO_SECONDS_OPTIONS)}
         </DetailField>
         <DetailField label={t('requestLogs.outputStarted')}>
           {t(
@@ -78,12 +82,18 @@ export function GatewayRequestSummary({
         <DetailField label={t('proxyLogs.timing.firstByte')}>
           {detail.firstByteLatencyMs === null
             ? t('requestLogs.unknown')
-            : formatLatency(detail.firstByteLatencyMs)}
+            : formatLatency(
+                detail.firstByteLatencyMs,
+                LATENCY_AUTO_SECONDS_OPTIONS
+              )}
         </DetailField>
         <DetailField label={t('proxyLogs.timing.firstOutput')}>
           {detail.firstOutputLatencyMs === null
             ? t('requestLogs.unknown')
-            : formatLatency(detail.firstOutputLatencyMs)}
+            : formatLatency(
+                detail.firstOutputLatencyMs,
+                LATENCY_AUTO_SECONDS_OPTIONS
+              )}
         </DetailField>
         <DetailField label={t('requestLogs.key')}>
           {detail.downstreamApiKeyId === null

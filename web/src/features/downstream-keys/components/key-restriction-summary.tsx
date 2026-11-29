@@ -34,8 +34,6 @@ export function KeyRestrictionSummary({
     allowedCredentialRefs: values.allowedCredentialRefs,
     excludedCredentialRefs: values.excludedCredentialRefs,
     accessPolicy: policy,
-    maxRequests: values.maxRequests,
-    maxCost: values.maxCost,
   })
   const dimensions = [
     {

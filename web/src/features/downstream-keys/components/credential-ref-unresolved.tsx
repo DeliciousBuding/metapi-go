@@ -5,10 +5,21 @@ import { Button } from '@/components/ui/button'
 import type { Account, AccountToken } from '@/features/accounts'
 import type { Site } from '@/features/sites'
 
-import { credentialRefKey, type CredentialRef } from '../lib/credential-refs'
+import {
+  credentialRefKey,
+  isAccountCredentialRef,
+  isDirectGrantCredentialRef,
+  type CredentialRef,
+} from '../lib/credential-refs'
 
-/** Machine-readable description for refs whose upstream object is gone. */
+/** Machine-readable description for refs not managed by the site/account tree. */
 function describeUnresolvedRef(ref: CredentialRef): string {
+  if (isDirectGrantCredentialRef(ref)) {
+    return `${ref.kind} · grantId ${ref.grantId}`
+  }
+  if (!isAccountCredentialRef(ref)) {
+    return JSON.stringify(ref)
+  }
   const base = `${ref.kind} · siteId ${ref.siteId} · accountId ${ref.accountId}`
   return ref.kind === 'account_token'
     ? `${base} · tokenId ${ref.tokenId}`
@@ -37,6 +48,7 @@ export function UnresolvedCredentialRefs({
   const knownAccountIds = new Set(accounts.map((account) => account.id))
   const knownTokenIds = new Set(tokens.map((token) => token.id))
   const unresolvedRefs = value.filter((ref) => {
+    if (!isAccountCredentialRef(ref)) return true
     if (!knownSiteIds.has(ref.siteId)) return true
     if (!knownAccountIds.has(ref.accountId)) return true
     return ref.kind === 'account_token' && !knownTokenIds.has(ref.tokenId)

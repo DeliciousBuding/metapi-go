@@ -92,6 +92,13 @@ export function OAuthPage() {
         if (result.authorizationUrl) {
           window.open(result.authorizationUrl, '_blank', 'noopener,noreferrer')
         }
+        if (result.state) {
+          dialogs.openPendingSession({
+            state: result.state,
+            authorizationUrl: result.authorizationUrl ?? null,
+            instructions: result.instructions ?? null,
+          })
+        }
         toast.success(t('oauth.toast.rebindStarted', { id: client.accountId }))
       },
       onError: () =>

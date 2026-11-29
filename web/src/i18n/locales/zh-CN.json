@@ -2166,6 +2166,7 @@
             "enabled": "状态",
             "enabledAria": "切换 {{name}} 的启用状态",
             "editAria": "编辑 {{name}}",
+            "rowActions": "{{name}} 的更多操作",
             "usage": "用量",
             "actions": "操作",
             "models": "模型",
@@ -2215,7 +2216,9 @@
             "updated": "API 密钥已更新。",
             "updateFailed": "更新 API 密钥失败。",
             "deleted": "API 密钥已删除。",
-            "deleteFailed": "删除 API 密钥失败。"
+            "deleteFailed": "删除 API 密钥失败。",
+            "staleRoutesWarning": "该密钥仅授权了已删除的路由（{{ids}}），当前无法服务任何请求。",
+            "prunedRoutesWarning": "保存时已清理失效的路由授权（{{ids}}）。"
           },
           "connect": "接入",
           "viewLogs": "日志",
@@ -2378,7 +2381,8 @@
               "budget": "预算",
               "quota": "配额",
               "ip": "IP",
-              "rate": "速率"
+              "rate": "速率",
+              "user": "用户"
             }
           },
           "presets": {

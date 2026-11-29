@@ -11,7 +11,12 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { GatewayRequestDetail } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
-import { formatCurrency, formatDateTime, formatLatency } from '@/lib/format'
+import {
+  formatCurrency,
+  formatDateTime,
+  formatLatency,
+  LATENCY_AUTO_SECONDS_OPTIONS,
+} from '@/lib/format'
 import { parseProxyLogPathMeta } from '@/lib/helpers/proxyLogPathMeta'
 import { toast } from '@/lib/toast'
 
@@ -112,10 +117,13 @@ export function GatewayRequestAttempts({
                         status={attempt.status}
                         httpStatus={attempt.httpStatus}
                       />
-                      <span className='text-muted-foreground'>
+                      <span className='text-muted-foreground tabular-nums'>
                         {attempt.latencyMs === null
                           ? t('requestLogs.unknown')
-                          : formatLatency(attempt.latencyMs)}
+                          : formatLatency(
+                              attempt.latencyMs,
+                              LATENCY_AUTO_SECONDS_OPTIONS
+                            )}
                       </span>
                     </span>
                     <AttemptWaterfall

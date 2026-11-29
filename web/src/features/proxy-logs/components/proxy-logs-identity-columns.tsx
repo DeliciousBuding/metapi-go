@@ -51,7 +51,7 @@ export function identityColumns(
             <span className='text-sm tabular-nums'>
               {formatTimeOfDay(createdAt, locale)}
             </span>
-            <span className='text-muted-foreground text-3xs'>
+            <span className='text-muted-foreground text-2xs'>
               {formatLogDateDetail(createdAt, locale)}
             </span>
           </div>

@@ -91,14 +91,21 @@ export function outcomeColumns(
           title={t('proxyLogs.columns.cost')}
         />
       ),
-      cell: ({ row }) => (
-        <span className='text-xs tabular-nums'>
-          {formatCurrency(row.original.estimatedCost, {
-            fractionDigits: 6,
-            locale,
-          })}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const cost = row.original.estimatedCost
+        return (
+          <span
+            className='text-xs tabular-nums'
+            title={
+              cost == null
+                ? undefined
+                : formatCurrency(cost, { fractionDigits: 6, locale })
+            }
+          >
+            {formatCurrency(cost, { adaptive: true, locale })}
+          </span>
+        )
+      },
     },
     {
       id: 'isStream',

@@ -29,21 +29,45 @@ describe('parseCredentialRefs', () => {
     expect(parseCredentialRefs([])).toEqual([])
   })
 
-  it('drops malformed entries instead of crashing', () => {
+  it('drops malformed entries of known kinds and preserves unknown kinds verbatim', () => {
     expect(
       parseCredentialRefs([
         null,
         42,
         { kind: 'account_token', siteId: 1, accountId: 2 },
-        { kind: 'wat', siteId: 1, accountId: 2 },
         {
           kind: 'account_token',
           siteId: 0,
           accountId: 2,
           tokenId: 7,
         },
+        { kind: 'direct_grant', grantId: 0 },
+        { kind: 'direct_grant', grantId: 15 },
+        { kind: 'future_kind', resourceId: 'abc-1' },
       ])
-    ).toEqual([])
+    ).toEqual([
+      { kind: 'direct_grant', grantId: 15 },
+      { kind: 'future_kind', resourceId: 'abc-1' },
+    ])
+  })
+
+  it('parses and round-trips direct_grant and unknown kinds without dropping them', () => {
+    const raw = JSON.stringify([
+      { kind: 'direct_grant', grantId: 9 },
+      { kind: 'account_token', siteId: 1, accountId: 2, tokenId: 7 },
+      { kind: 'future_provider_ref', opaqueId: 42, extra: 'keep' },
+    ])
+    const parsed = parseCredentialRefs(raw)
+    expect(parsed).toEqual([
+      { kind: 'direct_grant', grantId: 9 },
+      { kind: 'account_token', siteId: 1, accountId: 2, tokenId: 7 },
+      { kind: 'future_provider_ref', opaqueId: 42, extra: 'keep' },
+    ])
+    expect(serializeCredentialRefs(parsed)).toEqual([
+      { kind: 'account_token', siteId: 1, accountId: 2, tokenId: 7 },
+      { kind: 'direct_grant', grantId: 9 },
+      { kind: 'future_provider_ref', opaqueId: 42, extra: 'keep' },
+    ])
   })
 
   it('treats legacy entries without kind as default_api_key', () => {

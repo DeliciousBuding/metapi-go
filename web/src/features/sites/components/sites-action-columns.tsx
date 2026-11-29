@@ -39,11 +39,12 @@ export function actionColumns(
   return [
     {
       id: 'actions',
-      size: 56,
+      size: 84,
       enableSorting: false,
       enableHiding: false,
       enableResizing: false,
       meta: {
+        pinned: 'right',
         mobileHidden: false,
         mobileOrder: 5,
         mobileActionsInHeader: true,
@@ -70,8 +71,32 @@ export function actionColumns(
           )
         }
 
+        const toggleStatusLabel = isActive
+          ? t('sites.actions.disable')
+          : t('sites.actions.enable')
+
         return (
-          <div className={cn('flex justify-end')}>
+          <div className={cn('flex items-center justify-end gap-0.5')}>
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon-sm'
+              disabled={isThisRowPending}
+              aria-label={toggleStatusLabel}
+              title={toggleStatusLabel}
+              className={cn(
+                isActive
+                  ? 'text-muted-foreground hover:text-foreground'
+                  : 'text-success-soft-fg'
+              )}
+              onClick={() => actions.onToggleStatus(site)}
+            >
+              {isThisRowPending ? (
+                <Spinner className='size-3.5' />
+              ) : (
+                <PowerIcon className='size-4' />
+              )}
+            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -103,9 +128,7 @@ export function actionColumns(
                   ) : (
                     <PowerIcon className='text-muted-foreground/70 size-3.5' />
                   )}
-                  {isActive
-                    ? t('sites.actions.disable')
-                    : t('sites.actions.enable')}
+                  {toggleStatusLabel}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={isThisRowPending}

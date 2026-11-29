@@ -2,15 +2,10 @@
 // not a generated token; total latency includes reading/relaying the body.
 import { useTranslation } from 'react-i18next'
 
-import { formatLatency } from '@/lib/format'
+import { formatLatency, LATENCY_AUTO_SECONDS_OPTIONS } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const LATENCY_FORMAT = {
-  autoSeconds: true,
-  spaced: true,
-  secondsDigits: 2,
-  wholeSecondsThreshold: 100,
-} as const
+const LATENCY_FORMAT = LATENCY_AUTO_SECONDS_OPTIONS
 
 export type TimingCellProps = {
   latencyMs: number | null | undefined

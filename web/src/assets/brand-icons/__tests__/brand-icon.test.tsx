@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import { BrandGlyph, BrandIcon } from '../BrandIcon'
 
@@ -54,4 +54,54 @@ it('keeps an identity when a known icon cannot load', () => {
   fireEvent.error(screen.getByRole('img'))
   expect(screen.queryByRole('img')).not.toBeInTheDocument()
   expect(screen.getByText('AN')).toHaveAttribute('aria-hidden', 'true')
+})
+
+it('shares a single MutationObserver across many mounted BrandGlyph instances and updates on theme toggle', () => {
+  const callbacks: MutationCallback[] = []
+  let constructCount = 0
+  let disconnectCount = 0
+  const OriginalMutationObserver = globalThis.MutationObserver
+  class TrackingMutationObserver {
+    constructor(callback: MutationCallback) {
+      constructCount += 1
+      callbacks.push(callback)
+    }
+    observe = vi.fn()
+    disconnect = vi.fn(() => {
+      disconnectCount += 1
+    })
+    takeRecords = vi.fn(() => [])
+  }
+  vi.stubGlobal(
+    'MutationObserver',
+    TrackingMutationObserver as unknown as typeof MutationObserver
+  )
+  document.documentElement.removeAttribute('data-theme')
+  try {
+    const { unmount } = render(
+      <>
+        {Array.from({ length: 20 }, (_, index) => (
+          <BrandGlyph
+            key={index}
+            model='claude-example'
+            size={16}
+            alt={`brand-${index}`}
+          />
+        ))}
+      </>
+    )
+    expect(constructCount).toBe(1)
+
+    act(() => {
+      document.documentElement.setAttribute('data-theme', 'dark')
+      for (const cb of callbacks) cb([], {} as MutationObserver)
+    })
+    expect(screen.getAllByRole('img')).toHaveLength(20)
+
+    unmount()
+    expect(disconnectCount).toBe(1)
+  } finally {
+    document.documentElement.removeAttribute('data-theme')
+    vi.stubGlobal('MutationObserver', OriginalMutationObserver)
+  }
 })

@@ -37,6 +37,7 @@ const {
   mockGetAccountTokens,
   mockToastError,
   mockToastSuccess,
+  mockToastWarning,
 } = vi.hoisted(() => ({
   mockCreateKey: vi.fn(),
   mockUpdateKey: vi.fn(),
@@ -45,6 +46,7 @@ const {
   mockGetAccountTokens: vi.fn(),
   mockToastError: vi.fn(),
   mockToastSuccess: vi.fn(),
+  mockToastWarning: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -59,7 +61,11 @@ vi.mock('@/lib/api', () => ({
 }))
 
 vi.mock('@/lib/toast', () => ({
-  toast: { success: mockToastSuccess, error: mockToastError },
+  toast: {
+    success: mockToastSuccess,
+    error: mockToastError,
+    warning: mockToastWarning,
+  },
 }))
 
 beforeAll(() => {
@@ -86,6 +92,7 @@ beforeEach(() => {
   mockGetAccountTokens.mockReset()
   mockToastError.mockReset()
   mockToastSuccess.mockReset()
+  mockToastWarning.mockReset()
   mockGetSites.mockResolvedValue([{ id: 1, name: 'Alpha' }])
   mockGetAccountsSnapshot.mockResolvedValue({
     generatedAt: '2026-08-29T00:00:00Z',
@@ -240,5 +247,79 @@ describe('downstream key credential refs (#1026)', () => {
         'allowedCredentialRefs: credentialRefs[0] (account_token) requires a positive tokenId'
       )
     })
+  })
+
+  it('round-trips direct_grant and unknown credential refs losslessly when only renaming a key (fail-closed)', async () => {
+    renderKeySheetForm({
+      id: 88,
+      name: 'direct-grant-key',
+      enabled: true,
+      allowedCredentialRefs: JSON.stringify([
+        { kind: 'direct_grant', grantId: 42 },
+        { kind: 'future_kind', resourceId: 'res-9' },
+      ]),
+      excludedCredentialRefs: JSON.stringify([
+        { kind: 'direct_grant', grantId: 99 },
+      ]),
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('direct_grant · grantId 42')).toBeInTheDocument()
+      expect(screen.getByText('direct_grant · grantId 99')).toBeInTheDocument()
+    })
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'direct-grant-key-renamed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+
+    await waitFor(() => expect(mockUpdateKey).toHaveBeenCalledTimes(1))
+    const [, payload] = mockUpdateKey.mock.calls[0] as [
+      number,
+      {
+        name?: string
+        allowedCredentialRefs?: unknown[]
+        excludedCredentialRefs?: unknown[]
+      },
+    ]
+    expect(payload.name).toBe('direct-grant-key-renamed')
+    expect(payload.allowedCredentialRefs).toEqual([
+      { kind: 'direct_grant', grantId: 42 },
+      { kind: 'future_kind', resourceId: 'res-9' },
+    ])
+    expect(payload.excludedCredentialRefs).toEqual([
+      { kind: 'direct_grant', grantId: 99 },
+    ])
+  })
+
+  it('surfaces warning toasts when save response reports staleRouteIds or prunedRouteIds', async () => {
+    mockUpdateKey.mockResolvedValueOnce({
+      success: true,
+      staleRouteIds: [12, 13],
+      staleRouteGrantNotice:
+        'this key authorizes only routes that no longer exist',
+      prunedRouteIds: [99],
+    })
+
+    renderKeySheetForm({
+      id: 7,
+      name: 'route-key',
+      enabled: true,
+      allowedRouteIds: '[12,13]',
+    })
+    await waitFor(() => expect(bothPickers()).toHaveLength(2))
+
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+
+    await waitFor(() => expect(mockUpdateKey).toHaveBeenCalledTimes(1))
+    expect(mockToastWarning).toHaveBeenCalledWith(
+      expect.stringContaining('#12, #13'),
+      {
+        description: 'this key authorizes only routes that no longer exist',
+      }
+    )
+    expect(mockToastWarning).toHaveBeenCalledWith(
+      expect.stringContaining('#99')
+    )
   })
 })

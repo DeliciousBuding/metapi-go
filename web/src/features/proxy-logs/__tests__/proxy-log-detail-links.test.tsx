@@ -177,4 +177,21 @@ describe('ProxyLogDetailSheet drilldown links', () => {
     await screen.findByText(/Overview/i)
     expect(screen.queryAllByRole('link')).toHaveLength(0)
   })
+
+  it('prefers structured clientFamily and usageSource columns over pathMeta fallback', async () => {
+    testState.detail = {
+      ...makeLog(),
+      clientFamily: 'claude-code',
+      usageSource: 'upstream',
+      errorMessage:
+        '[downstream:/v1/messages] [client:legacy-fallback] [usage:estimated]',
+    } as ProxyLogDetail
+
+    render(<ProxyLogDetailSheet log={makeLog()} open onOpenChange={() => {}} />)
+
+    expect(await screen.findByText('claude-code')).toBeInTheDocument()
+    expect(screen.getByText('upstream')).toBeInTheDocument()
+    expect(screen.queryByText('legacy-fallback')).not.toBeInTheDocument()
+    expect(screen.queryByText('estimated')).not.toBeInTheDocument()
+  })
 })

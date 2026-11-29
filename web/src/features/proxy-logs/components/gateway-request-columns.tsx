@@ -10,7 +10,12 @@ import {
 } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import type { GatewayRequest } from '@/lib/api'
-import { formatCurrency, formatDateTime, formatLatency } from '@/lib/format'
+import {
+  formatCurrency,
+  formatDateTime,
+  formatLogDateDetail,
+  formatTimeOfDay,
+} from '@/lib/format'
 
 import {
   handleProxyLogRowClick,
@@ -18,6 +23,7 @@ import {
 } from '../lib/row-interaction'
 import type { UpdateGatewaySearch } from './gateway-request-search'
 import { RequestOutcome } from './request-outcome'
+import { TimingCell } from './timing-cell'
 import { UsageCell } from './usage-cell'
 
 export function useGatewayRequestColumns(
@@ -34,11 +40,22 @@ export function useGatewayRequestColumns(
         size: 165,
         header: t('requestLogs.startedAt'),
         meta: { label: t('requestLogs.startedAt'), mobileOrder: 3 },
-        cell: ({ row }) => (
-          <span className='text-muted-foreground text-xs tabular-nums'>
-            {formatDateTime(row.original.startedAt, locale)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const startedAt = row.original.startedAt
+          return (
+            <div
+              className='flex flex-col'
+              title={formatDateTime(startedAt, locale)}
+            >
+              <span className='text-sm tabular-nums'>
+                {formatTimeOfDay(startedAt, locale)}
+              </span>
+              <span className='text-muted-foreground text-2xs'>
+                {formatLogDateDetail(startedAt, locale)}
+              </span>
+            </div>
+          )
+        },
       },
       {
         id: 'model',
@@ -73,31 +90,46 @@ export function useGatewayRequestColumns(
       {
         id: 'result',
         accessorKey: 'terminalStatus',
-        size: 170,
+        size: 195,
         header: t('requestLogs.result'),
         meta: {
           label: t('requestLogs.result'),
           mobileFullWidth: true,
           mobileOrder: 1,
         },
-        cell: ({ row }) => (
-          <RequestOutcome request={row.original} showTransport={false} />
-        ),
+        cell: ({ row }) => {
+          const request = row.original
+          const showReason =
+            request.terminalStatus !== 'completed' &&
+            Boolean(request.reasonCode?.trim())
+          return (
+            <div className='flex min-w-0 flex-col gap-0.5'>
+              <RequestOutcome request={request} showTransport={false} />
+              {showReason && (
+                <span
+                  className='text-muted-foreground text-2xs max-w-52 truncate font-mono'
+                  title={request.reasonCode ?? undefined}
+                >
+                  {request.reasonCode}
+                </span>
+              )}
+            </div>
+          )
+        },
       },
       {
         id: 'latencyMs',
         accessorKey: 'latencyMs',
-        size: 120,
+        size: 135,
         header: t('requestLogs.duration'),
         meta: { label: t('requestLogs.duration'), mobileOrder: 2 },
         cell: ({ row }) => (
-          <span className='text-xs tabular-nums'>
-            {formatLatency(row.original.latencyMs, {
-              autoSeconds: true,
-              spaced: true,
-              secondsDigits: 2,
-            })}
-          </span>
+          <TimingCell
+            latencyMs={row.original.latencyMs}
+            firstByteLatencyMs={row.original.firstByteLatencyMs}
+            firstOutputLatencyMs={row.original.firstOutputLatencyMs}
+            isStream={row.original.firstOutputLatencyMs !== null}
+          />
         ),
       },
       ...(kind === 'usage'
@@ -127,15 +159,23 @@ export function useGatewayRequestColumns(
               size: 110,
               header: t('requestLogs.estimatedCost'),
               meta: { label: t('requestLogs.estimatedCost'), mobileOrder: 5 },
-              cell: ({ row }: { row: { original: GatewayRequest } }) => (
-                <span className='text-xs tabular-nums'>
-                  {row.original.estimatedCost == null
-                    ? '—'
-                    : formatCurrency(row.original.estimatedCost, {
-                        fractionDigits: 6,
-                      })}
-                </span>
-              ),
+              cell: ({ row }: { row: { original: GatewayRequest } }) => {
+                const cost = row.original.estimatedCost
+                return (
+                  <span
+                    className='text-xs tabular-nums'
+                    title={
+                      cost == null
+                        ? undefined
+                        : formatCurrency(cost, { fractionDigits: 6, locale })
+                    }
+                  >
+                    {cost == null
+                      ? '—'
+                      : formatCurrency(cost, { adaptive: true, locale })}
+                  </span>
+                )
+              },
             },
           ]
         : []),

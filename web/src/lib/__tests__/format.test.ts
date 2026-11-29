@@ -62,6 +62,18 @@ describe('formatCurrency', () => {
     expect(formatCurrency(-12.5)).toBe('-$12.50')
   })
 
+  it('supports adaptive precision for dense tables ($0, 2 decimals >= $0.01, 4 decimals sub-cent)', () => {
+    expect(formatCurrency(0, { adaptive: true })).toBe('$0')
+    expect(formatCurrency(-0, { adaptive: true })).toBe('$0')
+    expect(formatCurrency(0.004216, { adaptive: true })).toBe('$0.0042')
+    expect(formatCurrency(0.00999, { adaptive: true })).toBe('$0.0100')
+    expect(formatCurrency(0.01, { adaptive: true })).toBe('$0.01')
+    expect(formatCurrency(1234.567, { adaptive: true })).toBe('$1,234.57')
+    expect(formatCurrency(-0.005, { adaptive: true })).toBe('-$0.0050')
+    expect(formatCurrency(-0.00001, { adaptive: true })).toBe('$0.0000')
+    expect(formatCurrency(null, { adaptive: true })).toBe(EM_DASH)
+  })
+
   it('renders null / undefined / NaN as an em dash (never invents $0)', () => {
     expect(formatCurrency(null)).toBe(EM_DASH)
     expect(formatCurrency(undefined)).toBe(EM_DASH)

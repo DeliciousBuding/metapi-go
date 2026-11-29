@@ -96,8 +96,29 @@ async function openRowMenu() {
 }
 
 describe('sites actions cell per-row pending', () => {
-  it('disables the status and pin toggles for the pending row', async () => {
+  it('pins the actions column right and exposes an inline Power toggle button', () => {
+    const onToggleStatus = vi.fn()
+    function Cell() {
+      const columns = useSitesColumns({ ...noopActions, onToggleStatus }, null)
+      const column = columns.find((entry) => entry.id === 'actions')
+      expect(column?.meta?.pinned).toBe('right')
+      const renderCell = column?.cell as unknown as (context: {
+        row: { original: Site }
+      }) => ReactElement
+      return renderCell({ row: { original: makeSite({ id: 7 }) } })
+    }
+    render(<Cell />)
+    const powerButton = screen.getByRole('button', { name: 'Disable' })
+    fireEvent.click(powerButton)
+    expect(onToggleStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 })
+    )
+  })
+
+  it('disables the inline power toggle and menu status/pin toggles for the pending row', async () => {
     render(<ActionsCell site={makeSite({ id: 7 })} pendingSiteId={7} />)
+
+    expect(screen.getByRole('button', { name: /Disable/ })).toBeDisabled()
 
     await openRowMenu()
     // The canonical Spinner (role=status) prepends its localized label to

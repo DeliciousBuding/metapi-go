@@ -9,7 +9,7 @@ import {
   SoftToneDot,
   type SoftTone,
 } from '@/components/common/soft-tone-badge'
-import { formatLatency } from '@/lib/format'
+import { formatLatency, LATENCY_AUTO_SECONDS_OPTIONS } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const LATENCY_TIERS = {
@@ -60,22 +60,17 @@ export function LatencyBadge({
   }
   const tier = resolveTier(latencyMs)
   const LatencyIcon = tier.icon
-  // Matches the legacy local formatter: ms below 1s, seconds above, dropping
-  // decimals once the value reaches 100s (100.0 → "100 s").
-  const secondsFormat = {
-    autoSeconds: true,
-    spaced: true,
-    secondsDigits: 2,
-    wholeSecondsThreshold: 100,
-  }
-  const label = formatLatency(latencyMs, secondsFormat)
+  const label = formatLatency(latencyMs, LATENCY_AUTO_SECONDS_OPTIONS)
   const title =
     firstByteLatencyMs !== null &&
     firstByteLatencyMs !== undefined &&
     firstByteLatencyMs >= 0
       ? t('proxyLogs.latency.totalAndFirstByte', {
           label,
-          firstByte: formatLatency(firstByteLatencyMs, secondsFormat),
+          firstByte: formatLatency(
+            firstByteLatencyMs,
+            LATENCY_AUTO_SECONDS_OPTIONS
+          ),
         })
       : t('proxyLogs.latency.totalLatency', { label })
   return (
