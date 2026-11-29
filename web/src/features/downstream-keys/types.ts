@@ -52,7 +52,8 @@ export type DownstreamApiKeyItem = {
   name: string
   keyMasked?: string
   groupName?: string
-  enabled: boolean
+  // SQLite returns 0/1; PostgreSQL returns JSON booleans.
+  enabled: boolean | 0 | 1
   expiresAt?: string | null
   maxCost?: number | null
   usedCost?: number | null

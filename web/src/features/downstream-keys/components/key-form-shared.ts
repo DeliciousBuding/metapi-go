@@ -281,6 +281,14 @@ export function blankKeyFormValues(): CreateKeyFormValues {
   }
 }
 
+export function keyEnabledValue(
+  enabled: DownstreamApiKeyItem['enabled']
+): boolean {
+  if (enabled === 0) return false
+  if (enabled === 1) return true
+  return enabled
+}
+
 export function keyFormValuesFromItem(
   item: DownstreamApiKeyItem
 ): CreateKeyFormValues {
@@ -291,7 +299,7 @@ export function keyFormValuesFromItem(
     groupName: item.groupName ?? '',
     maxRequests: item.maxRequests ?? undefined,
     maxCost: item.maxCost ?? undefined,
-    enabled: item.enabled,
+    enabled: keyEnabledValue(item.enabled),
     expiresAt: isoToLocalDatetimeInput(item.expiresAt),
     supportedModels: normalizeModelRules(item.supportedModels),
     allowedSiteIds: parseIdArray(item.allowedSiteIds),
