@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -67,36 +66,19 @@ func parseExpiresIn(value interface{}) (int64, bool) {
 	return 0, false
 }
 
-func exchangeCodexToken(ctx context.Context, form url.Values, proxyURL *string, refresh bool) (*codexTokenResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, "POST", codexTokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, refreshPreparationFailure(refresh, err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", codexCLIUserAgent)
-
-	resp, err := doRefreshHTTP(req, proxyURL, refresh)
+func exchangeCodexToken(ctx context.Context, form url.Values, proxyURL *string) (*codexTokenResponse, error) {
+	endpoint := tokenEndpoint{url: codexTokenURL, headers: map[string]string{"User-Agent": codexCLIUserAgent}, httpError: func(status int, body []byte) error {
+		return summarizeOAuthHTTPError("codex token exchange", status, body)
+	}}
+	body, err := endpoint.postForm(ctx, form, proxyURL)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		body := readOAuthErrorResponseBody(resp.Body)
-		return nil, refreshHTTPFailure(ctx, refresh, resp.StatusCode, body, summarizeOAuthHTTPError("codex token exchange", resp.StatusCode, body))
-	}
-
-	body, err := readOAuthJSONResponseBody(resp.Body)
-	if err != nil {
-		return nil, successfulRefreshResponseError(refresh, "response read failed", err)
-	}
-
+	refresh := form.Get("grant_type") == "refresh_token"
 	var payload codexTokenResponse
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, successfulRefreshResponseError(refresh, "invalid payload", fmt.Errorf("codex token exchange returned invalid payload"))
+	if err := decodeOAuthToken(body, &payload, refresh, "codex"); err != nil {
+		return nil, err
 	}
-
 	accessToken := strings.TrimSpace(payload.AccessToken)
 	refreshToken := strings.TrimSpace(payload.RefreshToken)
 	idToken := strings.TrimSpace(payload.IDToken)
@@ -121,7 +103,7 @@ func refreshCodexAccessToken(ctx context.Context, input RefreshTokenInput) (*Tok
 	if strings.TrimSpace(input.ClientID) != "" {
 		form.Del("scope")
 	}
-	payload, err := exchangeCodexToken(ctx, form, input.ProxyURL, true)
+	payload, err := exchangeCodexToken(ctx, form, input.ProxyURL)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -568,9 +567,7 @@ func TestRefreshAntigravityAccessToken_NetworkError(t *testing.T) {
 	}
 }
 
-// ---- postAntigravityToken (direct helper tests) ----
-
-func TestPostAntigravityToken_MissingAccessToken(t *testing.T) {
+func TestRefreshAntigravityAccessToken_MissingAccessToken(t *testing.T) {
 	server := newJSONTestServer(t, func(r *http.Request) (int, interface{}) {
 		return 200, map[string]interface{}{
 			"refresh_token": "rt",
@@ -580,11 +577,7 @@ func TestPostAntigravityToken_MissingAccessToken(t *testing.T) {
 	defer server.Close()
 	withAntigravityEndpointSwap(t, server.URL, "", "")
 
-	form := url.Values{}
-	form.Set("grant_type", "refresh_token")
-	form.Set("code", "any")
-
-	_, err := postAntigravityToken(form, nil)
+	_, err := refreshAntigravityAccessToken(context.Background(), RefreshTokenInput{RefreshToken: "synthetic"})
 	if err == nil {
 		t.Fatal("expected error for missing access token")
 	}

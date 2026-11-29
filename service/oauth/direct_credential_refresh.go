@@ -2,62 +2,46 @@ package oauth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
-type directRefreshPromise struct {
-	done   chan struct{}
-	result *DirectCredentialResult
-	err    error
-}
+var directFlights refreshFlights[*DirectCredentialResult]
 
-var directRefreshMu sync.Mutex
-var directRefreshes = map[directRefreshKey]*directRefreshPromise{}
-
-func (key directRefreshKey) run(ctx context.Context, refresh func(context.Context) (*DirectCredentialResult, error)) (*DirectCredentialResult, error) {
-	directRefreshMu.Lock()
-	promise := directRefreshes[key]
-	if promise == nil {
-		promise = &directRefreshPromise{done: make(chan struct{})}
-		directRefreshes[key] = promise
+func (record refreshRecord) runDirectRefresh(ctx context.Context, refresh func(context.Context) (*DirectCredentialResult, error)) (*DirectCredentialResult, error) {
+	call, finish := directFlights.join(record)
+	if finish != nil {
 		go func() {
-			refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+			var result *DirectCredentialResult
+			err := ErrDirectCredentialRefresh
+			// The leader runs in a detached goroutine. Its callers can only receive
+			// the credential-free fallback if the provider panics.
+			defer func() {
+				_ = recover()
+				finish(result, err)
+			}()
+			refreshCtx, cancel := detachedRefreshContext(ctx)
 			defer cancel()
-			promise.result, promise.err = refresh(refreshCtx)
-			directRefreshMu.Lock()
-			delete(directRefreshes, key)
-			close(promise.done)
-			directRefreshMu.Unlock()
+			result, err = refresh(refreshCtx)
 		}()
 	}
-	directRefreshMu.Unlock()
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-promise.done:
-		return promise.result, promise.err
-	}
+	return call.wait(ctx)
 }
 
 // refreshOAuth serializes rotation under the credential lease, then publishes
 // the winning token while holding the provider refresh-family lease.
-func (key directRefreshKey) refreshOAuth(ctx context.Context, proxyURL *string, force bool, row *directCredentialRow) (*DirectCredentialResult, error) {
-	db, id := key.db, key.id
+func (record refreshRecord) refreshOAuth(ctx context.Context, proxyURL *string, force bool, row *directCredentialRow) (*DirectCredentialResult, error) {
+	db, id := record.db, record.id
 	snapshot := *row
-	lease, err := store.AcquireCredentialRefreshLease(ctx, db, "direct", id)
+	lease, err := record.acquireLease(ctx)
 	if err != nil {
-		return nil, ErrDirectCredentialRefresh
-	}
-	defer releaseCredentialRefreshLease(lease)
-	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	criticalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer releaseCredentialRefreshLease(lease)
+	criticalCtx, cancel := detachedRefreshContext(ctx)
 	defer cancel()
 	ctx = criticalCtx
 	row, err = loadDirectCredential(ctx, db, id)
@@ -78,40 +62,30 @@ func (key directRefreshKey) refreshOAuth(ctx context.Context, proxyURL *string, 
 	if def == nil || def.RefreshAccessToken == nil || row.State.RefreshToken == "" {
 		return nil, ErrDirectCredentialUnavailable
 	}
-	provider := directOAuthProvider(row.Provider)
-	family, err := acquireRefreshFamily(ctx, db, provider, row.State.ClientID, row.State.RefreshToken)
-	if err != nil {
-		return nil, err
+	exchange := refreshExchange{
+		def: def, accessToken: row.Secret, force: force,
+		input: RefreshTokenInput{
+			RefreshToken: row.State.RefreshToken, ClientID: row.State.ClientID,
+			OAuth: &RefreshOAuthContext{ProjectID: row.State.ProjectID}, ProxyURL: proxyURL,
+		},
 	}
-	defer releaseRefreshFamily(family)
-	published := false
-	defer func() {
-		if !published && family.State == "refreshing" {
-			markRefreshFamilyUncertain(ctx, family)
-		}
-	}()
-	fresh, err := refreshFamilyWinner(ctx, db, family, provider, row.Secret, force)
-	if err != nil {
-		return nil, err
+	return rotateCredential(ctx, record, lease, exchange, func(ctx context.Context, fresh *TokenSet, reuse bool) (*refreshPublication[*DirectCredentialResult], error) {
+		return record.buildDirectPublication(ctx, row, fresh, reuse)
+	})
+}
+
+func safeDirectExchangeFailure(err error) error {
+	if errors.Is(err, ErrOAuthRefreshUncertain) {
+		return ErrOAuthRefreshUncertain
 	}
-	reuse := fresh != nil
-	if !reuse {
-		fresh, err = refreshFamilyWithRetry(ctx, family, provider, row.Secret, func(exchangeCtx context.Context) (*TokenSet, error) {
-			return def.RefreshAccessToken(exchangeCtx, RefreshTokenInput{RefreshToken: row.State.RefreshToken, ClientID: row.State.ClientID, OAuth: &RefreshOAuthContext{ProjectID: row.State.ProjectID}, ProxyURL: proxyURL})
-		})
+	if IsNonRetryable(err) {
+		return ErrDirectCredentialRevoked
 	}
-	if err != nil {
-		// Providers can return response bodies containing tokens. Never return
-		// their raw errors to proxy logging or management endpoints.
-		if errors.Is(err, ErrOAuthRefreshUncertain) {
-			return nil, ErrOAuthRefreshUncertain
-		}
-		if IsNonRetryable(err) {
-			return nil, ErrDirectCredentialRevoked
-		}
-		return nil, ErrDirectCredentialRefresh
-	}
-	if fresh == nil || strings.TrimSpace(fresh.AccessToken) == "" || fresh.TokenExpiresAt <= time.Now().UnixMilli() {
+	return ErrDirectCredentialRefresh
+}
+
+func (record refreshRecord) buildDirectPublication(ctx context.Context, row *directCredentialRow, fresh *TokenSet, reuse bool) (*refreshPublication[*DirectCredentialResult], error) {
+	if fresh.TokenExpiresAt <= time.Now().UnixMilli() {
 		return nil, ErrOAuthRefreshUncertain
 	}
 	if row.State.AccountID != "" && fresh.AccountID != "" && row.State.AccountID != fresh.AccountID {
@@ -125,19 +99,18 @@ func (key directRefreshKey) refreshOAuth(ctx context.Context, proxyURL *string, 
 		next.ProjectID = coalesceStr(fresh.ProjectID, next.ProjectID)
 	}
 	next.ExpiresAt = fresh.TokenExpiresAt
-	err = key.publishOAuth(ctx, family, lease, row, fresh, next, reuse)
-	if err != nil {
-		if errors.Is(err, ErrDirectCredentialChanged) || errors.Is(err, ErrDirectCredentialUnavailable) || errors.Is(err, ErrOAuthRefreshUncertain) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	update := func(tx *store.Tx) (sql.Result, error) {
+		return tx.ExecContext(ctx, `UPDATE upstream_credentials SET secret=?,oauth_state=?
+		WHERE id=? AND kind=? AND enabled=? AND secret=? AND oauth_state=? AND channel_id=? AND origin_key=? AND source_id=?
+		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`,
+			fresh.AccessToken, next, record.id, store.DirectCredentialOAuth, true, row.Secret, row.RawOAuth, row.ChannelID, row.Origin, row.SourceID, true, row.Provider, row.RawEndpoints, row.ChannelOrigin, row.ChannelSource)
+	}
+	verify := func(checkCtx context.Context) (*DirectCredentialResult, error) {
+		current, err := verifyDirectRefreshPublication(checkCtx, record.db, record.id, row, fresh.AccessToken, next)
+		if err != nil {
 			return nil, err
 		}
-		return nil, ErrDirectCredentialRefresh
+		return directCredentialResult(current), nil
 	}
-	published = true
-	// Also recheck channel/credential enablement after the refresh. A source
-	// replacement must never authorize sending the just-superseded token.
-	current, err := verifyDirectRefreshPublication(ctx, db, id, row, fresh.AccessToken, next)
-	if err != nil {
-		return nil, err
-	}
-	return directCredentialResult(current), nil
+	return &refreshPublication[*DirectCredentialResult]{refreshToken: next.RefreshToken, update: update, verify: verify}, nil
 }

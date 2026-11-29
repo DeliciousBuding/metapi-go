@@ -84,3 +84,46 @@ func TestRefreshWaiterCancellationAndLeaderExit(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectRefreshPanicWakesWaitersAndFencesNextCaller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, id := directCredentialFixture(t)
+		provider := GetProviderDefinition("claude")
+		before := provider.RefreshAccessToken
+		defer func() { provider.RefreshAccessToken = before }()
+		started, release := make(chan struct{}), make(chan struct{})
+		provider.RefreshAccessToken = func(context.Context, RefreshTokenInput) (*TokenSet, error) {
+			close(started)
+			<-release
+			panic("synthetic provider secret")
+		}
+		resolve := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				result, err := ResolveDirectCredential(ctx, db, id, nil, true)
+				if result != nil {
+					t.Error("interrupted refresh returned a credential")
+				}
+				done <- err
+			}()
+			return done
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := resolve(ctx)
+		<-started
+		waiter := resolve(t.Context())
+		synctest.Wait()
+		cancel()
+		if err := <-first; err != context.Canceled {
+			t.Fatalf("original caller got %v", err)
+		}
+		close(release)
+		if err := <-waiter; err != ErrDirectCredentialRefresh {
+			t.Fatalf("waiter got %v", err)
+		}
+		if err := <-resolve(t.Context()); err != ErrOAuthRefreshUncertain {
+			t.Fatalf("next caller got %v", err)
+		}
+	})
+}
