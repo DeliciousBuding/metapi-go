@@ -1,6 +1,42 @@
 import { useEffect } from 'react'
 
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+export type DetailNavBounds = {
+  hasPrev: boolean
+  hasNext: boolean
+  prevIndex: number | null
+  nextIndex: number | null
+}
+
+/**
+ * Compute prev/next indices for a detail sheet navigating a list of `length`
+ * items at `currentIndex`. Guarantees returned indices stay strictly within
+ * `[0, length - 1]` and returns `null` / `false` whenever the list is empty or
+ * `currentIndex` is out of range.
+ */
+export function resolveDetailNavigation(
+  currentIndex: number,
+  length: number
+): DetailNavBounds {
+  if (
+    !Number.isInteger(length) ||
+    length <= 0 ||
+    !Number.isInteger(currentIndex) ||
+    currentIndex < 0 ||
+    currentIndex >= length
+  ) {
+    return { hasPrev: false, hasNext: false, prevIndex: null, nextIndex: null }
+  }
+  const hasPrev = currentIndex > 0
+  const hasNext = currentIndex < length - 1
+  return {
+    hasPrev,
+    hasNext,
+    prevIndex: hasPrev ? currentIndex - 1 : null,
+    nextIndex: hasNext ? currentIndex + 1 : null,
+  }
+}
+
+export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true

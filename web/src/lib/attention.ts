@@ -144,13 +144,26 @@ export function attentionLabel(item: AttentionItem, t: TranslateFn): string {
     }
     case 'low_balance': {
       const name = item.params?.username
-      const balance = item.params?.balance
-      return typeof name === 'string' && name !== '' && balance != null
-        ? t('dashboard.availability.monitors.lowBalance', {
-            name,
-            amount: Number(balance).toFixed(2),
-          })
-        : item.label
+      const rawBalance = item.params?.balance
+      const numericBalance =
+        rawBalance === undefined || rawBalance === ''
+          ? Number.NaN
+          : Number(rawBalance)
+      if (
+        typeof name !== 'string' ||
+        name === '' ||
+        !Number.isFinite(numericBalance)
+      ) {
+        return item.label
+      }
+      const normalized = Object.is(numericBalance, -0) ? 0 : numericBalance
+      const formatted = normalized.toFixed(2)
+      return t('dashboard.availability.monitors.lowBalance', {
+        name,
+        amount: /^-0(?:\.0+)?$/.test(formatted)
+          ? formatted.slice(1)
+          : formatted,
+      })
     }
     case 'balance_unknown': {
       const name = item.params?.username

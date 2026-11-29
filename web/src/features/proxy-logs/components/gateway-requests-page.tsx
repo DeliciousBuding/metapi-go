@@ -16,6 +16,7 @@ import { toBcp47 } from '@/i18n/languages'
 import type { GatewayRequestStatus } from '@/lib/api'
 import { formatDateTime, formatInt } from '@/lib/format'
 
+import { resolveDetailNavigation } from '../lib/detail-navigation'
 import { useGatewayRequests } from '../lib/gateway-requests'
 import { useProxyLogsAutoRefresh } from '../lib/use-proxy-logs-auto-refresh'
 import {
@@ -122,6 +123,7 @@ export function GatewayRequestsPage({
   const selectedIndex = filters.requestId
     ? items.findIndex((item) => item.id === filters.requestId)
     : -1
+  const nav = resolveDetailNavigation(selectedIndex, items.length)
   const summary = query.data?.summary
   return (
     <div className='page-padding flex h-full flex-col gap-3'>
@@ -233,19 +235,19 @@ export function GatewayRequestsPage({
       <GatewayRequestDetailSheet
         id={filters.requestId || null}
         onClose={() => updateUrlState({ filters: { requestId: '' } })}
-        hasPrev={selectedIndex > 0}
-        hasNext={selectedIndex >= 0 && selectedIndex < items.length - 1}
+        hasPrev={nav.hasPrev}
+        hasNext={nav.hasNext}
         onNavigatePrev={() => {
-          if (selectedIndex > 0) {
+          if (nav.prevIndex !== null) {
             updateUrlState({
-              filters: { requestId: items[selectedIndex - 1].id },
+              filters: { requestId: items[nav.prevIndex].id },
             })
           }
         }}
         onNavigateNext={() => {
-          if (selectedIndex >= 0 && selectedIndex < items.length - 1) {
+          if (nav.nextIndex !== null) {
             updateUrlState({
-              filters: { requestId: items[selectedIndex + 1].id },
+              filters: { requestId: items[nav.nextIndex].id },
             })
           }
         }}

@@ -31,7 +31,7 @@ export type ChannelsColumnActions = {
   onShowReason?: (channel: ChannelRow) => void
 }
 
-const STATUS_CONFIG: Record<
+export const CHANNEL_STATUS_CONFIG: Record<
   ChannelStatus,
   {
     labelKey: string
@@ -63,13 +63,16 @@ const STATUS_CONFIG: Record<
 
 // Toolbar status facet options, in routing-precedence display order. Values are
 // the exact `routing.ChannelRuntimeStatus` vocabulary and the labels are read
-// back out of STATUS_CONFIG so the facet can never drift from the badges.
+// back out of CHANNEL_STATUS_CONFIG so the facet can never drift from the badges.
 export const CHANNELS_STATUS_FILTER_OPTIONS: {
   value: ChannelStatus
   labelKey: string
 }[] = (
   ['enabled', 'cooldown', 'breaker_open', 'manually_disabled'] as const
-).map((status) => ({ value: status, labelKey: STATUS_CONFIG[status].labelKey }))
+).map((status) => ({
+  value: status,
+  labelKey: CHANNEL_STATUS_CONFIG[status].labelKey,
+}))
 
 export function useChannelsColumns(
   actions?: ChannelsColumnActions,
@@ -145,7 +148,8 @@ export function useChannelsColumns(
         ),
         cell: ({ row }) => {
           const status = row.original.status
-          const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.enabled
+          const config =
+            CHANNEL_STATUS_CONFIG[status] ?? CHANNEL_STATUS_CONFIG.enabled
           const badge = (
             <SoftToneBadge
               tone={config.tone}

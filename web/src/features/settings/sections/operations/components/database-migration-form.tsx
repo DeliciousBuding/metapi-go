@@ -10,17 +10,9 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
+import { DatabaseTargetFormFields } from './database-target-fields'
 import type { MigrationFormValues } from './use-database-migration-form'
 
 export function DatabaseMigrationForm({
@@ -43,107 +35,20 @@ export function DatabaseMigrationForm({
   return (
     <Form {...form}>
       <form className='space-y-4'>
-        <FormField
-          control={form.control}
-          name='dialect'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>
-                {t('settings.operations.database.migration.fields.dialect')}
-              </FormLabel>
-              <Select
-                value={field.value}
-                disabled={busy}
-                onValueChange={(value) => {
-                  field.onChange(value)
-                  if (value === 'sqlite') {
-                    form.setValue('ssl', false, { shouldDirty: true })
-                  }
-                }}
-              >
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue>
-                      {(selected) => {
-                        if (selected === 'sqlite') return 'SQLite'
-                        if (selected === 'postgres') return 'PostgreSQL'
-                        return ''
-                      }}
-                    </SelectValue>
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value='sqlite'>SQLite</SelectItem>
-                  <SelectItem value='postgres'>PostgreSQL</SelectItem>
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
+        <DatabaseTargetFormFields
+          dialect={dialect}
+          disabled={busy}
+          dialectLabel='settings.operations.database.migration.fields.dialect'
+          connectionLabel='settings.operations.database.migration.fields.connectionString'
+          connectionPlaceholder={
+            dialect === 'postgres'
+              ? 'postgres://user@host:5432/db'
+              : './data/target.db'
+          }
+          connectionHint='settings.operations.database.migration.fields.connectionStringHint'
+          sslLabel='settings.operations.database.migration.fields.ssl'
+          sslHint='settings.operations.database.migration.fields.sslHint'
         />
-        <FormField
-          control={form.control}
-          name='connectionString'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>
-                {t(
-                  'settings.operations.database.migration.fields.connectionString'
-                )}
-              </FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  value={field.value ?? ''}
-                  className='font-mono'
-                  // Infrastructure DSN, not a user credential — WCAG 1.3.5
-                  // input purposes do not apply, and 'off' keeps password
-                  // managers from capturing or autofilling connection
-                  // strings (#1029 batch A evaluation).
-                  autoComplete='off'
-                  spellCheck={false}
-                  disabled={busy}
-                  placeholder={
-                    dialect === 'postgres'
-                      ? 'postgres://user@host:5432/db'
-                      : './data/target.db'
-                  }
-                />
-              </FormControl>
-              <FormDescription>
-                {t(
-                  'settings.operations.database.migration.fields.connectionStringHint'
-                )}
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        {dialect === 'postgres' ? (
-          <FormField
-            control={form.control}
-            name='ssl'
-            render={({ field }) => (
-              <FormItem className='flex flex-row items-start gap-3 rounded-lg border p-3'>
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    disabled={busy}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className='space-y-1'>
-                  <FormLabel className='cursor-pointer'>
-                    {t('settings.operations.database.migration.fields.ssl')}
-                  </FormLabel>
-                  <FormDescription>
-                    {t('settings.operations.database.migration.fields.sslHint')}
-                  </FormDescription>
-                </div>
-              </FormItem>
-            )}
-          />
-        ) : null}
         <FormField
           control={form.control}
           name='overwrite'

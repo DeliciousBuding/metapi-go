@@ -8,6 +8,7 @@ import { api } from '@/lib/api'
 import { extractApiErrorBody, resolveResponseMessage } from '@/lib/http-client'
 import { toast } from '@/lib/toast'
 
+import { useTestExternalDatabaseMutation } from './database-shared'
 import type { MigrationFormValues } from './use-database-migration-form'
 
 const MIGRATION_POLL_INTERVAL_MS = 2000
@@ -117,39 +118,7 @@ export function useDatabaseMigration(form: UseFormReturn<MigrationFormValues>) {
     }
   }, [task, t])
 
-  const testMutation = useMutation({
-    mutationFn: async (input: {
-      values: MigrationFormValues
-      confirmToken?: string
-    }) => {
-      const data = {
-        dialect: input.values.dialect,
-        connectionString: input.values.connectionString.trim(),
-        ssl: input.values.ssl,
-      }
-      return input.confirmToken
-        ? api.testExternalDatabaseConnection(data, input.confirmToken)
-        : api.testExternalDatabaseConnection(data)
-    },
-    onSuccess: () =>
-      toast.success(t('settings.operations.database.toast.testOk')),
-    onError: (error, input) => {
-      if (
-        handleReauth(
-          error,
-          t('reauth.operations.databaseTest'),
-          (confirmToken) =>
-            testMutation.mutateAsync({
-              values: input.values,
-              confirmToken,
-            })
-        )
-      ) {
-        return
-      }
-      toast.error(t('settings.operations.database.toast.testFailed'))
-    },
-  })
+  const testMutation = useTestExternalDatabaseMutation()
 
   const startMutation = useMutation({
     mutationFn: async (input: {

@@ -34,6 +34,13 @@ import { routeCheckEndpoints } from '../lib/route-check-endpoints'
 import type { RouteDecision } from '../types'
 import { RouteDecisionResult } from './route-decision-result'
 
+const ROUTE_CHECK_ENDPOINT_ITEMS = routeCheckEndpoints.map(
+  ([value, label]) => ({
+    value,
+    label,
+  })
+)
+
 export type RouteWorkspaceFilters = {
   workspaceModel: string
   workspaceEndpoint: string
@@ -59,29 +66,24 @@ export function RouteWorkspace({
   onEditRoute,
 }: RouteWorkspaceProps) {
   const { t } = useTranslation()
-  const [model, setModel] = useState(filters.workspaceModel || '')
-  const [endpoint, setEndpoint] = useState(
-    filters.workspaceEndpoint || routeCheckEndpoints[0][0]
-  )
-  const [keyId, setKeyId] = useState(filters.workspaceKeyId || 'none')
-  const [clientIp, setClientIp] = useState(filters.workspaceClientIp || '')
+  const urlModel = filters.workspaceModel || ''
+  const urlEndpoint = filters.workspaceEndpoint || routeCheckEndpoints[0][0]
+  const urlKeyId = filters.workspaceKeyId || 'none'
+  const urlClientIp = filters.workspaceClientIp || ''
+  const [model, setModel] = useState(urlModel)
+  const [endpoint, setEndpoint] = useState(urlEndpoint)
+  const [keyId, setKeyId] = useState(urlKeyId)
+  const [clientIp, setClientIp] = useState(urlClientIp)
   const [open, setOpen] = useState(Boolean(filters.workspaceModel))
 
+  // Sync URL-owned workspace filters into the draft inputs in a single pass
+  // (instead of 4 separate state-sync effects) when external navigation updates them.
   useEffect(() => {
-    setModel(filters.workspaceModel || '')
-  }, [filters.workspaceModel])
-
-  useEffect(() => {
-    setEndpoint(filters.workspaceEndpoint || routeCheckEndpoints[0][0])
-  }, [filters.workspaceEndpoint])
-
-  useEffect(() => {
-    setKeyId(filters.workspaceKeyId || 'none')
-  }, [filters.workspaceKeyId])
-
-  useEffect(() => {
-    setClientIp(filters.workspaceClientIp || '')
-  }, [filters.workspaceClientIp])
+    setModel(urlModel)
+    setEndpoint(urlEndpoint)
+    setKeyId(urlKeyId)
+    setClientIp(urlClientIp)
+  }, [urlModel, urlEndpoint, urlKeyId, urlClientIp])
 
   const modelsQuery = useModels()
   const keysQuery = useQuery({
@@ -243,10 +245,7 @@ export function RouteWorkspace({
               {t('tokenRoutes.workspace.endpoint')}
             </Label>
             <Select
-              items={routeCheckEndpoints.map(([value, label]) => ({
-                value,
-                label,
-              }))}
+              items={ROUTE_CHECK_ENDPOINT_ITEMS}
               value={endpoint}
               onValueChange={(value) => setEndpoint(value ?? endpoint)}
             >

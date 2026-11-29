@@ -9,30 +9,12 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
-import { useReauthReplay } from '@/components/common/reauth-provider'
 import { SectionCard } from '@/components/common/section-card'
 import { SectionError } from '@/components/common/section-error'
 import { SectionSkeleton } from '@/components/common/section-skeleton'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
+import { Form } from '@/components/ui/form'
 import { Notice } from '@/components/ui/notice'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 
@@ -45,8 +27,10 @@ import {
 } from '../../../lib/collect-changed-fields'
 import {
   runtimeDatabaseQueryKeys,
+  useTestExternalDatabaseMutation,
   type RuntimeDatabaseConfig,
 } from './database-shared'
+import { DatabaseTargetFormFields } from './database-target-fields'
 
 const SAVE_FORM_ID = 'settings-operations-database-form'
 
@@ -78,7 +62,6 @@ function deriveServerValues(
 
 export function DatabaseSection() {
   const { t } = useTranslation()
-  const handleReauth = useReauthReplay()
 
   const configQuery = useQuery<RuntimeDatabaseConfig>({
     queryKey: runtimeDatabaseQueryKeys.all,
@@ -107,39 +90,7 @@ export function DatabaseSection() {
     connectionPlaceholder = 'postgres://user:pass@host:5432/db'
   }
 
-  const testMutation = useMutation({
-    mutationFn: async (input: {
-      values: DatabaseFormValues
-      confirmToken?: string
-    }) => {
-      const data = {
-        dialect: input.values.dialect,
-        connectionString: input.values.connectionString,
-        ssl: input.values.ssl,
-      }
-      return input.confirmToken
-        ? api.testExternalDatabaseConnection(data, input.confirmToken)
-        : api.testExternalDatabaseConnection(data)
-    },
-    onSuccess: () =>
-      toast.success(t('settings.operations.database.toast.testOk')),
-    onError: (error, input) => {
-      if (
-        handleReauth(
-          error,
-          t('reauth.operations.databaseTest'),
-          (confirmToken) =>
-            testMutation.mutateAsync({
-              values: input.values,
-              confirmToken,
-            })
-        )
-      ) {
-        return
-      }
-      toast.error(t('settings.operations.database.toast.testFailed'))
-    },
-  })
+  const testMutation = useTestExternalDatabaseMutation()
 
   const saveMutation = useMutation({
     mutationFn: async (values: Partial<DatabaseFormValues>) =>
@@ -244,100 +195,19 @@ export function DatabaseSection() {
             onSubmit={form.handleSubmit(onSave)}
             className='space-y-4'
           >
-            <FormField
-              control={form.control}
-              name='dialect'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('settings.operations.database.fields.dialect')}
-                  </FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={(value) => {
-                      field.onChange(value)
-                      if (value === 'sqlite') {
-                        form.setValue('ssl', false, { shouldDirty: true })
-                      }
-                    }}
-                  >
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue>
-                          {(selected) => {
-                            if (selected === 'sqlite') return 'SQLite'
-                            if (selected === 'postgres') return 'PostgreSQL'
-                            return ''
-                          }}
-                        </SelectValue>
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value='sqlite'>SQLite</SelectItem>
-                      <SelectItem value='postgres'>PostgreSQL</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
+            <DatabaseTargetFormFields
+              dialect={dialect}
+              dialectLabel='settings.operations.database.fields.dialect'
+              connectionLabel='settings.operations.database.fields.connectionString'
+              connectionPlaceholder={connectionPlaceholder}
+              connectionHint={
+                savedConfig?.hasConnectionString
+                  ? 'settings.operations.database.fields.connectionSavedHint'
+                  : 'settings.operations.database.fields.connectionStringHint'
+              }
+              sslLabel='settings.operations.database.fields.ssl'
+              sslHint='settings.operations.database.fields.sslHint'
             />
-            <FormField
-              control={form.control}
-              name='connectionString'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('settings.operations.database.fields.connectionString')}
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      value={field.value ?? ''}
-                      className='font-mono'
-                      // Infrastructure DSN, not a user credential — WCAG 1.3.5
-                      // input purposes do not apply, and 'off' keeps password
-                      // managers from capturing or autofilling connection
-                      // strings (#1029 batch A evaluation).
-                      autoComplete='off'
-                      spellCheck={false}
-                      placeholder={connectionPlaceholder}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t(
-                      savedConfig?.hasConnectionString
-                        ? 'settings.operations.database.fields.connectionSavedHint'
-                        : 'settings.operations.database.fields.connectionStringHint'
-                    )}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {dialect === 'postgres' ? (
-              <FormField
-                control={form.control}
-                name='ssl'
-                render={({ field }) => (
-                  <FormItem className='flex flex-row items-start gap-3 rounded-lg border p-3'>
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                    <div className='space-y-1'>
-                      <FormLabel className='cursor-pointer'>
-                        {t('settings.operations.database.fields.ssl')}
-                      </FormLabel>
-                      <FormDescription>
-                        {t('settings.operations.database.fields.sslHint')}
-                      </FormDescription>
-                    </div>
-                  </FormItem>
-                )}
-              />
-            ) : null}
 
             <div className='flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
               <Button

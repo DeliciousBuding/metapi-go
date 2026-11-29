@@ -13,10 +13,7 @@ import { useTranslation } from 'react-i18next'
 
 import { DetailField } from '@/components/common/detail-field'
 import { ExpandableText } from '@/components/common/expandable-text'
-import {
-  SoftToneBadge,
-  type SoftTone,
-} from '@/components/common/soft-tone-badge'
+import { SoftToneBadge } from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -34,44 +31,15 @@ import { useClearRouteCooldown } from '@/features/token-routes'
 import { toBcp47 } from '@/i18n/languages'
 import { formatDateTime, formatLatency } from '@/lib/format'
 
-import { channelsKeys, type ChannelRow, type ChannelStatus } from '../types'
+import { channelsKeys, type ChannelRow } from '../types'
 import { ChannelInlineProbe } from './channel-inline-probe'
+import { CHANNEL_STATUS_CONFIG } from './channels-columns'
 
 type ChannelDetailSheetProps = {
   channel: ChannelRow | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onEdit?: (channel: ChannelRow) => void
-}
-
-const STATUS_CONFIG: Record<
-  ChannelStatus,
-  {
-    labelKey: string
-    variant: 'success' | 'warning' | 'destructive' | 'secondary'
-    tone: SoftTone
-  }
-> = {
-  enabled: {
-    labelKey: 'channels.status.enabled',
-    variant: 'success',
-    tone: 'success',
-  },
-  cooldown: {
-    labelKey: 'channels.status.cooldown',
-    variant: 'warning',
-    tone: 'warning',
-  },
-  breaker_open: {
-    labelKey: 'channels.status.breakerOpen',
-    variant: 'destructive',
-    tone: 'destructive',
-  },
-  manually_disabled: {
-    labelKey: 'channels.status.manuallyDisabled',
-    variant: 'secondary',
-    tone: 'neutral',
-  },
 }
 
 export function ChannelDetailSheet({
@@ -94,7 +62,8 @@ export function ChannelDetailSheet({
   }
 
   const status = channel.status
-  const statusConfig = STATUS_CONFIG[status] ?? STATUS_CONFIG.enabled
+  const statusConfig =
+    CHANNEL_STATUS_CONFIG[status] ?? CHANNEL_STATUS_CONFIG.enabled
   const site = channel.site
   const siteLabel = site.name || `#${site.id}`
   const typeLabel = t(`channels.type.${channel.type}`)
