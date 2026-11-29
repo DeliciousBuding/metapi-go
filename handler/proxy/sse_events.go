@@ -29,7 +29,12 @@ func IsSseErrorEvent(ev SseEvent) bool {
 		return false
 	}
 
-	// Try to parse data as JSON and check for error structure
+	// Both an error key and the two type values contain one of these words.
+	// JSON can also spell any letter with a Unicode escape. Only candidates
+	// need decoding, which preserves last-key-wins and malformed JSON behavior.
+	if !strings.Contains(ev.Data, `"error"`) && !strings.Contains(ev.Data, `"response.failed"`) && !strings.Contains(ev.Data, `\u`) {
+		return false
+	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(ev.Data), &parsed); err != nil {
 		return false
@@ -48,8 +53,10 @@ func IsSseErrorEvent(ev SseEvent) bool {
 }
 
 func looksLikeJSONObject(s string) bool {
-	s = strings.TrimLeft(s, " \t\r\n")
-	return strings.HasPrefix(s, "{")
+	for len(s) != 0 && isJSONSpace(s[0]) {
+		s = s[1:]
+	}
+	return len(s) != 0 && s[0] == '{'
 }
 
 // IsSseDoneMarker checks if an SSE event is a [DONE] marker.

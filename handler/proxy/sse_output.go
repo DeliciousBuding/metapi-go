@@ -5,11 +5,15 @@ import "encoding/json"
 // hasGeneratedSseOutput recognizes output-bearing protocol deltas, not lifecycle,
 // role-only, usage, heartbeat, or error events. It observes an event, not a token.
 func hasGeneratedSseOutput(ev SseEvent) bool {
-	if IsSseErrorEvent(ev) || ev.Data == "" || ev.Data == "[DONE]" {
+	if !looksLikeJSONObject(ev.Data) || IsSseErrorEvent(ev) {
 		return false
 	}
+	return generatedJSONOutput(ev.Data)
+}
+
+func generatedJSONOutput(data string) bool {
 	var p map[string]any
-	if json.Unmarshal([]byte(ev.Data), &p) != nil {
+	if json.Unmarshal([]byte(data), &p) != nil {
 		return false
 	}
 	nonempty := func(v any) bool { s, ok := v.(string); return ok && s != "" }

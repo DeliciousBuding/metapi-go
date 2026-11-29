@@ -11,26 +11,25 @@ var (
 	streamOptsMarker = []byte(`"stream_options"`)
 )
 
-// containsLongMarker is a drop-in bytes.Contains replacement that stays on
-// the SIMD-accelerated bytes.Index fast path for needles longer than 8 bytes
-// (bytes.Index drops long needles to the slow Rabin-Karp fallback). The 8-byte
-// prefix locates candidates; the full needle is verified at each rare hit.
-func containsLongMarker(body, needle []byte) bool {
-	if len(needle) <= 8 {
-		return bytes.Contains(body, needle)
+// Protocol keys often contain an underscore. Search for that byte instead
+// of probing each opening quote in a large array of messages.
+func containsKeyMarker(body, marker []byte) bool {
+	anchor := bytes.IndexByte(marker, '_')
+	if anchor < 0 {
+		return bytes.Contains(body, marker)
 	}
-	prefix := needle[:8]
-	rest := body
-	for {
-		i := bytes.Index(rest, prefix)
+	for start := anchor; start < len(body); {
+		i := bytes.IndexByte(body[start:], '_')
 		if i < 0 {
 			return false
 		}
-		if i+len(needle) <= len(rest) && bytes.Equal(rest[i:i+len(needle)], needle) {
+		i += start
+		if bytes.HasPrefix(body[i-anchor:], marker) {
 			return true
 		}
-		rest = rest[i+1:]
+		start = i + 1
 	}
+	return false
 }
 
 // bodyStreamHints carries cheaply pre-scanned facts about a JSON request body
@@ -46,7 +45,7 @@ type bodyStreamHints struct {
 func scanBodyStreamHints(bodyBytes []byte) bodyStreamHints {
 	var h bodyStreamHints
 	h.hasStreamKey = bytes.Contains(bodyBytes, streamKeyMarker)
-	h.hasStreamOpts = containsLongMarker(bodyBytes, streamOptsMarker)
+	h.hasStreamOpts = containsKeyMarker(bodyBytes, streamOptsMarker)
 	h.openIdx, h.emptyObject, h.valid = objectBraces(bodyBytes)
 	return h
 }
@@ -81,12 +80,12 @@ func includeUsageTruthy(body []byte, s jsonSpan) bool {
 // rewriteUpstreamStreamFlags applies site stream forcing (stream=true) and the
 // OpenAI stream_options.include_usage inject to a JSON request body in one
 // scan + splice. forceStream and injectUsage are the caller-computed gates;
-// clientStream is ctx.IsStream. Returns the (possibly original) body, whether
+// clientStream is ctx.IsStream. Returns the base body, a pending usage edit, whether
 // stream was forced, whether the outbound body is expected to yield a final
 // usage chunk, and ok=false when the body is irregular and the caller must use
 // the legacy decode path instead.
-func rewriteUpstreamStreamFlags(bodyBytes []byte, hints bodyStreamHints, forceStream, clientStream, injectUsage bool) (out []byte, forced, expectUsage, ok bool) {
-	body := bodyBytes
+func rewriteUpstreamStreamFlags(bodyBytes []byte, hints bodyStreamHints, forceStream, clientStream, injectUsage bool) (body []byte, edit jsonBodyEdit, forced, expectUsage, ok bool) {
+	body = bodyBytes
 
 	// Stage 1: force stream=true for responses-only / stream-preferring sites.
 	if forceStream {
@@ -94,14 +93,14 @@ func rewriteUpstreamStreamFlags(bodyBytes []byte, hints bodyStreamHints, forceSt
 			body = []byte(`{"stream":true}`)
 			forced = true
 		} else if !hints.valid {
-			return nil, false, false, false
+			return nil, jsonBodyEdit{}, false, false, false
 		} else if !hints.hasStreamKey {
 			body = insertTopLevelEntry(body, hints.openIdx, `"stream":true`, hints.emptyObject)
 			forced = true
 		} else {
 			s, found, scanOK := findTopLevelValue(body, "stream")
 			if !scanOK {
-				return nil, false, false, false
+				return nil, jsonBodyEdit{}, false, false, false
 			}
 			if found && streamValueAlreadyTrue(body, s) {
 				forced = false // client already streams; leave body untouched
@@ -119,50 +118,50 @@ func rewriteUpstreamStreamFlags(bodyBytes []byte, hints bodyStreamHints, forceSt
 	// Stage 2: ensure stream_options.include_usage=true on accepting paths.
 	if injectUsage && (clientStream || forced) {
 		if len(body) == 0 {
-			return body, forced, false, true
+			return body, edit, forced, false, true
 		}
 		emptyNow := hints.emptyObject && !forced
 		if !hints.hasStreamOpts {
 			if !hints.valid {
-				return nil, false, false, false
+				return nil, jsonBodyEdit{}, false, false, false
 			}
-			body = insertTopLevelEntry(body, hints.openIdx, `"stream_options":{"include_usage":true}`, emptyNow)
+			edit = insertJSONMember(hints.openIdx, `"stream_options":{"include_usage":true},`, emptyNow)
 			expectUsage = true
 		} else {
 			s, found, scanOK := findTopLevelValue(body, "stream_options")
 			if !scanOK {
-				return nil, false, false, false
+				return nil, jsonBodyEdit{}, false, false, false
 			}
 			if !found {
 				// Byte hit was nested only; no top-level stream_options.
-				body = insertTopLevelEntry(body, hints.openIdx, `"stream_options":{"include_usage":true}`, emptyNow)
+				edit = insertJSONMember(hints.openIdx, `"stream_options":{"include_usage":true},`, emptyNow)
 				expectUsage = true
 			} else if !spanIsObject(body, s) {
-				body = replaceSpan(body, s, `{"include_usage":true}`)
+				edit = jsonBodyEdit{s, `{"include_usage":true}`}
 				expectUsage = true
 			} else {
 				sub := body[s.start:s.end]
 				subOpen, subEmpty, subOK := objectBraces(sub)
 				if !subOK {
-					return nil, false, false, false
+					return nil, jsonBodyEdit{}, false, false, false
 				}
 				is, iFound, iOK := findTopLevelValue(sub, "include_usage")
 				if !iOK {
-					return nil, false, false, false
+					return nil, jsonBodyEdit{}, false, false, false
 				}
 				switch {
 				case !iFound:
-					body = insertIntoObjectSpan(body, s, subOpen, `"include_usage":true`, subEmpty)
+					edit = insertJSONMember(s.start+subOpen, `"include_usage":true,`, subEmpty)
 					expectUsage = true
 				case includeUsageTruthy(sub, is):
 					expectUsage = true // already requested; body untouched
 				default:
 					abs := jsonSpan{s.start + is.start, s.start + is.end}
-					body = replaceSpan(body, abs, "true")
+					edit = jsonBodyEdit{abs, "true"}
 					expectUsage = true
 				}
 			}
 		}
 	}
-	return body, forced, expectUsage, true
+	return body, edit, forced, expectUsage, true
 }

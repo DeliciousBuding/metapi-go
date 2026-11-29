@@ -77,3 +77,34 @@ func BenchmarkUpstreamBodyPipeline_NoMapping(b *testing.B) {
 		})
 	}
 }
+
+// Exercise production request construction, including the replayable HTTP body.
+func BenchmarkUpstreamBodyHTTPRequest(b *testing.B) {
+	const path = "/v1/chat/completions"
+	for _, mode := range []string{"Inject", "AlreadySet"} {
+		body := benchBuildChatBody(benchSizes["2MB"])
+		if mode == "AlreadySet" {
+			body = append([]byte(`{"stream_options":{"include_usage":true},`), body[1:]...)
+		}
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(body)))
+			for b.Loop() {
+				body, err := sanitizeUpstreamJSONBody(swapModelInJSON(body, "gpt-4o"), "openai", path, "gpt-4o")
+				if err != nil {
+					b.Fatal(err)
+				}
+				force, inject := upstreamStreamRewriteGates("openai", path, proxy.SiteProtocolPreference{})
+				body, edit, _, expect, ok := rewriteUpstreamStreamFlags(body, scanBodyStreamHints(body), force, true, inject)
+				if !ok || !expect {
+					b.Fatal("missing usage request")
+				}
+				req, err := (endpointRequest{body: body, edit: edit}).newRequest(b.Context(), "POST", "https://upstream.example"+path)
+				if err != nil {
+					b.Fatal(err)
+				}
+				req.Body.Close()
+			}
+		})
+	}
+}

@@ -6,15 +6,34 @@ func isJSONSpace(c byte) bool {
 
 // bytesEqualString compares b to s without allocating.
 func bytesEqualString(b []byte, s string) bool {
-	if len(b) != len(s) {
-		return false
+	return string(b) == s
+}
+
+// scanJSONMember reads one quoted name and its value, leaving the comma or
+// closing brace to the caller. The returned name is the raw string interior.
+func scanJSONMember(body []byte, i *int) ([]byte, jsonSpan, bool) {
+	start := *i
+	if start >= len(body) || body[start] != '"' || !skipJSONString(body, i) {
+		return nil, jsonSpan{}, false
 	}
-	for i := 0; i < len(s); i++ {
-		if b[i] != s[i] {
-			return false
-		}
+	key := body[start+1 : *i-1]
+	skipJSONSpace(body, i)
+	if *i >= len(body) || body[*i] != ':' {
+		return nil, jsonSpan{}, false
 	}
-	return true
+	*i++
+	skipJSONSpace(body, i)
+	start = *i
+	if !skipJSONValue(body, i) {
+		return nil, jsonSpan{}, false
+	}
+	return key, jsonSpan{start, *i}, true
+}
+
+func skipJSONSpace(body []byte, i *int) {
+	for *i < len(body) && isJSONSpace(body[*i]) {
+		*i++
+	}
 }
 
 // skipJSONString advances *i past the JSON string starting at body[*i]=='"'.

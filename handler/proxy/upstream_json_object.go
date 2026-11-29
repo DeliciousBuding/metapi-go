@@ -1,5 +1,7 @@
 package proxyhandler
 
+import "bytes"
+
 // ---------------------------------------------------------------------------
 // Allocation-free top-level JSON object editing for the proxy hot path.
 //
@@ -48,40 +50,12 @@ func findTopLevelValue(body []byte, key string) (s jsonSpan, found, ok bool) {
 		if body[i] == '}' {
 			return jsonSpan{}, found, trailingWhitespaceOnly(body, i+1)
 		}
-		if body[i] != '"' {
+		name, value, ok := scanJSONMember(body, &i)
+		if !ok || bytes.IndexByte(name, '\\') >= 0 {
 			return jsonSpan{}, false, false
 		}
-		keyStart := i + 1
-		if !skipJSONString(body, &i) {
-			return jsonSpan{}, false, false
-		}
-		keyEnd := i - 1
-		escaped := false
-		for k := keyStart; k < keyEnd; k++ {
-			if body[k] == '\\' {
-				escaped = true
-				break
-			}
-		}
-		for i < len(body) && isJSONSpace(body[i]) {
-			i++
-		}
-		if i >= len(body) || body[i] != ':' {
-			return jsonSpan{}, false, false
-		}
-		i++
-		for i < len(body) && isJSONSpace(body[i]) {
-			i++
-		}
-		vStart := i
-		if !skipJSONValue(body, &i) {
-			return jsonSpan{}, false, false
-		}
-		if escaped {
-			return jsonSpan{}, false, false
-		}
-		if bytesEqualString(body[keyStart:keyEnd], key) {
-			return jsonSpan{vStart, i}, true, true
+		if string(name) == key {
+			return value, true, true
 		}
 		for i < len(body) && isJSONSpace(body[i]) {
 			i++
@@ -159,31 +133,30 @@ func spanIsObject(body []byte, s jsonSpan) bool {
 	return false
 }
 
-// insertTopLevelEntry splices entry (e.g. `"stream":true`) in as the first
-// member of the top-level object whose opening brace is at openIdx.
-func insertTopLevelEntry(body []byte, openIdx int, entry string, emptyObject bool) []byte {
-	out := make([]byte, 0, len(body)+len(entry)+1)
-	out = append(out, body[:openIdx+1]...)
-	out = append(out, entry...)
-	if !emptyObject {
-		out = append(out, ',')
-	}
-	out = append(out, body[openIdx+1:]...)
-	return out
+// jsonBodyEdit replaces one span. Keeping the edit separate lets HTTP send
+// the original slices directly, including on a transport replay via GetBody.
+type jsonBodyEdit struct {
+	span jsonSpan
+	text string
 }
 
-// insertIntoObjectSpan splices entry in as the first member of the object
-// value at s; subOpen/subEmpty come from objectBraces(body[s.start:s.end]).
-func insertIntoObjectSpan(body []byte, s jsonSpan, subOpen int, entry string, subEmpty bool) []byte {
-	pos := s.start + subOpen + 1
-	out := make([]byte, 0, len(body)+len(entry)+1)
-	out = append(out, body[:pos]...)
-	out = append(out, entry...)
-	if !subEmpty {
-		out = append(out, ',')
+// entry includes its trailing comma, which can be sliced off for an empty object.
+func insertJSONMember(open int, entry string, empty bool) jsonBodyEdit {
+	if empty {
+		entry = entry[:len(entry)-1]
 	}
-	out = append(out, body[pos:]...)
-	return out
+	return jsonBodyEdit{jsonSpan{open + 1, open + 1}, entry}
+}
+
+func (edit jsonBodyEdit) apply(body []byte) []byte {
+	if edit.text == "" {
+		return body
+	}
+	return replaceSpan(body, edit.span, edit.text)
+}
+
+func insertTopLevelEntry(body []byte, openIdx int, entry string, emptyObject bool) []byte {
+	return insertJSONMember(openIdx, entry+",", emptyObject).apply(body)
 }
 
 // replaceSpan returns body with the span replaced by repl (single allocation).

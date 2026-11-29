@@ -1,12 +1,16 @@
 package proxyhandler
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/internal/toolusage"
 )
 
-const maxIncrementalSsePendingBytes = 1 << 20
+const (
+	maxIncrementalSsePendingBytes = 1 << 20
+	sseBatchSize                  = 32 << 10
+)
 
 type incrementalSseAnalysisResult struct {
 	ErrorEvents           []SseEvent
@@ -26,7 +30,8 @@ type incrementalSseAnalyzer struct {
 	tools                 toolusage.Tracker
 	onEvent               func(SseEvent)
 	onFirstOutput         func()
-	pending               string
+	pending               []byte
+	boundary              sseBoundaryScanner
 	skippingOversized     bool
 	droppedOversizedEvent bool
 	result                incrementalSseAnalysisResult
@@ -38,36 +43,121 @@ func newIncrementalSseAnalyzer() *incrementalSseAnalyzer {
 }
 
 func (a *incrementalSseAnalyzer) Push(chunk []byte) {
-	text := string(chunk)
-	for len(text) > 0 {
-		if a.skippingOversized {
-			boundary := strings.Index(text, "\n\n")
-			if boundary < 0 {
-				return
-			}
-			text = text[boundary+2:]
-			a.skippingOversized = false
-		}
-
-		space := maxIncrementalSsePendingBytes - len(a.pending)
-		if space <= 0 {
-			a.dropCurrentEvent()
-			continue
-		}
-		if len(text) > space {
-			a.pending += text[:space]
-			text = text[space:]
-			a.drainCompleteEvents()
-			if len(a.pending) >= maxIncrementalSsePendingBytes {
-				a.dropCurrentEvent()
-			}
-			continue
-		}
-
-		a.pending += text
-		text = ""
-		a.drainCompleteEvents()
+	// Bound the immutable strings backing event callbacks, even if the caller
+	// supplies an entire stream in one Push. Never retain its mutable buffer.
+	for len(chunk) > 0 {
+		n := min(len(chunk), sseBatchSize)
+		a.pushChunk(chunk[:n])
+		chunk = chunk[n:]
 	}
+}
+
+func (a *incrementalSseAnalyzer) pushChunk(chunk []byte) {
+	var owned string
+	for start := 0; start < len(chunk); {
+		end := a.boundary.next(chunk[start:])
+		n := end
+		if n == 0 {
+			n = len(chunk) - start
+		}
+		part := chunk[start : start+n]
+		if len(a.pending)+n > maxIncrementalSsePendingBytes {
+			a.pending = nil
+			a.skippingOversized = true
+			a.droppedOversizedEvent = true
+		}
+		if !a.skippingOversized && (end == 0 || len(a.pending) != 0) {
+			a.pending = append(a.pending, part...)
+			part = a.pending
+		}
+		if end == 0 {
+			return
+		}
+		if !a.skippingOversized {
+			block := part[:sseBlockLength(part)]
+			if !a.countDataLine(block) {
+				var text string
+				if len(a.pending) > 0 {
+					text = string(block)
+				} else {
+					// Event callbacks may retain their strings beyond this Push.
+					if owned == "" {
+						owned = string(chunk)
+					}
+					text = owned[start : start+len(block)]
+				}
+				if ev, ok := sseBlockEvent(text); ok {
+					a.recordEvent(ev)
+				}
+			}
+		}
+		a.pending = a.pending[:0]
+		if cap(a.pending) > sseBatchSize {
+			a.pending = nil
+		}
+		a.skippingOversized = false
+		start += n
+	}
+}
+
+// A single data field often updates just the aggregate flags. Borrow it in
+// place once no callback, output detection, error or meter needs an owned event.
+func (a *incrementalSseAnalyzer) countDataLine(block []byte) bool {
+	if a.onEvent != nil || a.timing != nil {
+		return false
+	}
+	data, ok := bytes.CutPrefix(block, []byte("data:"))
+	if !ok || bytes.IndexByte(data, '\n') >= 0 {
+		return false
+	}
+	data = bytes.TrimPrefix(data, []byte(" "))
+	data = bytes.TrimSuffix(data, []byte("\r")) // matches sseBlockEvent
+	if len(data) == 0 {
+		return true
+	}
+	i := 0
+	skipJSONSpace(data, &i)
+	if i < len(data) && data[i] == '{' && (!a.result.HasGeneratedOutput || !ordinarySseDelta(data, a.usage.UpstreamReportedModel)) {
+		return false
+	}
+	a.result.EventCount++
+	if string(data) == "[DONE]" {
+		a.result.HasDoneMarker = true
+	} else {
+		a.result.HasDataEvent = true
+	}
+	return true
+}
+
+// A blank line is LF followed by LF or CRLF. Retain only the matched suffix
+// across chunks, including while discarding an oversized frame.
+type sseBoundaryScanner struct {
+	afterLF   bool
+	afterLFCR bool
+}
+
+func (s *sseBoundaryScanner) next(text []byte) int {
+	for start := 0; start < len(text); {
+		i := bytes.IndexByte(text[start:], '\n')
+		end := len(text)
+		if i >= 0 {
+			end = start + i
+		}
+		if end > start {
+			s.afterLFCR = s.afterLF && end == start+1 && text[start] == '\r'
+			s.afterLF = false
+		}
+		if i < 0 {
+			return 0
+		}
+		if s.afterLF || s.afterLFCR {
+			*s = sseBoundaryScanner{}
+			return end + 1
+		}
+		s.afterLF = true
+		start = end + 1
+	}
+	return 0
 }
 
 func (a *incrementalSseAnalyzer) Result() incrementalSseAnalysisResult {
@@ -89,47 +179,27 @@ func (a *incrementalSseAnalyzer) Result() incrementalSseAnalysisResult {
 	return result
 }
 
-func (a *incrementalSseAnalyzer) dropCurrentEvent() {
-	a.pending = ""
-	a.skippingOversized = true
-	a.droppedOversizedEvent = true
-}
-
-func (a *incrementalSseAnalyzer) drainCompleteEvents() {
-	for {
-		boundary, sepLen := nextSseBoundary(a.pending)
-		if boundary < 0 {
-			return
-		}
-
-		block := a.pending[:boundary]
-		a.pending = a.pending[boundary+sepLen:]
-		if block == "" {
-			continue
-		}
-		ev := parseSseBlock(block)
-		if ev == nil {
-			continue
-		}
-		a.recordEvent(*ev)
-	}
-}
-
 func nextSseBoundary(s string) (int, int) {
-	lf := strings.Index(s, "\n\n")
-	crlf := strings.Index(s, "\r\n\r\n")
-	switch {
-	case lf < 0 && crlf < 0:
+	var scanner sseBoundaryScanner
+	data := []byte(s)
+	end := scanner.next(data)
+	if end == 0 {
 		return -1, 0
-	case lf < 0:
-		return crlf, 4
-	case crlf < 0:
-		return lf, 2
-	case crlf < lf:
-		return crlf, 4
-	default:
-		return lf, 2
 	}
+	start := sseBlockLength(data[:end])
+	return start, end - start
+}
+
+// Exclude the two line endings at the end of a completed frame.
+func sseBlockLength(s []byte) int {
+	start := len(s) - 2
+	if s[start] == '\r' {
+		start--
+	}
+	if start > 0 && s[start-1] == '\r' {
+		start--
+	}
+	return start
 }
 
 func (a *incrementalSseAnalyzer) recordEvent(ev SseEvent) {
@@ -139,7 +209,9 @@ func (a *incrementalSseAnalyzer) recordEvent(ev SseEvent) {
 	if a.onEvent != nil {
 		a.onEvent(ev)
 	}
-	if !a.result.HasGeneratedOutput && hasGeneratedSseOutput(ev) {
+	isError := IsSseErrorEvent(ev)
+	object := looksLikeJSONObject(ev.Data)
+	if object && !a.result.HasGeneratedOutput && !isError && generatedJSONOutput(ev.Data) {
 		a.result.HasGeneratedOutput = true
 		if a.onFirstOutput != nil {
 			a.onFirstOutput()
@@ -147,21 +219,68 @@ func (a *incrementalSseAnalyzer) recordEvent(ev SseEvent) {
 		}
 	}
 	a.result.EventCount++
-	if ev.Data != "" && ev.Data != "[DONE]" {
-		a.result.HasDataEvent = true
-		// Best-effort usage extraction without retaining full stream bodies.
-		// Later events with usage win (stream-end usage / message_delta / response.completed).
-		if looksLikeJSONObject(ev.Data) {
-			got := parseUsageWithTracker([]byte(ev.Data), &a.tools)
-			a.usage = mergeUsagePreferLater(a.usage, got)
-		}
-	}
-	if IsSseErrorEvent(ev) {
+	if isError {
 		a.result.HasErrorEvent = true
 		a.result.ErrorEvents = append(a.result.ErrorEvents, ev)
 	}
 	if IsSseDoneMarker(ev) {
 		a.result.HasDoneMarker = true
+		return
+	}
+	if ev.Data == "" {
+		return
+	}
+	a.result.HasDataEvent = true
+	if !object {
+		return
+	}
+	if !ordinarySseDelta([]byte(ev.Data), a.usage.UpstreamReportedModel) {
+		got := parseUsageWithTracker([]byte(ev.Data), &a.tools)
+		a.usage = mergeUsagePreferLater(a.usage, got)
+	}
+}
+
+// These top-level chat delta fields cannot contribute usage or hosted tools.
+// Any other member (including escaped names) goes through the protocol parser.
+// A repeated unescaped model already recorded in this stream changes nothing.
+func ordinarySseDelta(body []byte, reportedModel *string) bool {
+	i := 0
+	skipJSONSpace(body, &i)
+	if i >= len(body) || body[i] != '{' {
+		return false
+	}
+	i++
+	for {
+		skipJSONSpace(body, &i)
+		key, span, ok := scanJSONMember(body, &i)
+		if !ok {
+			return false
+		}
+		switch string(key) {
+		case "choices", "id", "created", "object", "system_fingerprint", "service_tier":
+		case "usage":
+			if string(body[span.start:span.end]) != "null" {
+				return false
+			}
+		case "model":
+			if reportedModel == nil || strings.Contains(*reportedModel, `\`) || !spanStringEquals(body, span, *reportedModel) {
+				return false
+			}
+		default:
+			return false
+		}
+		skipJSONSpace(body, &i)
+		if i >= len(body) {
+			return false
+		}
+		switch body[i] {
+		case '}':
+			return trailingWhitespaceOnly(body, i+1)
+		case ',':
+			i++
+		default:
+			return false
+		}
 	}
 }
 
@@ -175,8 +294,8 @@ func (a *incrementalSseAnalyzer) recordFrames(frames []byte) {
 		if boundary < 0 {
 			boundary = len(text)
 		}
-		if ev := parseSseBlock(text[:boundary]); ev != nil {
-			a.recordEvent(*ev)
+		if ev, ok := sseBlockEvent(text[:boundary]); ok {
+			a.recordEvent(ev)
 		}
 		text = text[boundary+sepLen:]
 	}

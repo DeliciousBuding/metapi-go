@@ -30,6 +30,7 @@ type messagesReplayKey struct {
 }
 
 type messagesReplayEntry struct {
+	expiry    *list.Element // write order, independent of read LRU
 	key       messagesReplayKey
 	reasoning string
 	channelID int64
@@ -40,7 +41,7 @@ type messagesReplayEntry struct {
 type messagesReplayCache struct {
 	mu                                   sync.Mutex
 	entries                              map[messagesReplayKey]*list.Element
-	lru                                  list.List
+	lru, expiry                          list.List
 	bytes                                int
 	maxEntries, maxBytes, maxRecordBytes int
 	ttl                                  time.Duration
@@ -60,13 +61,17 @@ func (c *messagesReplayCache) remove(element *list.Element) {
 	delete(c.entries, entry.key)
 	c.bytes -= entry.cost
 	c.lru.Remove(element)
+	c.expiry.Remove(entry.expiry)
 }
 
 func (c *messagesReplayCache) expire(now time.Time) {
-	for _, element := range c.entries {
-		if !now.Before(element.Value.(*messagesReplayEntry).expires) {
-			c.remove(element)
+	// All writes have the same TTL, so only a prefix can be expired.
+	for first := c.expiry.Front(); first != nil; first = c.expiry.Front() {
+		element := first.Value.(*list.Element)
+		if now.Before(element.Value.(*messagesReplayEntry).expires) {
+			break
 		}
+		c.remove(element)
 	}
 }
 
@@ -92,6 +97,7 @@ func (c *messagesReplayCache) put(key messagesReplayKey, channelID int64, reason
 			return messagesReplayUnavailable("conflicting replay record")
 		}
 		entry.expires = now.Add(c.ttl)
+		c.expiry.MoveToBack(entry.expiry)
 		c.lru.MoveToFront(existing)
 		return nil
 	}
@@ -100,7 +106,9 @@ func (c *messagesReplayCache) put(key messagesReplayKey, channelID int64, reason
 		c.remove(c.lru.Back())
 	}
 	entry := &messagesReplayEntry{key: key, channelID: channelID, reasoning: strings.Clone(reasoning), expires: now.Add(c.ttl), cost: cost}
-	c.entries[key] = c.lru.PushFront(entry)
+	element := c.lru.PushFront(entry)
+	entry.expiry = c.expiry.PushBack(element)
+	c.entries[key] = element
 	c.bytes += cost
 	return nil
 }
