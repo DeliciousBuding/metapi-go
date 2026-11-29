@@ -582,50 +582,18 @@ func TestDownstreamKeysQuotaCreatePositiveAndClearStringEmpty(t *testing.T) {
 	assertDownstreamQuotaDB(t, db, keyID, nil, nil)
 }
 
-func TestNormalizeQuotaFloatOrNull(t *testing.T) {
-	t.Parallel()
-	if got := normalizeQuotaFloatOrNull(nil); got != nil {
-		t.Fatalf("nil => %#v", got)
+func TestDownstreamQuotaNumberAndClearForms(t *testing.T) {
+	for _, raw := range []string{"null", `""`, "0", "-2", `" -2 "`} {
+		var fields downstreamQuotaFields
+		if err := json.Unmarshal([]byte(`{"maxCost":`+raw+`,"maxRequests":`+raw+`}`), &fields); err != nil || fields.MaxCost.value != nil || fields.MaxRequests.value != nil {
+			t.Fatalf("clear %s: %v", raw, err)
+		}
 	}
-	if got := normalizeQuotaFloatOrNull(0.0); got != nil {
-		t.Fatalf("0 => %#v", got)
-	}
-	if got := normalizeQuotaFloatOrNull(-1.5); got != nil {
-		t.Fatalf("negative => %#v", got)
-	}
-	if got := normalizeQuotaFloatOrNull(""); got != nil {
-		t.Fatalf("empty string => %#v", got)
-	}
-	if got := normalizeQuotaFloatOrNull(12.5); got == nil || *got != 12.5 {
-		t.Fatalf("12.5 => %#v", got)
-	}
-	if got := normalizeQuotaFloatOrNull("3.25"); got == nil || *got != 3.25 {
-		t.Fatalf("\"3.25\" => %#v", got)
-	}
-}
-
-func TestNormalizeQuotaIntOrNull(t *testing.T) {
-	t.Parallel()
-	if got := normalizeQuotaIntOrNull(nil); got != nil {
-		t.Fatalf("nil => %#v", got)
-	}
-	if got := normalizeQuotaIntOrNull(0); got != nil {
-		t.Fatalf("0 => %#v", got)
-	}
-	if got := normalizeQuotaIntOrNull(float64(-2)); got != nil {
-		t.Fatalf("negative float => %#v", got)
-	}
-	if got := normalizeQuotaIntOrNull(""); got != nil {
-		t.Fatalf("empty string => %#v", got)
-	}
-	if got := normalizeQuotaIntOrNull(99); got == nil || *got != 99 {
-		t.Fatalf("99 => %#v", got)
-	}
-	if got := normalizeQuotaIntOrNull("42"); got == nil || *got != 42 {
-		t.Fatalf("\"42\" => %#v", got)
-	}
-	if got := normalizeQuotaIntOrNull(float64(7)); got == nil || *got != 7 {
-		t.Fatalf("7.0 => %#v", got)
+	for _, raw := range []string{`{"maxCost":12.5,"maxRequests":99}`, `{"maxCost":"12.5","maxRequests":"99"}`} {
+		var fields downstreamQuotaFields
+		if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields.MaxCost.value == nil || *fields.MaxCost.value != 12.5 || fields.MaxRequests.value == nil || *fields.MaxRequests.value != 99 {
+			t.Fatalf("set %s: %v", raw, err)
+		}
 	}
 }
 

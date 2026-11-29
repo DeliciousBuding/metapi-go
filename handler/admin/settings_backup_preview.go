@@ -88,18 +88,23 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	body, err := decodeBackupImportBodyFrom(raw)
-	if err != nil {
+	body, err := decodeBackupTables(raw, true)
+	if err != nil || body.Tables == nil {
+		var invalid backupImportClientError
+		if errors.As(err, &invalid) {
+			writeError(w, http.StatusBadRequest, invalid.Error())
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid import data: expected a JSON object with a tables field")
 		return
 	}
-	ignoredTables, err := validateBackupImportTableKeys(body, backupPayloadHasProvenance(raw))
+	ignoredTables, err := validateBackupImportTableKeys(body.Tables, body.hasProvenance())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	plan, err := previewBackupImportTables(h.db, body)
+	plan, err := previewBackupImportTables(h.db, body.Tables)
 	if err != nil {
 		writeBackupImportError(w, err, "tables preview")
 		return

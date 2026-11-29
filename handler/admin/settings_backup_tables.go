@@ -23,58 +23,42 @@ func isKnownTable(name string) bool {
 	return backupsvc.IsKnownTable(name)
 }
 
-// decodeBackupImportBodyFrom decodes a backup import request body and returns
-// the tables map. Accepts both shapes:
-// - {"tables": {...}} (backend/webdav canonical)
-// - {"data": {"tables": {...}}} (legacy frontend wrapper — api.importBackup
-// sends JSON.stringify({data}) around the pasted export which itself is
-// {"tables":...})
+type backupTablesEnvelope struct {
+	Tables   map[string]json.RawMessage `json:"tables"`
+	Metadata struct {
+		ExportedAt string          `json:"exported_at"`
+		Version    json.RawMessage `json:"version"`
+	} `json:"metadata"`
+}
 
-// Normalizing here fixes the manual JSON-import path that previously always
-// 400'd because the top-level key was "data" not "tables".
-func decodeBackupImportBodyFrom(raw []byte) (map[string]json.RawMessage, error) {
+func (b backupTablesEnvelope) hasProvenance() bool {
+	return b.Metadata.ExportedAt != "" || b.Metadata.Version != nil
+}
+
+// WebDAV reads canonical exports. Manual imports also accept the legacy
+// frontend's {"data":...} wrapper. Metadata belongs to the selected table set.
+func decodeBackupTables(raw []byte, allowWrapper bool) (backupTablesEnvelope, error) {
 	var body struct {
-		Tables map[string]json.RawMessage `json:"tables"`
-		Data   *struct {
-			Tables map[string]json.RawMessage `json:"tables"`
-		} `json:"data"`
+		backupTablesEnvelope
+		Data json.RawMessage `json:"data"`
 	}
 	if err := decodeBackupPayload(raw, &body); err != nil {
-		return nil, err
+		return backupTablesEnvelope{}, err
 	}
-	if body.Tables != nil {
-		return body.Tables, nil
+	env := body.backupTablesEnvelope
+	if env.Tables == nil && allowWrapper && len(body.Data) > 0 {
+		env = backupTablesEnvelope{}
+		if err := json.Unmarshal(body.Data, &env); err != nil {
+			return env, err
+		}
 	}
-	if body.Data != nil && body.Data.Tables != nil {
-		return body.Data.Tables, nil
+	if rawVersion := env.Metadata.Version; rawVersion != nil {
+		var version string
+		if json.Unmarshal(rawVersion, &version) != nil || version != backupsvc.TablesFormatVersion {
+			return env, backupImportClientError{message: "unsupported backup format version"}
+		}
 	}
-	return nil, fmt.Errorf("invalid import data: expected a JSON object with a tables field")
-}
-
-// backupProvenance is the metadata block every real export writes
-// (service/backup.BuildPayload, itself gated by
-// TestBuildPayloadMetadataListsExcludedTables).
-type backupProvenance struct {
-	ExportedAt string `json:"exported_at"`
-	Version    string `json:"version"`
-}
-
-func (p backupProvenance) present() bool { return p.ExportedAt != "" || p.Version != "" }
-
-// backupPayloadHasProvenance reports whether a payload came from an actual
-// export rather than being written by hand. Both accepted request shapes are
-// probed: {"tables":...} and the legacy frontend wrapper {"data":{"tables":...}}.
-func backupPayloadHasProvenance(raw []byte) bool {
-	var probe struct {
-		Metadata backupProvenance `json:"metadata"`
-		Data     struct {
-			Metadata backupProvenance `json:"metadata"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(raw, &probe) != nil {
-		return false
-	}
-	return probe.Metadata.present() || probe.Data.Metadata.present()
+	return env, nil
 }
 
 // validateBackupImportTableKeys decides which payload keys this build refuses,

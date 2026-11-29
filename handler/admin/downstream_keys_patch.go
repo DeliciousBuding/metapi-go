@@ -34,6 +34,7 @@ type downstreamKeyUpdate struct {
 
 func (h *downstreamKeysHandler) prepareKeyUpdate(w http.ResponseWriter, r *http.Request, id int64, existing map[string]any) *downstreamKeyUpdate {
 	var body struct {
+		downstreamQuotaFields
 		AccessPolicy           json.RawMessage `json:"accessPolicy"`
 		Name                   *string         `json:"name"`
 		Key                    *string         `json:"key"`
@@ -119,22 +120,22 @@ func (h *downstreamKeysHandler) prepareKeyUpdate(w http.ResponseWriter, r *http.
 	}
 
 	update.maxCost = existingFloat64Ptr(existing, "max_cost")
-	if value, present := rawBody["maxCost"]; present {
+	if _, present := rawBody["maxCost"]; present {
 		// Explicit clear (null/0/"") → NULL unlimited; positive → set.
-		update.maxCost = normalizeQuotaFloatOrNull(value)
+		update.maxCost = body.MaxCost.value
 	}
 
 	update.maxRequests = existingInt64Ptr(existing, "max_requests")
 	update.maxRPM = existingInt64Ptr(existing, "max_rpm")
 	update.maxTPM = existingInt64Ptr(existing, "max_tpm")
-	if value, present := rawBody["maxRequests"]; present {
-		update.maxRequests = normalizeQuotaIntOrNull(value)
+	if _, present := rawBody["maxRequests"]; present {
+		update.maxRequests = body.MaxRequests.value
 	}
-	if value, present := rawBody["maxRpm"]; present {
-		update.maxRPM = normalizeQuotaIntOrNull(value)
+	if _, present := rawBody["maxRpm"]; present {
+		update.maxRPM = body.MaxRPM.value
 	}
-	if value, present := rawBody["maxTpm"]; present {
-		update.maxTPM = normalizeQuotaIntOrNull(value)
+	if _, present := rawBody["maxTpm"]; present {
+		update.maxTPM = body.MaxTPM.value
 	}
 
 	update.supportedModels = parseStringArrayFromDB(existing, "supported_models")

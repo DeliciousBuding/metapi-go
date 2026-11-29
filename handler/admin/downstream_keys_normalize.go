@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -124,139 +125,45 @@ func normalizeExpiresAt(input *string) *string {
 	return &iso
 }
 
-// normalizeQuotaFloatOrNull implements maxCost clear/set semantics for create/update.
-// Contract:
-// - omitted on update → caller keeps existing (do not call this)
-// - null / "" / missing any → NULL (unlimited)
-// - 0 / negative / NaN / Inf → NULL (clear)
-// - positive number or numeric string → stored value
-func normalizeQuotaFloatOrNull(input any) *float64 {
-	if input == nil {
+// Numeric strings are part of the admin API. Null, blank strings and finite
+// nonpositive values clear a limit; a malformed value must never clear one.
+// Count limits use PostgreSQL INTEGER, also on SQLite for portable backups.
+type quotaLimit[T int64 | float64] struct{ value *T }
+
+func (q *quotaLimit[T]) UnmarshalJSON(raw []byte) error {
+	q.value = nil
+	text := string(raw)
+	if text == "null" {
 		return nil
 	}
-	switch v := input.(type) {
-	case float64:
-		if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+	if raw[0] == '"' {
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return err
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
 			return nil
 		}
-		return &v
-	case float32:
-		f := float64(v)
-		if f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil
-		}
-		return &f
-	case int:
-		if v <= 0 {
-			return nil
-		}
-		f := float64(v)
-		return &f
-	case int64:
-		if v <= 0 {
-			return nil
-		}
-		f := float64(v)
-		return &f
-	case json.Number:
-		f, err := v.Float64()
-		if err != nil || f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil
-		}
-		return &f
-	case string:
-		s := strings.TrimSpace(v)
-		if s == "" {
-			return nil
-		}
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil
-		}
-		return &f
-	case *float64:
-		return normalizeQuotaFloatOrNull(derefAnyFloat(v))
-	default:
+	}
+	number, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		return errors.New("invalid quota number")
+	}
+	if number <= 0 {
 		return nil
 	}
+	var value T
+	if _, isCount := any(value).(int64); isCount && (number > math.MaxInt32 || number != math.Trunc(number)) {
+		return errors.New("quota count must be a positive int32")
+	}
+	value = T(number)
+	q.value = &value
+	return nil
 }
 
-// normalizeQuotaIntOrNull implements maxRequests clear/set semantics for create/update.
-// Same contract as normalizeQuotaFloatOrNull: null/0/"" clear to unlimited.
-func normalizeQuotaIntOrNull(input any) *int64 {
-	if input == nil {
-		return nil
-	}
-	switch v := input.(type) {
-	case float64:
-		if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-			return nil
-		}
-		i := int64(v)
-		return &i
-	case float32:
-		f := float64(v)
-		if f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil
-		}
-		i := int64(f)
-		return &i
-	case int:
-		if v <= 0 {
-			return nil
-		}
-		i := int64(v)
-		return &i
-	case int64:
-		if v <= 0 {
-			return nil
-		}
-		return &v
-	case json.Number:
-		i, err := v.Int64()
-		if err != nil {
-			f, ferr := v.Float64()
-			if ferr != nil || f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-				return nil
-			}
-			n := int64(f)
-			return &n
-		}
-		if i <= 0 {
-			return nil
-		}
-		return &i
-	case string:
-		s := strings.TrimSpace(v)
-		if s == "" {
-			return nil
-		}
-		i, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			f, ferr := strconv.ParseFloat(s, 64)
-			if ferr != nil || f <= 0 || math.IsNaN(f) || math.IsInf(f, 0) {
-				return nil
-			}
-			n := int64(f)
-			return &n
-		}
-		if i <= 0 {
-			return nil
-		}
-		return &i
-	case *int64:
-		if v == nil {
-			return nil
-		}
-		return normalizeQuotaIntOrNull(*v)
-	default:
-		return nil
-	}
-}
-
-func derefAnyFloat(v *float64) any {
-	if v == nil {
-		return nil
-	}
-	return *v
+type downstreamQuotaFields struct {
+	MaxCost     quotaLimit[float64] `json:"maxCost"`
+	MaxRequests quotaLimit[int64]   `json:"maxRequests"`
+	MaxRPM      quotaLimit[int64]   `json:"maxRpm"`
+	MaxTPM      quotaLimit[int64]   `json:"maxTpm"`
 }

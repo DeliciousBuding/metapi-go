@@ -19,7 +19,8 @@ func (h *settingsHandler) applyProxyAccessSettings(body map[string]any) *setting
 	// System proxy URL: same scheme/host validation as the per-site, per-account
 	// and per-key fields. Empty disables the system proxy and stays valid.
 	if v, ok := body["systemProxyUrl"]; ok {
-		if err := service.ValidateProxyURL(normalizeString(v)); err != nil {
+		url, ok := v.(string)
+		if !ok || service.ValidateProxyURL(url) != nil {
 			return failSettings(http.StatusBadRequest, invalidProxyURLMessage)
 		}
 	}
