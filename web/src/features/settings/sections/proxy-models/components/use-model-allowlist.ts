@@ -12,15 +12,9 @@ import { useRebuildRoutes } from '@/features/token-routes'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 
-import { useSettingsForm } from '../../../hooks/use-settings-form'
-import {
-  collectChangedFields,
-  hasChanges,
-} from '../../../lib/collect-changed-fields'
+import { useRuntimeSettingsSection } from '../../../hooks/use-runtime-settings-section'
 import {
   runtimeSettingsQueryKeys,
-  useRuntimeSettings,
-  useUpdateRuntimeSettings,
   type RuntimeSettings,
 } from '../../../lib/runtime-settings'
 
@@ -69,9 +63,27 @@ function deriveServerValues(
 export function useModelAllowlist() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, refetch } = useRuntimeSettings()
-  const updateMutation = useUpdateRuntimeSettings()
   const rebuildMutation = useRebuildRoutes()
+
+  const section = useRuntimeSettingsSection<AllowlistFormValues>({
+    schema: allowlistSchema,
+    defaultValues: DEFAULT_VALUES,
+    deriveServerValues,
+    toPayload: (_changed, _baseline, values) => ({
+      globalAllowedModels: splitAllowed(values.globalAllowedModels),
+    }),
+    toastKeys: {
+      saved: 'settings.proxyModels.allowlist.toast.saved',
+      saveFailed: 'settings.proxyModels.allowlist.toast.saveFailed',
+    },
+    onSaved: () => {
+      void rebuildMutation
+        .mutateAsync({ refreshModels: false, wait: false })
+        .catch(() => {
+          toast.warning(t('settings.proxyModels.allowlist.toast.rebuildFailed'))
+        })
+    },
+  })
 
   const brandsQuery = useQuery<BrandListResponse>({
     queryKey: brandsQueryKeys.all,
@@ -86,27 +98,19 @@ export function useModelAllowlist() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const serverValues = deriveServerValues(data)
-  const { form, baseline, syncFromServer } =
-    useSettingsForm<AllowlistFormValues>({
-      schema: allowlistSchema,
-      defaultValues: DEFAULT_VALUES,
-      serverValues,
-    })
-
   const [pendingModel, setPendingModel] = useState('')
   const [allowedModels, setAllowedModels] = useState<string[]>([])
 
   const initialAllowed = useMemo(
-    () => splitAllowed(data?.globalAllowedModels),
-    [data]
+    () => splitAllowed(section.data?.globalAllowedModels),
+    [section.data]
   )
 
   useEffect(() => {
-    if (!form.formState.isDirty) {
+    if (!section.isDirty) {
       setAllowedModels(initialAllowed)
     }
-  }, [form.formState.isDirty, initialAllowed])
+  }, [section.isDirty, initialAllowed])
 
   const candidateModels = useMemo(
     () => Object.keys(candidatesQuery.data?.models ?? {}),
@@ -116,8 +120,8 @@ export function useModelAllowlist() {
   const [blockedBrands, setBlockedBrands] = useState<string[]>([])
 
   useEffect(() => {
-    setBlockedBrands(splitAllowed(data?.globalBlockedBrands))
-  }, [data])
+    setBlockedBrands(splitAllowed(section.data?.globalBlockedBrands))
+  }, [section.data])
 
   const brandToggleMutation = useMutation({
     mutationFn: async (nextBlocked: string[]) => {
@@ -166,50 +170,30 @@ export function useModelAllowlist() {
     }
     const next = [...allowedModels, trimmed]
     setAllowedModels(next)
-    form.setValue('globalAllowedModels', next.join('\n'), { shouldDirty: true })
+    section.form.setValue('globalAllowedModels', next.join('\n'), {
+      shouldDirty: true,
+    })
     setPendingModel('')
   }
 
   function removeAllowedModel(model: string) {
     const next = allowedModels.filter((item) => item !== model)
     setAllowedModels(next)
-    form.setValue('globalAllowedModels', next.join('\n'), { shouldDirty: true })
-  }
-
-  function onSubmit(values: AllowlistFormValues) {
-    const changed = collectChangedFields(values, baseline)
-    if (!hasChanges(changed) && changed.globalAllowedModels === undefined) {
-      toast.info(t('settings.common.noChanges'))
-      return
-    }
-    updateMutation.mutate(
-      { globalAllowedModels: splitAllowed(values.globalAllowedModels) },
-      {
-        onSuccess: () => {
-          void rebuildMutation
-            .mutateAsync({ refreshModels: false, wait: false })
-            .catch(() => {
-              toast.warning(
-                t('settings.proxyModels.allowlist.toast.rebuildFailed')
-              )
-            })
-          toast.success(t('settings.proxyModels.allowlist.toast.saved'))
-        },
-        onError: () =>
-          toast.error(t('settings.proxyModels.allowlist.toast.saveFailed')),
-      }
-    )
+    section.form.setValue('globalAllowedModels', next.join('\n'), {
+      shouldDirty: true,
+    })
   }
 
   return {
-    data,
-    isLoading,
-    isError,
-    refetch,
-    form,
-    onSubmit,
-    reset: () => syncFromServer(deriveServerValues(data) ?? DEFAULT_VALUES),
-    isSaving: updateMutation.isPending,
+    data: section.data,
+    isLoading: section.isLoading,
+    isError: section.isError,
+    refetch: section.refetch,
+    form: section.form,
+    isDirty: section.isDirty,
+    onSubmit: section.onSubmit,
+    reset: section.onReset,
+    isSaving: section.isPending,
     models: {
       pendingModel,
       setPendingModel,

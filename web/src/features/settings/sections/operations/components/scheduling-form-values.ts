@@ -5,33 +5,10 @@ import type { RuntimeSettingsPayload, ScheduleSpecV1 } from '@/lib/api'
 import type { RuntimeSettings } from '../../../lib/runtime-settings'
 import {
   scheduleFromLegacy,
+  scheduleSpecSchema,
   scheduleToCron,
   specToLegacyMode,
 } from '../../../lib/schedule'
-
-const scheduleSpecSchema = z.discriminatedUnion('kind', [
-  z.object({
-    version: z.literal(1),
-    kind: z.literal('daily'),
-    time: z.string(),
-  }),
-  z.object({
-    version: z.literal(1),
-    kind: z.literal('interval'),
-    everyHours: z.number().int().min(1).max(24),
-  }),
-  z.object({
-    version: z.literal(1),
-    kind: z.literal('window'),
-    windowStart: z.string(),
-    windowEnd: z.string(),
-  }),
-  z.object({
-    version: z.literal(1),
-    kind: z.literal('custom'),
-    cron: z.string(),
-  }),
-])
 
 export const schedulingSchema = z.object({
   checkinEnabled: z.boolean(),

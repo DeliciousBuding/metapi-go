@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
@@ -11,7 +12,11 @@ import {
   collectChangedFields,
   hasChanges,
 } from '../../../lib/collect-changed-fields'
-import { scheduleFromLegacy, scheduleToCron } from '../../../lib/schedule'
+import {
+  scheduleFromLegacy,
+  scheduleSpecSchema,
+  scheduleToCron,
+} from '../../../lib/schedule'
 
 const webdavSchema = z.object({
   enabled: z.boolean(),
@@ -20,29 +25,7 @@ const webdavSchema = z.object({
   password: z.string().optional(),
   exportType: z.enum(['all', 'accounts', 'preferences']),
   autoSyncEnabled: z.boolean(),
-  autoSyncSchedule: z.discriminatedUnion('kind', [
-    z.object({
-      version: z.literal(1),
-      kind: z.literal('daily'),
-      time: z.string(),
-    }),
-    z.object({
-      version: z.literal(1),
-      kind: z.literal('interval'),
-      everyHours: z.number().int().min(1).max(24),
-    }),
-    z.object({
-      version: z.literal(1),
-      kind: z.literal('window'),
-      windowStart: z.string(),
-      windowEnd: z.string(),
-    }),
-    z.object({
-      version: z.literal(1),
-      kind: z.literal('custom'),
-      cron: z.string(),
-    }),
-  ]),
+  autoSyncSchedule: scheduleSpecSchema,
 })
 
 export type WebdavFormValues = z.infer<typeof webdavSchema>
@@ -74,17 +57,21 @@ export function useWebdavConfig(
 
   const config = webdavQuery.data?.config
 
-  const serverValues = config
-    ? {
-        enabled: config.enabled,
-        fileUrl: config.fileUrl,
-        username: config.username,
-        password: '',
-        exportType: config.exportType,
-        autoSyncEnabled: config.autoSyncEnabled,
-        autoSyncSchedule: scheduleFromLegacy({ cron: config.autoSyncCron }),
-      }
-    : null
+  const serverValues = useMemo(
+    () =>
+      config
+        ? {
+            enabled: config.enabled,
+            fileUrl: config.fileUrl,
+            username: config.username,
+            password: '',
+            exportType: config.exportType,
+            autoSyncEnabled: config.autoSyncEnabled,
+            autoSyncSchedule: scheduleFromLegacy({ cron: config.autoSyncCron }),
+          }
+        : null,
+    [config]
+  )
   const { form, baseline, syncFromServer } = useSettingsForm<WebdavFormValues>({
     schema: webdavSchema,
     defaultValues: DEFAULT_WEBDAV_VALUES,

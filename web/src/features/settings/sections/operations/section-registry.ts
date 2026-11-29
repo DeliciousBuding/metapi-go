@@ -8,84 +8,58 @@
 // boundary lives in settings-page.tsx.
 
 import { ServerCog } from 'lucide-react'
-import { createElement, lazy } from 'react'
 
-import { createSectionRegistry } from '@/lib/section-registry'
-
-import type { SettingsSubarea } from '../../types'
-
-const LazySchedulingSection = lazy(() =>
-  import('./components/scheduling-section').then((module) => ({
-    default: module.SchedulingSection,
-  }))
-)
-const LazyDatabaseSection = lazy(() =>
-  import('./components/database-section').then((module) => ({
-    default: module.DatabaseSection,
-  }))
-)
-const LazyDatabaseMigrationSection = lazy(() =>
-  import('./components/database-migration-section').then((module) => ({
-    default: module.DatabaseMigrationSection,
-  }))
-)
-const LazyMaintenanceSection = lazy(() =>
-  import('./components/maintenance-section').then((module) => ({
-    default: module.MaintenanceSection,
-  }))
-)
-const LazyProgramLogsSection = lazy(() =>
-  import('./components/program-logs-section').then((module) => ({
-    default: module.ProgramLogsSection,
-  }))
-)
-const LazyAuditLogsSection = lazy(() =>
-  import('./components/audit-logs-section').then((module) => ({
-    default: module.AuditLogsSection,
-  }))
-)
-const LazyUpdateCenterSection = lazy(() =>
-  import('./components/update-center-section').then((module) => ({
-    default: module.UpdateCenterSection,
-  }))
-)
-const LazyDangerZoneSection = lazy(() =>
-  import('./components/danger-zone-section').then((module) => ({
-    default: module.DangerZoneSection,
-  }))
-)
+import {
+  createSettingsSubarea,
+  lazySection,
+} from '../../lib/create-settings-subarea'
 
 const OPERATIONS_SECTIONS = [
   {
     id: 'scheduling',
     title: 'settings.operations.scheduling.title',
     description: 'settings.operations.scheduling.description',
-    build: () => createElement(LazySchedulingSection),
+    load: lazySection(
+      () => import('./components/scheduling-section'),
+      'SchedulingSection'
+    ),
   },
   {
     id: 'database',
     title: 'settings.operations.database.title',
     description: 'settings.operations.database.description',
-    build: () => createElement(LazyDatabaseSection),
+    load: lazySection(
+      () => import('./components/database-section'),
+      'DatabaseSection'
+    ),
   },
   {
     id: 'data-migration',
     title: 'settings.operations.dataMigration.title',
     description: 'settings.operations.dataMigration.description',
-    build: () => createElement(LazyDatabaseMigrationSection),
+    load: lazySection(
+      () => import('./components/database-migration-section'),
+      'DatabaseMigrationSection'
+    ),
   },
   {
     id: 'maintenance',
     title: 'settings.operations.maintenance.title',
     description: 'settings.operations.maintenance.description',
-    build: () => createElement(LazyMaintenanceSection),
+    load: lazySection(
+      () => import('./components/maintenance-section'),
+      'MaintenanceSection'
+    ),
   },
   {
     id: 'program-logs',
     wide: true,
     title: 'settings.operations.programLogs.title',
     description: 'settings.operations.programLogs.description',
-    build: () => createElement(LazyProgramLogsSection),
+    load: lazySection(
+      () => import('./components/program-logs-section'),
+      'ProgramLogsSection'
+    ),
   },
   {
     id: 'audit-logs',
@@ -93,42 +67,38 @@ const OPERATIONS_SECTIONS = [
     title: 'settings.operations.auditLogs.title',
     description: 'settings.operations.auditLogs.description',
     readonly: true,
-    build: () => createElement(LazyAuditLogsSection),
+    load: lazySection(
+      () => import('./components/audit-logs-section'),
+      'AuditLogsSection'
+    ),
   },
   {
     id: 'update-center',
     title: 'settings.operations.updateCenter.title',
     description: 'settings.operations.updateCenter.description',
     readonly: true,
-    build: () => createElement(LazyUpdateCenterSection),
+    load: lazySection(
+      () => import('./components/update-center-section'),
+      'UpdateCenterSection'
+    ),
   },
   {
     id: 'danger-zone',
     title: 'settings.operations.dangerZone.title',
     description: 'settings.operations.dangerZone.description',
-    build: () => createElement(LazyDangerZoneSection),
+    load: lazySection(
+      () => import('./components/danger-zone-section'),
+      'DangerZoneSection'
+    ),
   },
 ] as const
 
-type OperationsSectionId = (typeof OPERATIONS_SECTIONS)[number]['id']
-
-const registry = createSectionRegistry<OperationsSectionId>({
-  sections: OPERATIONS_SECTIONS,
-  defaultSection: 'program-logs',
-  basePath: '/settings/operations',
-})
-
-export const operationsSubarea: SettingsSubarea = {
+export const operationsSubarea = createSettingsSubarea({
   id: 'operations',
   title: 'settings.subareas.operations',
   description: 'settings.subareas.operations.description',
   icon: ServerCog,
   basePath: '/settings/operations',
-  defaultSection: registry.defaultSection,
-  sectionIds: registry.sectionIds,
-  getSectionNavItems: registry.getSectionNavItems,
-  getSectionContent: (sectionId) =>
-    registry.getSectionContent(sectionId as OperationsSectionId),
-  getSectionMeta: (sectionId) =>
-    registry.getSectionMeta(sectionId as OperationsSectionId),
-}
+  defaultSection: 'program-logs',
+  sections: OPERATIONS_SECTIONS,
+})

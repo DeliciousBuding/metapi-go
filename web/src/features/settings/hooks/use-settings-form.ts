@@ -43,6 +43,7 @@ export function useSettingsForm<TValues extends FieldValues>({
   })
   const baselineRef = useRef<TValues | null>(null)
   const lastSyncKeyRef = useRef<string>('')
+  const lastServerValuesRef = useRef<TValues | null | undefined>(undefined)
 
   const syncFromServer = useCallback(
     (values: TValues) => {
@@ -53,9 +54,10 @@ export function useSettingsForm<TValues extends FieldValues>({
   )
 
   useEffect(() => {
-    if (!serverValues) {
+    if (!serverValues || Object.is(serverValues, lastServerValuesRef.current)) {
       return
     }
+    lastServerValuesRef.current = serverValues
     const key = JSON.stringify(serverValues)
     // Skip refetches that return the same server snapshot — the user may be
     // mid-edit and we must not clobber their input.
@@ -64,7 +66,7 @@ export function useSettingsForm<TValues extends FieldValues>({
     }
     lastSyncKeyRef.current = key
     syncFromServer(serverValues)
-  }, [serverValues, form, syncFromServer])
+  }, [serverValues, syncFromServer])
 
   return {
     form,

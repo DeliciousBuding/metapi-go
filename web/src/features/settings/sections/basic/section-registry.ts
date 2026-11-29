@@ -9,57 +9,36 @@
 // async chunk; the surrounding Suspense boundary lives in settings-page.tsx.
 
 import { Settings } from 'lucide-react'
-import { createElement, lazy } from 'react'
 
-import { createSectionRegistry } from '@/lib/section-registry'
-
-import type { SettingsSubarea } from '../../types'
-
-const LazySiteSection = lazy(() =>
-  import('./components/site-section').then((module) => ({
-    default: module.SiteSection,
-  }))
-)
-const LazyAuthenticationSection = lazy(() =>
-  import('./components/authentication-section').then((module) => ({
-    default: module.AuthenticationSection,
-  }))
-)
+import {
+  createSettingsSubarea,
+  lazySection,
+} from '../../lib/create-settings-subarea'
 
 const BASIC_SECTIONS = [
   {
     id: 'site',
     title: 'settings.basic.site.title',
     description: 'settings.basic.site.description',
-    build: () => createElement(LazySiteSection),
+    load: lazySection(() => import('./components/site-section'), 'SiteSection'),
   },
   {
     id: 'authentication',
     title: 'settings.basic.authentication.title',
     description: 'settings.basic.authentication.description',
-    build: () => createElement(LazyAuthenticationSection),
+    load: lazySection(
+      () => import('./components/authentication-section'),
+      'AuthenticationSection'
+    ),
   },
 ] as const
 
-type BasicSectionId = (typeof BASIC_SECTIONS)[number]['id']
-
-const registry = createSectionRegistry<BasicSectionId>({
-  sections: BASIC_SECTIONS,
-  defaultSection: 'site',
-  basePath: '/settings/basic',
-})
-
-export const basicSubarea: SettingsSubarea = {
+export const basicSubarea = createSettingsSubarea({
   id: 'basic',
   title: 'settings.subareas.basic',
   description: 'settings.subareas.basic.description',
   icon: Settings,
   basePath: '/settings/basic',
-  defaultSection: registry.defaultSection,
-  sectionIds: registry.sectionIds,
-  getSectionNavItems: registry.getSectionNavItems,
-  getSectionContent: (sectionId) =>
-    registry.getSectionContent(sectionId as BasicSectionId),
-  getSectionMeta: (sectionId) =>
-    registry.getSectionMeta(sectionId as BasicSectionId),
-}
+  defaultSection: 'site',
+  sections: BASIC_SECTIONS,
+})

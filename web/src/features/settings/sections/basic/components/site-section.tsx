@@ -11,10 +11,7 @@
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
-import { SectionCard } from '@/components/common/section-card'
-import { SectionError } from '@/components/common/section-error'
 import {
-  Form,
   FormControl,
   FormDescription,
   FormField,
@@ -24,21 +21,10 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { toast } from '@/lib/toast'
 
-import { FormNavigationGuard } from '../../../components/form-navigation-guard'
-import { SettingsFormActions } from '../../../components/settings-form-actions'
-import { useSettingsForm } from '../../../hooks/use-settings-form'
-import {
-  collectChangedFields,
-  hasChanges,
-} from '../../../lib/collect-changed-fields'
-import {
-  asString,
-  useRuntimeSettings,
-  useUpdateRuntimeSettings,
-  type RuntimeSettings,
-} from '../../../lib/runtime-settings'
+import { SettingsFormSection } from '../../../components/settings-form-section'
+import { useRuntimeSettingsSection } from '../../../hooks/use-runtime-settings-section'
+import { asString, type RuntimeSettings } from '../../../lib/runtime-settings'
 
 const FORM_ID = 'settings-basic-site-form'
 
@@ -77,173 +63,125 @@ function deriveServerValues(
 
 export function SiteSection() {
   const { t } = useTranslation()
-  const { data, isLoading, isError, refetch } = useRuntimeSettings()
-  const updateMutation = useUpdateRuntimeSettings()
-
-  const serverValues = deriveServerValues(data)
-  const { form, baseline, syncFromServer } = useSettingsForm<SiteFormValues>({
+  const section = useRuntimeSettingsSection<SiteFormValues>({
     schema: siteSchema,
     defaultValues: DEFAULT_VALUES,
-    serverValues,
+    deriveServerValues,
+    toastKeys: {
+      saved: 'settings.basic.site.toast.saved',
+      saveFailed: 'settings.basic.site.toast.saveFailed',
+    },
   })
 
-  function onSubmit(values: SiteFormValues) {
-    const changed = collectChangedFields(values, baseline)
-    if (!hasChanges(changed)) {
-      toast.info(t('settings.common.noChanges'))
-      return
-    }
-    updateMutation.mutate(changed, {
-      onSuccess: () => toast.success(t('settings.basic.site.toast.saved')),
-      onError: () => toast.error(t('settings.basic.site.toast.saveFailed')),
-    })
-  }
-
-  if (isLoading) {
-    return (
-      <SectionCard
-        title={t('settings.basic.site.title')}
-        description={t('settings.basic.site.description')}
-      >
-        <p className='text-muted-foreground text-sm'>
-          {t('settings.common.loading')}
-        </p>
-      </SectionCard>
-    )
-  }
-
-  if (isError || !data) {
-    return (
-      <SectionError
-        title={t('settings.basic.site.title')}
-        messageKey='settings.common.loadFailed'
-        onRetry={() => void refetch()}
-      />
-    )
-  }
-
-  const isDirty = form.formState.isDirty
-
   return (
-    <SectionCard
+    <SettingsFormSection
       title={t('settings.basic.site.title')}
       description={t('settings.basic.site.description')}
+      isLoading={section.isLoading}
+      isError={section.isError}
+      hasData={Boolean(section.data)}
+      onRetry={() => void section.refetch()}
+      formId={FORM_ID}
+      form={section.form}
+      isDirty={section.isDirty}
+      isPending={section.isPending}
+      onSubmit={section.onSubmit}
+      onReset={section.onReset}
     >
-      <Form {...form}>
-        <form
-          id={FORM_ID}
-          onSubmit={form.handleSubmit(onSubmit)}
-          className='space-y-4'
-        >
-          <FormField
-            control={form.control}
-            name='systemName'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('settings.basic.site.fields.systemName')}
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    value={field.value ?? ''}
-                    placeholder={t(
-                      'settings.basic.site.fields.systemNamePlaceholder'
-                    )}
-                  />
-                </FormControl>
-                <FormDescription>
-                  {t('settings.basic.site.fields.systemNameHint')}
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name='logo'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('settings.basic.site.fields.logo')}</FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    value={field.value ?? ''}
-                    placeholder='https://example.com/logo.png'
-                  />
-                </FormControl>
-                <FormDescription>
-                  {t('settings.basic.site.fields.logoHint')}
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name='footer'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('settings.basic.site.fields.footer')}</FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    value={field.value ?? ''}
-                    placeholder={t(
-                      'settings.basic.site.fields.footerPlaceholder'
-                    )}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name='about'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('settings.basic.site.fields.about')}</FormLabel>
-                <FormControl>
-                  <Textarea {...field} value={field.value ?? ''} rows={4} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name='serverAddress'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  {t('settings.basic.site.fields.serverAddress')}
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    value={field.value ?? ''}
-                    placeholder='https://api.example.com'
-                  />
-                </FormControl>
-                <FormDescription>
-                  {t('settings.basic.site.fields.serverAddressHint')}
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <SettingsFormActions
-            formId={FORM_ID}
-            isDirty={isDirty}
-            isPending={updateMutation.isPending}
-            onReset={() =>
-              syncFromServer(deriveServerValues(data) ?? DEFAULT_VALUES)
-            }
-          />
-        </form>
-      </Form>
-      <FormNavigationGuard enabled={isDirty} />
-    </SectionCard>
+      <FormField
+        control={section.form.control}
+        name='systemName'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('settings.basic.site.fields.systemName')}</FormLabel>
+            <FormControl>
+              <Input
+                {...field}
+                value={field.value ?? ''}
+                placeholder={t(
+                  'settings.basic.site.fields.systemNamePlaceholder'
+                )}
+              />
+            </FormControl>
+            <FormDescription>
+              {t('settings.basic.site.fields.systemNameHint')}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={section.form.control}
+        name='logo'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('settings.basic.site.fields.logo')}</FormLabel>
+            <FormControl>
+              <Input
+                {...field}
+                value={field.value ?? ''}
+                placeholder='https://example.com/logo.png'
+              />
+            </FormControl>
+            <FormDescription>
+              {t('settings.basic.site.fields.logoHint')}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={section.form.control}
+        name='footer'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('settings.basic.site.fields.footer')}</FormLabel>
+            <FormControl>
+              <Input
+                {...field}
+                value={field.value ?? ''}
+                placeholder={t('settings.basic.site.fields.footerPlaceholder')}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={section.form.control}
+        name='about'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('settings.basic.site.fields.about')}</FormLabel>
+            <FormControl>
+              <Textarea {...field} value={field.value ?? ''} rows={4} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={section.form.control}
+        name='serverAddress'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>
+              {t('settings.basic.site.fields.serverAddress')}
+            </FormLabel>
+            <FormControl>
+              <Input
+                {...field}
+                value={field.value ?? ''}
+                placeholder='https://api.example.com'
+              />
+            </FormControl>
+            <FormDescription>
+              {t('settings.basic.site.fields.serverAddressHint')}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </SettingsFormSection>
   )
 }

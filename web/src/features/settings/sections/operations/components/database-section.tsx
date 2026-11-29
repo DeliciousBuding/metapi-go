@@ -6,20 +6,16 @@
 // (the "hidden section" fix).
 
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
-import { SectionCard } from '@/components/common/section-card'
-import { SectionError } from '@/components/common/section-error'
-import { SectionSkeleton } from '@/components/common/section-skeleton'
 import { Button } from '@/components/ui/button'
-import { Form } from '@/components/ui/form'
 import { Notice } from '@/components/ui/notice'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 
-import { FormNavigationGuard } from '../../../components/form-navigation-guard'
-import { SettingsFormActions } from '../../../components/settings-form-actions'
+import { SettingsFormSection } from '../../../components/settings-form-section'
 import { useSettingsForm } from '../../../hooks/use-settings-form'
 import {
   collectChangedFields,
@@ -70,7 +66,10 @@ export function DatabaseSection() {
     staleTime: 30 * 1000,
   })
 
-  const serverValues = deriveServerValues(configQuery.data)
+  const serverValues = useMemo(
+    () => deriveServerValues(configQuery.data),
+    [configQuery.data]
+  )
   const { form, baseline, syncFromServer } =
     useSettingsForm<DatabaseFormValues>({
       schema: databaseSchema,
@@ -80,7 +79,6 @@ export function DatabaseSection() {
 
   const dialect = form.watch('dialect')
   const savedConfig = configQuery.data?.saved
-  const isDirty = form.formState.isDirty
   let connectionPlaceholder = './data/target.db'
   if (savedConfig?.hasConnectionString) {
     connectionPlaceholder =
@@ -151,88 +149,72 @@ export function DatabaseSection() {
     })
   })
 
-  if (configQuery.isLoading) {
-    return <SectionSkeleton />
-  }
-  if (configQuery.isError || !configQuery.data) {
-    return (
-      <SectionError
-        title={t('settings.operations.database.title')}
-        messageKey='settings.common.loadFailed'
-        onRetry={() => void configQuery.refetch()}
-      />
-    )
-  }
-
-  const active = configQuery.data.active
+  const active = configQuery.data?.active
 
   return (
-    <SectionCard
+    <SettingsFormSection
       title={t('settings.operations.database.title')}
       description={t('settings.operations.database.description')}
-    >
-      <div className='space-y-4'>
-        {active ? (
-          <div className='bg-muted/25 rounded-lg border p-3'>
-            <p className='text-muted-foreground text-xs font-medium'>
-              {t('settings.operations.database.currentRuntime')}
-            </p>
-            <code className='text-foreground mt-1 block text-xs break-all'>
-              {active.dialect} · {active.connection}
-              {active.ssl ? ' · SSL' : ''}
-            </code>
-          </div>
-        ) : null}
-        {configQuery.data.restartRequired ? (
-          <Notice tone='warning'>
-            {t('settings.operations.database.restartRequired')}
-          </Notice>
-        ) : null}
-
-        <Form {...form}>
-          <form
-            id={SAVE_FORM_ID}
-            onSubmit={form.handleSubmit(onSave)}
-            className='space-y-4'
-          >
-            <DatabaseTargetFormFields
-              dialect={dialect}
-              dialectLabel='settings.operations.database.fields.dialect'
-              connectionLabel='settings.operations.database.fields.connectionString'
-              connectionPlaceholder={connectionPlaceholder}
-              connectionHint={
-                savedConfig?.hasConnectionString
-                  ? 'settings.operations.database.fields.connectionSavedHint'
-                  : 'settings.operations.database.fields.connectionStringHint'
-              }
-              sslLabel='settings.operations.database.fields.ssl'
-              sslHint='settings.operations.database.fields.sslHint'
-            />
-
-            <div className='flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                disabled={testMutation.isPending}
-                onClick={() => void testConnection()}
-              >
-                {testMutation.isPending
-                  ? t('settings.common.testing')
-                  : t('settings.operations.database.testConnection')}
-              </Button>
-              <SettingsFormActions
-                formId={SAVE_FORM_ID}
-                isDirty={isDirty}
-                isPending={saveMutation.isPending}
-                onReset={() => syncFromServer(serverValues ?? DEFAULT_VALUES)}
-                saveLabel={t('settings.operations.database.saveAsRuntime')}
-              />
+      loadingStyle='skeleton'
+      isLoading={configQuery.isLoading}
+      isError={configQuery.isError}
+      hasData={Boolean(configQuery.data)}
+      onRetry={() => void configQuery.refetch()}
+      formId={SAVE_FORM_ID}
+      form={form}
+      isDirty={form.formState.isDirty}
+      isPending={saveMutation.isPending}
+      onSubmit={onSave}
+      onReset={() => syncFromServer(serverValues ?? DEFAULT_VALUES)}
+      saveLabel={t('settings.operations.database.saveAsRuntime')}
+      bodyClassName='space-y-4'
+      beforeForm={
+        <>
+          {active ? (
+            <div className='bg-muted/25 rounded-lg border p-3'>
+              <p className='text-muted-foreground text-xs font-medium'>
+                {t('settings.operations.database.currentRuntime')}
+              </p>
+              <code className='text-foreground mt-1 block text-xs break-all'>
+                {active.dialect} · {active.connection}
+                {active.ssl ? ' · SSL' : ''}
+              </code>
             </div>
-          </form>
-        </Form>
-      </div>
-      <FormNavigationGuard enabled={isDirty} />
-    </SectionCard>
+          ) : null}
+          {configQuery.data?.restartRequired ? (
+            <Notice tone='warning'>
+              {t('settings.operations.database.restartRequired')}
+            </Notice>
+          ) : null}
+        </>
+      }
+      footerLeadingAction={
+        <Button
+          type='button'
+          variant='outline'
+          size='sm'
+          disabled={testMutation.isPending}
+          onClick={() => void testConnection()}
+        >
+          {testMutation.isPending
+            ? t('settings.common.testing')
+            : t('settings.operations.database.testConnection')}
+        </Button>
+      }
+    >
+      <DatabaseTargetFormFields
+        dialect={dialect}
+        dialectLabel='settings.operations.database.fields.dialect'
+        connectionLabel='settings.operations.database.fields.connectionString'
+        connectionPlaceholder={connectionPlaceholder}
+        connectionHint={
+          savedConfig?.hasConnectionString
+            ? 'settings.operations.database.fields.connectionSavedHint'
+            : 'settings.operations.database.fields.connectionStringHint'
+        }
+        sslLabel='settings.operations.database.fields.ssl'
+        sslHint='settings.operations.database.fields.sslHint'
+      />
+    </SettingsFormSection>
   )
 }

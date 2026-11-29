@@ -7,102 +7,76 @@
 // settings-page.tsx.
 
 import { Boxes } from 'lucide-react'
-import { createElement, lazy } from 'react'
 
-import { createSectionRegistry } from '@/lib/section-registry'
-
-import type { SettingsSubarea } from '../../types'
-
-const LazyProxyTransportSection = lazy(() =>
-  import('./components/proxy-transport-section').then((module) => ({
-    default: module.ProxyTransportSection,
-  }))
-)
-const LazyRoutingSection = lazy(() =>
-  import('./components/routing-section').then((module) => ({
-    default: module.RoutingSection,
-  }))
-)
-const LazyRedirectsSection = lazy(() =>
-  import('./components/redirects-section').then((module) => ({
-    default: module.RedirectsSection,
-  }))
-)
-const LazyRatesSection = lazy(() =>
-  import('./components/rates-section').then((module) => ({
-    default: module.RatesSection,
-  }))
-)
-const LazyAllowlistSection = lazy(() =>
-  import('./components/allowlist-section').then((module) => ({
-    default: module.AllowlistSection,
-  }))
-)
-const LazyCatalogSourcesSection = lazy(() =>
-  import('./components/catalog-sources-section').then((module) => ({
-    default: module.CatalogSourcesSection,
-  }))
-)
+import {
+  createSettingsSubarea,
+  lazySection,
+} from '../../lib/create-settings-subarea'
 
 const PROXY_MODELS_SECTIONS = [
   {
     id: 'proxy-transport',
     title: 'settings.proxyModels.proxyTransport.title',
     description: 'settings.proxyModels.proxyTransport.description',
-    build: () => createElement(LazyProxyTransportSection),
+    load: lazySection(
+      () => import('./components/proxy-transport-section'),
+      'ProxyTransportSection'
+    ),
   },
   {
     id: 'routing',
     title: 'settings.proxyModels.routing.title',
     description: 'settings.proxyModels.routing.description',
-    build: () => createElement(LazyRoutingSection),
+    load: lazySection(
+      () => import('./components/routing-section'),
+      'RoutingSection'
+    ),
   },
   {
     id: 'redirects',
     title: 'settings.proxyModels.redirects.title',
     description: 'settings.proxyModels.redirects.description',
-    build: () => createElement(LazyRedirectsSection),
+    load: lazySection(
+      () => import('./components/redirects-section'),
+      'RedirectsSection'
+    ),
   },
   {
     id: 'rates',
     wide: true,
     title: 'settings.proxyModels.rates.title',
     description: 'settings.proxyModels.rates.description',
-    build: () => createElement(LazyRatesSection),
+    load: lazySection(
+      () => import('./components/rates-section'),
+      'RatesSection'
+    ),
   },
   {
     id: 'allowlist',
     title: 'settings.proxyModels.allowlist.title',
     description: 'settings.proxyModels.allowlist.description',
-    build: () => createElement(LazyAllowlistSection),
+    load: lazySection(
+      () => import('./components/allowlist-section'),
+      'AllowlistSection'
+    ),
   },
   {
     id: 'catalog-sources',
     title: 'settings.proxyModels.catalogSources.title',
     description: 'settings.proxyModels.catalogSources.description',
-    build: () => createElement(LazyCatalogSourcesSection),
+    load: lazySection(
+      () => import('./components/catalog-sources-section'),
+      'CatalogSourcesSection'
+    ),
   },
 ] as const
 
-type ProxyModelsSectionId = (typeof PROXY_MODELS_SECTIONS)[number]['id']
-
-const registry = createSectionRegistry<ProxyModelsSectionId>({
-  sections: PROXY_MODELS_SECTIONS,
-  defaultSection: 'proxy-transport',
-  basePath: '/settings/proxy-models',
-})
-
-export const proxyModelsSubarea: SettingsSubarea = {
+export const proxyModelsSubarea = createSettingsSubarea({
   id: 'proxy-models',
   title: 'settings.subareas.proxyModels',
   description: 'settings.subareas.proxyModels.description',
   icon: Boxes,
   basePath: '/settings/proxy-models',
-  defaultSection: registry.defaultSection,
-  sectionIds: registry.sectionIds,
-  getSectionNavItems: registry.getSectionNavItems,
-  getSectionContent: (sectionId) =>
-    registry.getSectionContent(sectionId as ProxyModelsSectionId),
-  getSectionMeta: (sectionId) =>
-    registry.getSectionMeta(sectionId as ProxyModelsSectionId),
-}
+  defaultSection: 'proxy-transport',
+  sections: PROXY_MODELS_SECTIONS,
+})
