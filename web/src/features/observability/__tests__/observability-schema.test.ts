@@ -42,4 +42,33 @@ describe('observabilitySearchSchema', () => {
       observabilitySearchSchema.parse({ section: 'proxy-logs' }).section
     ).toBe('overview')
   })
+
+  it('parses flow exploration params (period, metric, failedOnly) and tolerates malformed values', () => {
+    const valid = observabilitySearchSchema.parse({
+      section: 'flow',
+      period: '30d',
+      metric: 'cost',
+      failedOnly: 'true',
+    })
+    expect(valid).toEqual({
+      section: 'flow',
+      period: '30d',
+      metric: 'cost',
+      failedOnly: true,
+    })
+
+    expect(
+      observabilitySearchSchema.parse({
+        section: 'flow',
+        period: 'bogus',
+        metric: 123,
+        failedOnly: ['nope'],
+      })
+    ).toEqual({
+      section: 'flow',
+      period: undefined,
+      metric: undefined,
+      failedOnly: undefined,
+    })
+  })
 })

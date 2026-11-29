@@ -205,7 +205,11 @@ export function UpstreamHealthPanel({
                 {sites.map((site) => {
                   const avgLatency =
                     site.totalRequests > 0 && site.averageLatencyMs != null
-                      ? `${formatInt(Math.round(site.averageLatencyMs), locale)} ms`
+                      ? formatLatency(site.averageLatencyMs, {
+                          autoSeconds: true,
+                          secondsDigits: 1,
+                          spaced: true,
+                        })
                       : '—'
                   const avgFirstByte =
                     site.totalRequests > 0 && site.averageFirstByteMs != null

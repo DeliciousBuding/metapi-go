@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
@@ -45,34 +46,70 @@ export function RealtimeSparkline({
   points: RealtimeOpsSamplePoint[]
 }) {
   const { t } = useTranslation()
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   const max = Math.max(1, ...points.map((point) => point.qps))
   const bars =
     points.length > 0
       ? points
       : Array.from({ length: SPARK_BARS }, () => IDLE_SPARK_POINT)
   const latestHealth = sparkHealthFor(points.at(-1) ?? IDLE_SPARK_POINT)
+  const activePoint =
+    hoveredIndex !== null && hoveredIndex < bars.length
+      ? bars[hoveredIndex]
+      : null
+  const secondsAgo =
+    hoveredIndex !== null && hoveredIndex < bars.length
+      ? bars.length - 1 - hoveredIndex
+      : null
 
   return (
-    <div
-      role='img'
-      aria-label={t(SPARK_HEALTH_LABEL_KEY[latestHealth])}
-      className='flex h-16 w-full items-end gap-px'
-    >
-      {bars.map((point, index) => {
-        const ratio = Math.max(0.04, point.qps / max)
-        const health = sparkHealthFor(point)
-        return (
-          <div
-            // oxlint-disable-next-line react/no-array-index-key -- each bar is a fixed plot position in a sliding window
-            key={index}
-            className={cn(
-              'min-w-0 flex-1 rounded-sm',
-              SPARK_HEALTH_TONE[health]
-            )}
-            style={{ height: `${ratio * 100}%` }}
-          />
-        )
-      })}
+    <div className='space-y-1.5'>
+      <div
+        role='img'
+        aria-label={t(SPARK_HEALTH_LABEL_KEY[latestHealth])}
+        onMouseLeave={() => setHoveredIndex(null)}
+        className='flex h-16 w-full items-end gap-px'
+      >
+        {bars.map((point, index) => {
+          const ratio = Math.max(0.04, point.qps / max)
+          const health = sparkHealthFor(point)
+          const isHovered = hoveredIndex === index
+          return (
+            <div
+              // oxlint-disable-next-line react/no-array-index-key -- each bar is a fixed plot position in a sliding window
+              key={index}
+              onMouseEnter={() => setHoveredIndex(index)}
+              className='flex h-full min-w-0 flex-1 items-end'
+            >
+              <div
+                className={cn(
+                  'w-full rounded-sm transition-opacity',
+                  SPARK_HEALTH_TONE[health],
+                  hoveredIndex !== null && !isHovered && 'opacity-45',
+                  isHovered && 'ring-foreground/40 ring-1'
+                )}
+                style={{ height: `${ratio * 100}%` }}
+              />
+            </div>
+          )
+        })}
+      </div>
+      <div
+        aria-live='polite'
+        data-testid='realtime-sparkline-readout'
+        className='text-muted-foreground flex h-4 items-center justify-between text-xs tabular-nums'
+      >
+        {activePoint && secondsAgo !== null ? (
+          <>
+            <span>{secondsAgo === 0 ? '0s' : `-${secondsAgo}s`}</span>
+            <span>
+              {`${activePoint.qps} ${t('dashboard.availability.realtime.metricQps')} · ${(activePoint.successRate * 100).toFixed(1)}% ${t('dashboard.availability.realtime.metricSuccess')}`}
+            </span>
+          </>
+        ) : (
+          <span>{t(SPARK_HEALTH_LABEL_KEY[latestHealth])}</span>
+        )}
+      </div>
     </div>
   )
 }

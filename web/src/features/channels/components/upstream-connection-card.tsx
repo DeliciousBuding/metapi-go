@@ -9,7 +9,6 @@ import type {
   ImportedUpstream,
 } from '@/lib/api/imported-upstreams'
 
-import { memberProtocols } from '../lib/upstream-config'
 import {
   connectionReadiness,
   type UpstreamDetailTab,
@@ -43,6 +42,11 @@ export function UpstreamConnectionCard(props: {
       (mask, member) => mask | member.protocols,
       0
     ),
+    protocolOrder:
+      props.members.length > 0 &&
+      props.members.every((member) => (member.protocolOrder?.length ?? 0) > 0)
+        ? props.members.flatMap((member) => member.protocolOrder ?? [])
+        : undefined,
   })
   const steps = [
     {
@@ -127,15 +131,6 @@ export function UpstreamConnectionCard(props: {
         )}
       </div>
       <ProtocolReachabilityPills configured={configuredProtocols} />
-      <div className='text-muted-foreground text-2xs space-y-0.5'>
-        {[...new Set(props.members.map(memberProtocols))]
-          .slice(0, 2)
-          .map((protocols) => (
-            <p key={protocols} className='truncate' title={protocols}>
-              {protocols}
-            </p>
-          ))}
-      </div>
       <div className='mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-2.5'>
         <p className='text-muted-foreground text-xs' role='status'>
           {t(`channels.visual.readiness.${readiness}`)}

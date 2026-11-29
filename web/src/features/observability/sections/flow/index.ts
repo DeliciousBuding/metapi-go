@@ -1,1 +1,1 @@
-export { FlowSection } from './flow-section'
+export { FlowSection, type FlowUrlState } from './flow-section'

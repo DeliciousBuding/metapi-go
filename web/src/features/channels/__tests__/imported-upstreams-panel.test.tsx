@@ -127,10 +127,28 @@ describe('imported upstream inventory', () => {
     ).toHaveAttribute('aria-selected', 'true')
     expect(state.credentials).toHaveBeenCalledWith(4)
   })
-  it('shows source models and authorized protocols without credentials', async () => {
+  it('shows source models and authorized protocol reachability pills without credentials', async () => {
     mount()
     expect(await screen.findByText('Example channel')).toBeInTheDocument()
-    expect(screen.getByText('Chat → Responses → Messages')).toBeInTheDocument()
+    expect(screen.getByLabelText('Chat: Configured')).toHaveAttribute(
+      'data-reachability',
+      'native'
+    )
+    expect(screen.getByLabelText('Responses: Configured')).toHaveAttribute(
+      'data-reachability',
+      'native'
+    )
+    expect(screen.getByLabelText('Messages: Configured')).toHaveAttribute(
+      'data-reachability',
+      'native'
+    )
+    expect(screen.getByLabelText('Gemini: Gemini → Chat')).toHaveAttribute(
+      'data-reachability',
+      'direct_bridge'
+    )
+    expect(
+      screen.queryByText('Chat → Responses → Messages')
+    ).not.toBeInTheDocument()
     expect(screen.getByText('gpt-6-sol')).toBeInTheDocument()
     expect(screen.getByRole('region')).toHaveAttribute('tabindex', '0')
   })
@@ -201,10 +219,20 @@ describe('imported upstream inventory', () => {
     data.members[0].protocolOrder = [8, 4]
     state.get.mockResolvedValue(data)
     mount()
-    expect(await screen.findByText('Messages → Responses')).toBeInTheDocument()
     expect(
-      screen.queryByText('Chat → Responses → Messages → Gemini')
-    ).not.toBeInTheDocument()
+      await screen.findByLabelText('Messages: Configured')
+    ).toHaveAttribute('data-reachability', 'native')
+    expect(screen.getByLabelText('Responses: Configured')).toHaveAttribute(
+      'data-reachability',
+      'native'
+    )
+    expect(screen.getByLabelText('Chat: Chat → Responses')).toHaveAttribute(
+      'data-reachability',
+      'direct_bridge'
+    )
+    expect(
+      screen.getByLabelText('Gemini: Gemini → Chat → Responses')
+    ).toHaveAttribute('data-reachability', 'multi_hop_bridge')
   })
   it('keeps the previous enabled state when a write fails', async () => {
     state.patch.mockRejectedValue(new Error('fixture write failed'))

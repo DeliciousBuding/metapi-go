@@ -32,12 +32,13 @@ type FlowLink = {
   totalTokens: number
   totalCost: number
   metricValue: number
+  share: number
   colorVar: string
   /** Underlying edges that traverse this pair (used for selection highlighting). */
   edgeKeys: Set<string>
 }
 
-type FlowGraph = {
+export type FlowGraph = {
   keys: FlowNode[]
   models: FlowNode[]
   upstreams: FlowNode[]
@@ -47,13 +48,30 @@ type FlowGraph = {
   nodeToEdgeKeys: Map<string, Set<string>>
 }
 
-const CHART_VARS = [
-  'var(--chart-1)',
-  'var(--chart-2)',
-  'var(--chart-3)',
-  'var(--chart-4)',
-  'var(--chart-5)',
-] as const
+export type PeerPathSummary = {
+  id: string
+  counterpartLabel: string
+  counterpartColumn: FlowColumn
+  requests: number
+  failedCount: number
+  totalTokens: number
+  totalCost: number
+  metricValue: number
+  share: number
+}
+
+// Restrained semantic colors per column instead of a 5-hue rainbow modulo
+// cycle across all three columns: normal flows read as cohesive structural
+// weight (opacity scales with share), while failed paths stand out in
+// `--destructive`.
+const COLUMN_COLOR_VAR: Record<FlowColumn, string> = {
+  key: 'var(--chart-1)',
+  model: 'var(--chart-2)',
+  upstream: 'var(--chart-1)',
+}
+
+const HEALTHY_LINK_COLOR = 'var(--chart-1)'
+const FAILED_LINK_COLOR = 'var(--destructive)'
 
 function safeNonNeg(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -170,7 +188,7 @@ export function buildFlowGraph(
         totalCost: cost,
         metricValue: value,
         share: 0,
-        colorVar: CHART_VARS[0],
+        colorVar: COLUMN_COLOR_VAR.key,
         downstreamKeyId: edge.downstreamKeyId,
       })
     }
@@ -195,7 +213,7 @@ export function buildFlowGraph(
         totalCost: cost,
         metricValue: value,
         share: 0,
-        colorVar: CHART_VARS[1],
+        colorVar: COLUMN_COLOR_VAR.model,
         model: modelName || undefined,
       })
     }
@@ -235,7 +253,7 @@ export function buildFlowGraph(
         totalCost: cost,
         metricValue: value,
         share: 0,
-        colorVar: CHART_VARS[2],
+        colorVar: COLUMN_COLOR_VAR.upstream,
         siteId: edge.siteId,
         channelId: edge.channelId,
       })
@@ -267,7 +285,8 @@ export function buildFlowGraph(
           totalTokens: tokens,
           totalCost: cost,
           metricValue: value,
-          colorVar: CHART_VARS[0],
+          share: 0,
+          colorVar: HEALTHY_LINK_COLOR,
           edgeKeys: new Set([edgeKey]),
         })
       }
@@ -288,8 +307,11 @@ export function buildFlowGraph(
       totalMetric > 0
         ? totalMetric
         : nodes.reduce((sum, item) => sum + item.requests, 0)
-    nodes.forEach((node, idx) => {
-      node.colorVar = CHART_VARS[idx % CHART_VARS.length]
+    nodes.forEach((node) => {
+      node.colorVar =
+        node.failedCount > 0 && node.failedCount >= node.requests
+          ? FAILED_LINK_COLOR
+          : COLUMN_COLOR_VAR[node.column]
       node.share =
         denom > 0
           ? (totalMetric > 0 ? node.metricValue : node.requests) / denom
@@ -302,18 +324,20 @@ export function buildFlowGraph(
   const models = sortAndColor([...modelMap.values()])
   const upstreams = sortAndColor([...upstreamMap.values()])
 
-  const colorByNodeId = new Map<string, string>()
-  for (const node of [...keys, ...models, ...upstreams]) {
-    colorByNodeId.set(node.id, node.colorVar)
-  }
+  const totalRequests = keys.reduce((sum, item) => sum + item.requests, 0)
+  const linkDenom = totalMetric > 0 ? totalMetric : totalRequests
 
-  const links = [...linkMap.values()].map((link) => ({
-    ...link,
-    colorVar:
-      link.stage === 'key-to-model'
-        ? (colorByNodeId.get(link.sourceId) ?? CHART_VARS[0])
-        : (colorByNodeId.get(link.targetId) ?? CHART_VARS[1]),
-  }))
+  const links = [...linkMap.values()].map((link) => {
+    const share =
+      linkDenom > 0
+        ? (totalMetric > 0 ? link.metricValue : link.requests) / linkDenom
+        : 0
+    return {
+      ...link,
+      share,
+      colorVar: link.failedCount > 0 ? FAILED_LINK_COLOR : HEALTHY_LINK_COLOR,
+    }
+  })
   links.sort((a, b) => b.metricValue - a.metricValue || b.requests - a.requests)
 
   return {
@@ -329,29 +353,29 @@ export function buildFlowGraph(
 
 export function resolveSelectionHighlight(
   graph: FlowGraph,
-  selectedNodeId: string | null
+  activeNodeId: string | null
 ): {
   highlightedNodes: Set<string> | null
   highlightedLinks: Set<string> | null
   matchingEdgeCount: number
 } {
-  if (!selectedNodeId) {
+  if (!activeNodeId) {
     return {
       highlightedNodes: null,
       highlightedLinks: null,
       matchingEdgeCount: graph.edgeToNodeIds.size,
     }
   }
-  const activeEdges = graph.nodeToEdgeKeys.get(selectedNodeId)
+  const activeEdges = graph.nodeToEdgeKeys.get(activeNodeId)
   if (!activeEdges || activeEdges.size === 0) {
     return {
-      highlightedNodes: new Set([selectedNodeId]),
+      highlightedNodes: new Set([activeNodeId]),
       highlightedLinks: new Set(),
       matchingEdgeCount: 0,
     }
   }
 
-  const highlightedNodes = new Set<string>([selectedNodeId])
+  const highlightedNodes = new Set<string>([activeNodeId])
   for (const edgeKey of activeEdges) {
     const triple = graph.edgeToNodeIds.get(edgeKey)
     if (!triple) continue
@@ -375,4 +399,56 @@ export function resolveSelectionHighlight(
     highlightedLinks,
     matchingEdgeCount: activeEdges.size,
   }
+}
+
+/**
+ * Top connected peer links for a locked node so operators can inspect the
+ * highest-volume counterparts without leaving the topology card.
+ */
+export function resolveTopPeerPaths(
+  graph: FlowGraph,
+  selectedNode: FlowNode | null,
+  limit = 4
+): PeerPathSummary[] {
+  if (!selectedNode) return []
+  const nodeById = new Map<string, FlowNode>()
+  for (const node of [...graph.keys, ...graph.models, ...graph.upstreams]) {
+    nodeById.set(node.id, node)
+  }
+
+  const denom =
+    selectedNode.metricValue > 0
+      ? selectedNode.metricValue
+      : selectedNode.requests
+
+  return graph.links
+    .filter(
+      (link) =>
+        link.sourceId === selectedNode.id || link.targetId === selectedNode.id
+    )
+    .map((link) => {
+      const peerId =
+        link.sourceId === selectedNode.id ? link.targetId : link.sourceId
+      const peer = nodeById.get(peerId)
+      if (!peer) return null
+      const peerLabel = peer.sublabel
+        ? `${peer.label} ${peer.sublabel}`
+        : peer.label
+      const numer =
+        selectedNode.metricValue > 0 ? link.metricValue : link.requests
+      return {
+        id: link.id,
+        counterpartLabel: peerLabel,
+        counterpartColumn: peer.column,
+        requests: link.requests,
+        failedCount: link.failedCount,
+        totalTokens: link.totalTokens,
+        totalCost: link.totalCost,
+        metricValue: link.metricValue,
+        share: denom > 0 ? numer / denom : 0,
+      }
+    })
+    .filter((item): item is PeerPathSummary => item !== null)
+    .sort((a, b) => b.metricValue - a.metricValue || b.requests - a.requests)
+    .slice(0, limit)
 }

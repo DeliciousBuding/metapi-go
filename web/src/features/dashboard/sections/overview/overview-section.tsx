@@ -7,6 +7,10 @@ import { useTranslation } from 'react-i18next'
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
 import { QuietRefreshStatus } from '@/components/common/quiet-refresh-status'
 import { Button } from '@/components/ui/button'
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/ui/segmented-control'
 import { useDelayedSpin } from '@/hooks/use-quiet-refresh'
 import { api, type OverviewPeriod } from '@/lib/api'
 import { formatCurrency, formatInt } from '@/lib/format'
@@ -84,24 +88,21 @@ export function OverviewSection() {
         upstreamChannelCount={data?.upstreamChannelCount ?? undefined}
       />
       <div className='flex min-w-0 flex-wrap items-center gap-2'>
-        <div
-          role='group'
+        <SegmentedControl
           aria-label={t('dashboard.operations.rangeLabel')}
-          className='bg-muted grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-lg p-1 sm:flex-none'
+          className='grid min-w-0 flex-1 grid-cols-4 sm:inline-flex sm:flex-none'
         >
           {PERIODS.map((value) => (
-            <Button
+            <SegmentedControlItem
               key={value}
-              size='sm'
-              variant={period === value ? 'secondary' : 'ghost'}
-              aria-pressed={period === value}
+              active={period === value}
               onClick={() => selectPeriod(value)}
-              className='h-auto min-h-8 min-w-0 shrink px-1.5 py-1 text-xs leading-tight whitespace-normal sm:px-3 sm:text-sm sm:leading-5'
+              className='h-auto min-w-0 shrink px-1.5 whitespace-normal sm:px-3 sm:whitespace-nowrap'
             >
               {t(`dashboard.operations.period.${value}`)}
-            </Button>
+            </SegmentedControlItem>
           ))}
-        </div>
+        </SegmentedControl>
         <Button
           variant='outline'
           size='icon'

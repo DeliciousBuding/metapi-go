@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Inbox, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { SoftToneDot, type SoftTone } from '@/components/common/soft-tone-badge'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
@@ -20,18 +21,26 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { toBcp47 } from '@/i18n/languages'
 import {
+  acknowledgeAttentionItem,
   attentionLabel,
   attentionQuery,
   attentionTone,
   mergeAttentionItems,
+  type AttentionItem,
 } from '@/lib/attention'
 import { formatAbsoluteDateTime, formatRelativeTime } from '@/lib/format'
-import { cn } from '@/lib/utils'
 
 import { resolveAttentionTarget } from './attention-target'
 
+const SEVERITY_TO_SOFT_TONE: Record<AttentionItem['severity'], SoftTone> = {
+  critical: 'destructive',
+  warning: 'warning',
+  info: 'info',
+}
+
 export function AttentionPanel() {
   const { t, i18n } = useTranslation()
+  const queryClient = useQueryClient()
   const locale = toBcp47(i18n.language || 'en')
   const { data, isLoading, isError } = useQuery({
     ...attentionQuery(),
@@ -74,9 +83,10 @@ export function AttentionPanel() {
       )
     }
     return (
-      <ul className='space-y-2'>
+      <ul className='divide-border divide-y'>
         {mergeAttentionItems(items).map(({ key, item, count }) => {
           const tone = attentionTone[item.severity] ?? attentionTone.info
+          const softTone = SEVERITY_TO_SOFT_TONE[item.severity] ?? 'info'
           const label = t(
             `dashboard.availability.monitors.severity.${item.severity}`
           )
@@ -86,13 +96,13 @@ export function AttentionPanel() {
           // plain text — never a dead anchor.
           const targetLocation = resolveAttentionTarget(item.target)
           return (
-            <li key={key} className='flex items-start gap-3'>
-              <div className='mt-1 flex shrink-0 items-center gap-1'>
+            <li
+              key={key}
+              className='flex items-start gap-3 py-2 first:pt-0 last:pb-0'
+            >
+              <div className='mt-0.5 flex shrink-0 items-center gap-1'>
                 <Badge variant={tone.variant}>
-                  <span
-                    aria-hidden='true'
-                    className={cn('size-1.5 rounded-full', tone.dot)}
-                  />
+                  <SoftToneDot tone={softTone} />
                   {label}
                 </Badge>
                 {count > 1 ? (
@@ -110,13 +120,17 @@ export function AttentionPanel() {
                 {targetLocation ? (
                   <Link
                     {...targetLocation}
-                    className='block truncate text-sm hover:underline'
+                    onClick={() => acknowledgeAttentionItem(queryClient, item)}
+                    className='hover:text-primary block text-sm leading-5 break-words hover:underline'
                     title={itemLabel}
                   >
                     {itemLabel}
                   </Link>
                 ) : (
-                  <span className='block truncate text-sm' title={itemLabel}>
+                  <span
+                    className='block text-sm leading-5 break-words'
+                    title={itemLabel}
+                  >
                     {itemLabel}
                   </span>
                 )}

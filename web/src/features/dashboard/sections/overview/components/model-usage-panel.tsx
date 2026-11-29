@@ -55,70 +55,91 @@ export function ModelUsagePanel({
             {t('dashboard.overviewInsights.unavailable')}
           </p>
         )}
-        {!query.error && !unavailable && data && (
-          <>
-            <dl className='border-border mb-2 grid grid-cols-3 gap-3 border-b pb-3'>
-              {[
-                [
-                  'estimatedCost',
-                  formatCurrency(data.summary.totalCost, { locale }),
-                ],
-                ['calls', formatInt(data.summary.totalCount, locale)],
-                ['tokens', formatInt(data.summary.totalTokensAll, locale)],
-              ].map(([key, value]) => (
-                <div key={key}>
-                  <dt className='text-muted-foreground text-xs'>
-                    {t(`dashboard.overviewInsights.${key}`)}
-                  </dt>
-                  <dd className='mt-1 font-semibold tabular-nums'>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            {data.models.length === 0 && (
-              <p className='text-muted-foreground py-3 text-sm'>
-                {t('dashboard.overviewInsights.modelEmpty')}
-              </p>
-            )}
-            <ul className='divide-border divide-y'>
-              {data.models.map((item) => (
-                <li
-                  key={item.model}
-                  className='flex items-center gap-3 py-2.5 text-sm'
-                >
-                  <span className='min-w-0 flex-1 truncate' title={item.model}>
-                    {item.model && item.model !== 'other' ? (
-                      <Link
-                        to='/proxy-logs'
-                        search={{ q: item.model, ...data.window }}
-                        className='hover:text-primary hover:underline'
+        {!query.error &&
+          !unavailable &&
+          data &&
+          (data.models.length === 0 ? (
+            <p className='text-muted-foreground py-3 text-sm'>
+              {t('dashboard.overviewInsights.modelEmpty')}
+            </p>
+          ) : (
+            (() => {
+              const totalCost = data.models.reduce(
+                (sum, item) => sum + Math.max(0, item.cost),
+                0
+              )
+              const totalCalls = data.models.reduce(
+                (sum, item) => sum + Math.max(0, item.calls),
+                0
+              )
+              return (
+                <ul className='divide-border divide-y'>
+                  {data.models.map((item) => {
+                    let ratio = 0
+                    if (totalCost > 0) {
+                      ratio = Math.max(0, item.cost) / totalCost
+                    } else if (totalCalls > 0) {
+                      ratio = Math.max(0, item.calls) / totalCalls
+                    }
+                    const barWidth = `${Math.max(ratio > 0 ? 3 : 0, Math.round(ratio * 100))}%`
+                    return (
+                      <li
+                        key={item.model}
+                        className='space-y-1.5 py-2.5 text-sm'
                       >
-                        <ModelPill model={item.model} variant='inline' />
-                      </Link>
-                    ) : (
-                      <span>
-                        {item.model === 'other'
-                          ? t('dashboard.overviewInsights.otherModels')
-                          : item.model}
-                      </span>
-                    )}
-                  </span>
-                  <span className='text-muted-foreground shrink-0 text-xs tabular-nums'>
-                    {t('dashboard.overviewInsights.callCount', {
-                      count: item.calls,
-                      value: formatInt(item.calls, locale),
-                    })}
-                  </span>
-                  <span className='w-20 shrink-0 text-right font-medium tabular-nums'>
-                    {formatCurrency(item.cost, {
-                      locale,
-                      fractionDigits: 4,
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+                        <div className='flex items-center gap-3'>
+                          <span
+                            className='min-w-0 flex-1 truncate'
+                            title={item.model}
+                          >
+                            {item.model && item.model !== 'other' ? (
+                              <Link
+                                to='/proxy-logs'
+                                search={{ q: item.model, ...data.window }}
+                                className='hover:text-primary hover:underline'
+                              >
+                                <ModelPill
+                                  model={item.model}
+                                  variant='inline'
+                                />
+                              </Link>
+                            ) : (
+                              <span>
+                                {item.model === 'other'
+                                  ? t('dashboard.overviewInsights.otherModels')
+                                  : item.model}
+                              </span>
+                            )}
+                          </span>
+                          <span className='text-muted-foreground shrink-0 text-xs tabular-nums'>
+                            {t('dashboard.overviewInsights.callCount', {
+                              count: item.calls,
+                              value: formatInt(item.calls, locale),
+                            })}
+                          </span>
+                          <span className='w-20 shrink-0 text-right font-medium tabular-nums'>
+                            {formatCurrency(item.cost, {
+                              locale,
+                              fractionDigits: 4,
+                            })}
+                          </span>
+                        </div>
+                        <div
+                          aria-hidden='true'
+                          className='bg-muted/60 h-[2px] w-full overflow-hidden rounded-full'
+                        >
+                          <div
+                            className='bg-primary/25 h-full rounded-full'
+                            style={{ width: barWidth }}
+                          />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )
+            })()
+          ))}
       </CardContent>
     </Card>
   )

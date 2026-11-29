@@ -184,12 +184,69 @@ describe('FlowSection', () => {
       '$1.8000'
     )
 
-    // Toggle failed-only hides clean staging-bot path
+    // Toggle failed-only hides clean staging-bot path AND updates top summary strip honestly
     fireEvent.click(screen.getByRole('switch', { name: 'Failed paths only' }))
     expect(
       screen.queryByRole('button', { name: /staging-bot/ })
     ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /prod-app/ })).toBeInTheDocument()
+    // Filtered summary reflects only prod-app (100 requests, $1.8000), not global 150 / $2.3456
+    expect(screen.queryByText('$2.3456')).not.toBeInTheDocument()
+    expect(screen.getAllByText('$1.8000').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('syncs period/metric/failedOnly through URL controller callbacks and previews hovered nodes', () => {
+    mocks.useTrafficFlow.mockReturnValue({
+      data: SAMPLE_FLOW,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+    const onUrlStateChange = vi.fn()
+
+    render(
+      <FlowSection
+        urlState={{ period: '7d', metric: 'tokens', failedOnly: false }}
+        onUrlStateChange={onUrlStateChange}
+      />
+    )
+
+    expect(mocks.useTrafficFlow).toHaveBeenCalledWith({
+      period: '7d',
+      topN: 20,
+    })
+    expect(screen.getByRole('button', { name: 'Last 7 days' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Tokens' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    // Hover previews path isolation without locking selection
+    const keyButton = screen.getByRole('button', { name: /prod-app/ })
+    const otherKeyButton = screen.getByRole('button', { name: /staging-bot/ })
+    fireEvent.mouseEnter(keyButton)
+    expect(otherKeyButton).toHaveClass('opacity-35')
+    fireEvent.mouseLeave(keyButton)
+    expect(otherKeyButton).not.toHaveClass('opacity-35')
+
+    // Click locks node and surfaces top peer paths in the detail bar
+    fireEvent.click(keyButton)
+    const actionBar = screen.getByRole('region', {
+      name: 'Selected flow path actions',
+    })
+    expect(within(actionBar).getByText('gpt-5.5')).toBeInTheDocument()
+
+    // Filter changes emit URL patches
+    fireEvent.click(screen.getByRole('button', { name: 'Last 30 days' }))
+    expect(onUrlStateChange).toHaveBeenCalledWith({ period: '30d' })
+    fireEvent.click(screen.getByRole('button', { name: 'Estimated cost' }))
+    expect(onUrlStateChange).toHaveBeenCalledWith({ metric: 'cost' })
+    fireEvent.click(screen.getByRole('switch', { name: 'Failed paths only' }))
+    expect(onUrlStateChange).toHaveBeenCalledWith({ failedOnly: true })
   })
 
   it('distinguishes empty state from error state', () => {

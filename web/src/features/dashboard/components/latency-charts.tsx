@@ -18,16 +18,15 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart'
+import { formatInt } from '@/lib/format'
 
 import {
+  formatCompactCount,
+  formatLatencyAxis,
   useDateTickFormatter,
   useDateTooltipFormatter,
 } from './chart-axis-formatters'
 import { chartColor, pivotLatencyTrend } from './chart-series'
-
-const LATENCY_HISTOGRAM_CONFIG: ChartConfig = {
-  count: { label: '', color: chartColor(0) },
-}
 
 /** Request count by latency bucket — single-series bar chart (7d). */
 export function LatencyHistogramChart({
@@ -36,9 +35,18 @@ export function LatencyHistogramChart({
   data: Array<{ label: string; count: number }>
 }) {
   const { t } = useTranslation()
+  const config = useMemo<ChartConfig>(
+    () => ({
+      count: {
+        label: t('dashboard.chartSummary.callsColumn'),
+        color: chartColor(0),
+      },
+    }),
+    [t]
+  )
   return (
     <ChartContainer
-      config={LATENCY_HISTOGRAM_CONFIG}
+      config={config}
       className='h-full w-full'
       aria-label={t('dashboard.charts.latencyHistogramTitle')}
     >
@@ -51,8 +59,24 @@ export function LatencyHistogramChart({
           width={56}
           tickMargin={4}
           allowDecimals={false}
+          tickFormatter={formatCompactCount}
         />
-        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              formatter={(value) => (
+                <div className='flex w-full items-center justify-between gap-4'>
+                  <span className='text-muted-foreground'>
+                    {t('dashboard.chartSummary.callsColumn')}
+                  </span>
+                  <span className='font-medium tabular-nums'>
+                    {formatInt(Number(value))}
+                  </span>
+                </div>
+              )}
+            />
+          }
+        />
         <Bar
           dataKey='count'
           fill='var(--color-count)'
@@ -79,6 +103,7 @@ export function LatencyTrendChart({
     () => pivotLatencyTrend(data, avgLabel, p95Label),
     [data, avgLabel, p95Label]
   )
+  const showSinglePointDot = rows.length <= 1 ? { r: 4 } : false
   const formatTick = useDateTickFormatter()
   const formatTooltipDate = useDateTooltipFormatter()
   const config = useMemo<ChartConfig>(
@@ -102,7 +127,13 @@ export function LatencyTrendChart({
           minTickGap={24}
           tickFormatter={formatTick}
         />
-        <YAxis axisLine={false} tickLine={false} width={56} tickMargin={4} />
+        <YAxis
+          axisLine={false}
+          tickLine={false}
+          width={56}
+          tickMargin={4}
+          tickFormatter={formatLatencyAxis}
+        />
         <ChartLegend
           content={<ChartLegendContent />}
           verticalAlign='bottom'
@@ -112,6 +143,16 @@ export function LatencyTrendChart({
           content={
             <ChartTooltipContent
               labelFormatter={(label) => formatTooltipDate(String(label))}
+              formatter={(value, name) => (
+                <div className='flex w-full items-center justify-between gap-4'>
+                  <span className='text-muted-foreground'>
+                    {name === 's0' ? avgLabel : p95Label}
+                  </span>
+                  <span className='font-medium tabular-nums'>
+                    {formatLatencyAxis(Number(value))}
+                  </span>
+                </div>
+              )}
             />
           }
         />
@@ -120,7 +161,7 @@ export function LatencyTrendChart({
           type='monotone'
           stroke='var(--color-s0)'
           strokeWidth={2}
-          dot={false}
+          dot={showSinglePointDot}
           isAnimationActive={false}
         />
         <Line
@@ -128,7 +169,7 @@ export function LatencyTrendChart({
           type='monotone'
           stroke='var(--color-s1)'
           strokeWidth={2}
-          dot={false}
+          dot={showSinglePointDot}
           isAnimationActive={false}
         />
       </LineChart>

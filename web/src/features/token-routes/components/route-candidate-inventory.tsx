@@ -5,6 +5,10 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/ui/segmented-control'
 import { useCooldownClock } from '@/hooks/use-cooldown-clock'
 import { api } from '@/lib/api'
 import { importedUpstreamsApi } from '@/lib/api/imported-upstreams'
@@ -146,19 +150,17 @@ export function RouteCandidateInventory({
       </p>
       {(candidates.length > 1 || search !== '' || filter !== 'all') && (
         <div className='space-y-2'>
-          <div
-            className='flex flex-wrap gap-1'
-            role='group'
+          <SegmentedControl
+            size='xs'
+            className='flex flex-wrap'
             aria-label={t('tokenRoutes.preview.inventory.filterLabel')}
           >
             {(['all', 'eligible', 'blocked', 'notEvaluated'] as const).map(
               (value) => (
-                <Button
+                <SegmentedControlItem
                   key={value}
-                  type='button'
                   size='xs'
-                  variant={filter === value ? 'secondary' : 'ghost'}
-                  aria-pressed={filter === value}
+                  active={filter === value}
                   onClick={() => {
                     setFilter(value)
                     setVisibleLimit(20)
@@ -167,10 +169,10 @@ export function RouteCandidateInventory({
                   {t(`tokenRoutes.preview.inventory.${value}`, {
                     count: counts[value],
                   })}
-                </Button>
+                </SegmentedControlItem>
               )
             )}
-          </div>
+          </SegmentedControl>
           <div className='relative'>
             <Search
               className='text-muted-foreground absolute top-2 left-2.5 size-4'

@@ -259,6 +259,11 @@ describe('OverviewSection model-probe scheduler card', () => {
 
     renderWithClient(<OverviewSection />)
 
+    // All scheduled tasks are healthy → panel starts collapsed; expand to reveal the table & trigger.
+    const expandButton = await screen.findByRole('button', { name: 'Expand' })
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(expandButton)
+
     const trigger = await screen.findByRole('button', {
       name: 'Run now',
     })

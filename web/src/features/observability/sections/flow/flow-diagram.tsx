@@ -14,6 +14,7 @@ type LineGeometry = {
   path: string
   strokeWidth: number
   colorVar: string
+  share: number
   hasFailure: boolean
 }
 
@@ -23,22 +24,29 @@ function computeLinkThickness(value: number, maxValue: number): number {
   return Number((1.5 + ratio * 6.5).toFixed(2))
 }
 
+function computeBaselineOpacity(share: number, hasFailure: boolean): number {
+  if (hasFailure) return Number((0.42 + Math.min(1, share) * 0.36).toFixed(2))
+  return Number((0.16 + Math.min(1, share) * 0.44).toFixed(2))
+}
+
 export function FlowDiagram({
   graph,
   highlight,
   selectedNodeId,
+  hoveredNodeId,
   metric,
   locale,
   onSelect,
-  failedOnly,
+  onHover,
 }: {
   graph: ReturnType<typeof buildFlowGraph>
   highlight: ReturnType<typeof resolveSelectionHighlight>
   selectedNodeId: string | null
+  hoveredNodeId: string | null
   metric: FlowMetric
   locale: string
   onSelect: (nodeId: string) => void
-  failedOnly: boolean
+  onHover: (nodeId: string | null) => void
 }) {
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLDivElement | null>(null)
@@ -99,6 +107,7 @@ export function FlowDiagram({
         path,
         strokeWidth: computeLinkThickness(value, maxLinkMetric),
         colorVar: link.colorVar,
+        share: link.share,
         hasFailure: link.failedCount > 0,
       })
     }
@@ -121,20 +130,24 @@ export function FlowDiagram({
     }
     return undefined
   }, [recomputeLines, graph])
+
   const panelProps = {
     metric,
     locale,
     selectedNodeId,
+    hoveredNodeId,
     onSelect,
+    onHover,
     highlightedNodes: highlight.highlightedNodes,
     registerRef: registerNodeRef,
   }
+
   return (
     <div
       ref={canvasRef}
       className='relative grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-16'
     >
-      {/* SVG Bézier connector layer (solid OKLCH stroke, no gradients) */}
+      {/* SVG Bézier connector layer (restrained semantic strokes, opacity scaled by share) */}
       {svgState.width > 0 && svgState.lines.length > 0 && (
         <svg
           aria-hidden='true'
@@ -146,20 +159,23 @@ export function FlowDiagram({
             const isHighlighted =
               highlight.highlightedLinks === null ||
               highlight.highlightedLinks.has(line.id)
-            let strokeOpacity = 0.28
+            let strokeOpacity = computeBaselineOpacity(
+              line.share,
+              line.hasFailure
+            )
             if (highlight.highlightedLinks !== null) {
-              strokeOpacity = isHighlighted ? 0.8 : 0.06
+              if (isHighlighted) {
+                strokeOpacity = line.hasFailure ? 0.88 : 0.78
+              } else {
+                strokeOpacity = 0.06
+              }
             }
             return (
               <path
                 key={line.id}
                 d={line.path}
                 fill='none'
-                stroke={
-                  line.hasFailure && failedOnly
-                    ? 'var(--destructive)'
-                    : line.colorVar
-                }
+                stroke={line.hasFailure ? 'var(--destructive)' : line.colorVar}
                 strokeWidth={line.strokeWidth}
                 strokeOpacity={strokeOpacity}
                 strokeLinecap='round'

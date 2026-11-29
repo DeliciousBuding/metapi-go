@@ -5,7 +5,6 @@ import { Cell, Pie, PieChart } from 'recharts'
 import { ModelPill } from '@/components/common/model-pill'
 import {
   ChartContainer,
-  ChartLegend,
   ChartTooltip,
   type ChartConfig,
 } from '@/components/ui/chart'
@@ -61,46 +60,6 @@ function DonutTooltip({
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-type DonutLegendPayload = {
-  value?: string | number
-  name?: string | number
-  color?: string
-  type?: string
-}
-
-function DonutLegend({
-  payload,
-  renderLabel,
-}: {
-  payload?: DonutLegendPayload[]
-  renderLabel?: (name: string) => ReactNode
-}) {
-  if (!payload?.length) {
-    return null
-  }
-  const items = payload.filter((item) => item.type !== 'none')
-  return (
-    <div className='flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-3 text-xs'>
-      {items.map((item, index) => (
-        <div
-          key={String(item.value ?? item.name ?? index)}
-          className='flex items-center gap-1.5'
-        >
-          <span
-            className='h-2 w-2 shrink-0 rounded-sm'
-            style={{ backgroundColor: item.color }}
-          />
-          <span className='text-muted-foreground'>
-            {renderLabel
-              ? renderLabel(String(item.value ?? item.name ?? ''))
-              : (item.value ?? item.name)}
-          </span>
-        </div>
-      ))}
     </div>
   )
 }
@@ -253,47 +212,63 @@ export function ModelCostChart({
     ],
   })
   return (
-    <ChartContainer
-      config={config}
-      className='h-full w-full'
-      aria-label={t('dashboard.charts.modelCostTitle')}
-    >
-      <PieChart>
-        <ChartLegend
-          content={
-            <DonutLegend
-              renderLabel={(name) => {
-                const row = data.find(
-                  (item) => (item.label || item.model) === name
-                )
-                return row?.model && row.model !== 'other' ? (
-                  <ModelPill model={row.model} label={name} variant='inline' />
-                ) : (
-                  name
-                )
-              }}
+    <div className='flex h-full min-h-0 flex-col gap-3 sm:flex-row sm:items-center'>
+      <ChartContainer
+        config={config}
+        className='h-[190px] w-full shrink-0 sm:h-full sm:w-[48%]'
+        aria-label={t('dashboard.charts.modelCostTitle')}
+      >
+        <PieChart>
+          <ChartTooltip content={<DonutTooltip render={render} />} />
+          <Pie
+            data={pieData}
+            dataKey='value'
+            nameKey='model'
+            innerRadius='62%'
+            outerRadius='85%'
+            paddingAngle={2}
+            stroke='var(--border)'
+            strokeWidth={1}
+            isAnimationActive={false}
+          >
+            {pieData.map((slice) => (
+              <Cell key={slice.key} fill={`var(--color-${slice.key})`} />
+            ))}
+          </Pie>
+        </PieChart>
+      </ChartContainer>
+      <ul
+        className='flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 text-xs'
+        tabIndex={0}
+        aria-label={t('dashboard.models.costDistribution.title')}
+      >
+        {pieData.map((slice, index) => (
+          <li key={slice.key} className='flex min-w-0 items-center gap-2'>
+            <span
+              className='h-2.5 w-2.5 shrink-0 rounded-sm'
+              style={{ backgroundColor: chartColor(index) }}
+              aria-hidden='true'
             />
-          }
-          verticalAlign='bottom'
-          height={36}
-        />
-        <ChartTooltip content={<DonutTooltip render={render} />} />
-        <Pie
-          data={pieData}
-          dataKey='value'
-          nameKey='model'
-          innerRadius='62%'
-          outerRadius='85%'
-          paddingAngle={2}
-          stroke='var(--border)'
-          strokeWidth={1}
-          isAnimationActive={false}
-        >
-          {pieData.map((slice) => (
-            <Cell key={slice.key} fill={`var(--color-${slice.key})`} />
-          ))}
-        </Pie>
-      </PieChart>
-    </ChartContainer>
+            <span className='min-w-0 flex-1 truncate' title={slice.model}>
+              {slice.rawModel && slice.rawModel !== 'other' ? (
+                <ModelPill
+                  model={slice.rawModel}
+                  label={slice.model}
+                  variant='inline'
+                />
+              ) : (
+                <span className='text-muted-foreground'>{slice.model}</span>
+              )}
+            </span>
+            <span className='text-muted-foreground shrink-0 tabular-nums'>
+              {percentOf(slice.value, total)}
+            </span>
+            <span className='shrink-0 font-medium tabular-nums'>
+              {formatChartCurrency(slice.value)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

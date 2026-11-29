@@ -80,7 +80,28 @@ describe('operator request metrics', () => {
     ).toHaveLength(1)
     const link = screen.getByRole('link', { name: /Request completion rate/ })
     expect(link.getAttribute('href')).toContain('view=requests')
+    expect(link.getAttribute('href')).toContain('requestStatus=upstream_failed')
     expect(link.getAttribute('href')).not.toContain('status=failed')
+  })
+  it('omits failed status filter when gateway completion rate has zero failures', async () => {
+    vi.mocked(api.getOverviewReport).mockResolvedValue(
+      reportFixture({
+        gatewayRequestSummary: {
+          totalCount: 5,
+          completedCount: 5,
+          failedCount: 0,
+          cancelledCount: 0,
+          rejectedCount: 0,
+          coverageStartedAt: '2026-10-16T00:00:00Z',
+        },
+        gatewayRequestPoints: [],
+      })
+    )
+    renderMetrics()
+    expect(await screen.findByText('100.0%')).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: /Request completion rate/ })
+    expect(link.getAttribute('href')).toContain('view=requests')
+    expect(link.getAttribute('href')).not.toContain('requestStatus=')
   })
   it('uses unfiltered aggregate counts and links failures to the exact fetched window', async () => {
     vi.mocked(api.getOverviewReport).mockResolvedValue(

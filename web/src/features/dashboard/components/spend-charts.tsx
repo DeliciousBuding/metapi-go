@@ -108,6 +108,7 @@ export function IncomeOutcomeChart({ data }: { data: IncomeOutcomePoint[] }) {
 export function SiteTrendChart({ data }: { data: SiteTrendPoint[] }) {
   const { t } = useTranslation()
   const { rows, sites } = useMemo(() => pivotSiteTrend(data), [data])
+  const showSinglePointDot = rows.length <= 1 ? { r: 4 } : false
   const formatCurrencyTick = useCurrencyAxisTicks(rows)
   const formatTick = useDateTickFormatter()
   const formatTooltipDate = useDateTooltipFormatter()
@@ -161,7 +162,7 @@ export function SiteTrendChart({ data }: { data: SiteTrendPoint[] }) {
               type='monotone'
               stroke={`var(--color-${key})`}
               strokeWidth={2}
-              dot={false}
+              dot={showSinglePointDot}
               isAnimationActive={false}
             />
           )

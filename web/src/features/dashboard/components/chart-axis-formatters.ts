@@ -2,8 +2,42 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { toBcp47 } from '@/i18n/languages'
+import { EM_DASH, formatLatency } from '@/lib/format'
 
 import { makeChartCurrencyAxisFormatter } from './charts-currency'
+
+/**
+ * Compact count formatter for chart Y-axes (`0`, `420`, `1.2K`, `3.4M`, `1.1B`)
+ * so high-volume request/token axes never clip against a fixed YAxis width.
+ */
+export function formatCompactCount(value: number): string {
+  if (!Number.isFinite(value)) return EM_DASH
+  const sign = value < 0 ? '-' : ''
+  const abs = Math.abs(value)
+  if (abs === 0) return '0'
+  if (abs >= 1_000_000_000) {
+    return `${sign}${(abs / 1_000_000_000).toFixed(1)}B`
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toFixed(1)}M`
+  }
+  if (abs >= 1_000) {
+    return `${sign}${(abs / 1_000).toFixed(1)}K`
+  }
+  return `${sign}${Math.round(abs)}`
+}
+
+/**
+ * Adaptive latency formatter for chart Y-axes and tooltips:
+ * `< 1000ms` → `450ms`, `>= 1000ms` → `1.2s` (or `12s` above 10s).
+ */
+export function formatLatencyAxis(value: number): string {
+  return formatLatency(value, {
+    autoSeconds: true,
+    secondsDigits: 1,
+    wholeSecondsThreshold: 10,
+  })
+}
 
 /**
  * Uniform currency tick formatter for one axis: the band is chosen once from
