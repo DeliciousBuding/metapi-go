@@ -123,6 +123,14 @@ func previewBackupImportTables(db *store.DB, tables map[string]json.RawMessage) 
 		}
 
 		preview := backupImportPreview{Rows: int64(len(rows))}
+		if len(rows) == 0 {
+			plan[table] = preview
+			continue
+		}
+		known, bools, err := tableColumns(db, table)
+		if err != nil {
+			return nil, err
+		}
 		pkCol := "id"
 		if table == "settings" {
 			pkCol = "key"
@@ -133,9 +141,15 @@ func previewBackupImportTables(db *store.DB, tables map[string]json.RawMessage) 
 		// PKs within the backup itself are dropped by ON CONFLICT DO NOTHING.
 		existing := map[string]bool{}
 		var pkVals []string
-		hasPKCol := false
 		for _, row := range rows {
-			if shouldSkipBackupImportRow(table, row) {
+			if len(row) == 0 {
+				continue
+			}
+			skip, err := prepareBackupRow(table, row, known, bools)
+			if err != nil {
+				return nil, err
+			}
+			if skip {
 				preview.SkippedRows++
 				continue
 			}
@@ -144,7 +158,6 @@ func previewBackupImportTables(db *store.DB, tables map[string]json.RawMessage) 
 				preview.ToInsert++
 				continue
 			}
-			hasPKCol = true
 			key := fmt.Sprintf("%v", rawVal)
 			if _, dup := existing[key]; dup {
 				preview.Duplicates++
@@ -155,7 +168,7 @@ func previewBackupImportTables(db *store.DB, tables map[string]json.RawMessage) 
 		}
 
 		// Query which PKs already exist in the target table.
-		if hasPKCol && len(pkVals) > 0 {
+		if len(pkVals) > 0 {
 			existingInDB := queryExistingPKs(db, table, pkCol, pkVals)
 			for _, key := range pkVals {
 				if existingInDB[key] {

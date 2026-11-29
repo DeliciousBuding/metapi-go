@@ -29,36 +29,18 @@ func importTableRowsWithConn(conn backupImportConn, table string, rows []map[str
 		if len(row) == 0 {
 			continue
 		}
-		if backupImportMaxColumnsPerRow > 0 && len(row) > backupImportMaxColumnsPerRow {
-			return 0, 0, backupImportClientError{
-				message: fmt.Sprintf("row has %d columns, exceeds limit %d", len(row), backupImportMaxColumnsPerRow),
-			}
+		skip, err := prepareBackupRow(table, row, knownColumns, boolColumns)
+		if err != nil {
+			return 0, 0, err
 		}
-		if shouldSkipBackupImportRow(table, row) {
+		if skip {
 			skipped++
 			continue
 		}
-		if err := validateBackupImportRow(table, row); err != nil {
-			return 0, 0, err
-		}
-
 		columns := make([]string, 0, len(row))
 		values := make([]any, 0, len(row))
 
 		for col, val := range row {
-			if !knownColumns[col] {
-				return 0, 0, backupImportClientError{message: fmt.Sprintf("unknown column for table %s; check the backup schema", table)}
-			}
-			if err := validateBackupImportCellValue(col, val); err != nil {
-				return 0, 0, err
-			}
-			if boolColumns[col] {
-				coerced, err := coerceBackupBoolCellValue(col, val)
-				if err != nil {
-					return 0, 0, err
-				}
-				val = coerced
-			}
 			columns = append(columns, col)
 			values = append(values, val)
 		}
@@ -98,6 +80,39 @@ func importTableRowsWithConn(conn backupImportConn, table string, rows []map[str
 	}
 
 	return imported, skipped, nil
+}
+
+// prepareBackupRow applies the same column and domain rules to preview and restore.
+// It normalizes valid legacy timestamps and SQLite boolean cells in the decoded row.
+func prepareBackupRow(table string, row map[string]any, knownColumns, boolColumns map[string]bool) (skip bool, err error) {
+	if backupImportMaxColumnsPerRow > 0 && len(row) > backupImportMaxColumnsPerRow {
+		return false, backupImportClientError{
+			message: fmt.Sprintf("row has %d columns, exceeds limit %d", len(row), backupImportMaxColumnsPerRow),
+		}
+	}
+	if shouldSkipBackupImportRow(table, row) {
+		return true, nil
+	}
+	if err := validateBackupImportRow(table, row); err != nil {
+		return false, err
+	}
+
+	for col, val := range row {
+		if !knownColumns[col] {
+			return false, backupImportClientError{message: fmt.Sprintf("unknown column for table %s; check the backup schema", table)}
+		}
+		if err := validateBackupImportCellValue(col, val); err != nil {
+			return false, err
+		}
+		if boolColumns[col] {
+			coerced, err := coerceBackupBoolCellValue(col, val)
+			if err != nil {
+				return false, err
+			}
+			row[col] = coerced
+		}
+	}
+	return false, nil
 }
 
 func tableColumns(conn backupImportConn, table string) (map[string]bool, map[string]bool, error) {

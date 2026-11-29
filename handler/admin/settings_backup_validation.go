@@ -62,7 +62,29 @@ func validateBackupImportRow(table string, row map[string]any) error {
 				return backupImportClientError{message: "invalid upstream association conditions"}
 			}
 		}
+	case "downstream_api_keys":
+		if raw := row["access_policy"]; raw != nil {
+			text, ok := raw.(string)
+			if !ok {
+				return backupImportClientError{message: "invalid downstream access policy"}
+			}
+			if _, err := store.ParseDownstreamAccessPolicy(text); err != nil {
+				return backupImportClientError{message: "invalid downstream access policy"}
+			}
+		}
 	case "upstream_channels":
+		if raw, present := row["rate_limit"]; present {
+			var limits store.DirectRateLimit
+			if limits.Scan(raw) != nil {
+				return backupImportClientError{message: "invalid upstream rate limits"}
+			}
+		}
+		if raw, present := row["stream_policy"]; present {
+			policy, ok := raw.(string)
+			if !ok || !store.ValidDirectStreamPolicy(policy) {
+				return backupImportClientError{message: "invalid upstream stream policy"}
+			}
+		}
 		if raw, present := row["request_config"]; present {
 			config := store.DirectRequestConfig{}
 			if err := config.Scan(raw); err != nil {

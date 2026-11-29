@@ -106,11 +106,11 @@ func TestPropertyInvalidBackupIsAtomic(t *testing.T) {
 			db := catalogTestDB(t, dialect, ":memory:")
 			execBackupFixture(t, db, `INSERT INTO sites (name,url,platform) VALUES ('original','https://original.invalid','openai')`)
 			rng := rand.New(rand.NewSource(1501))
-			for i := 0; i < 24; i++ {
+			for i := 0; i < 40; i++ {
 				candidate := map[string]any{"name": fmt.Sprintf("candidate-%d", i), "url": "https://example.invalid", "platform": "openai"}
 				tables := map[string]any{"sites": []any{candidate}}
 				envelope := map[string]any{"tables": tables}
-				switch i % 6 {
+				switch i % 10 {
 				case 0:
 					tables["sites"] = []any{candidate, map[string]any{"name": " ", "url": "https://example.invalid", "platform": "openai"}}
 				case 1:
@@ -123,17 +123,27 @@ func TestPropertyInvalidBackupIsAtomic(t *testing.T) {
 					envelope["metadata"] = map[string]any{"version": fmt.Sprintf("%d.0", 2+rng.Intn(900))}
 				case 5:
 					tables["upstream_group_items"] = []any{map[string]any{"association_conditions": fmt.Sprintf(`[{"priority":1,"protocolOrder":[1],"future%x":true}]`, rng.Uint32())}}
+				case 6:
+					tables["upstream_channels"] = []any{map[string]any{"rate_limit": fmt.Sprintf(`{"rpm":-%d}`, 1+rng.Intn(999))}}
+				case 7:
+					tables["upstream_channels"] = []any{map[string]any{"stream_policy": fmt.Sprintf("future%x", rng.Uint32())}}
+				case 8:
+					tables["upstream_channels"] = []any{map[string]any{"request_config": fmt.Sprintf(`{"future%x":true}`, rng.Uint32())}}
+				case 9:
+					tables["downstream_api_keys"] = []any{map[string]any{"name": "fixture", "key": "sk-fixture", "access_policy": fmt.Sprintf(`{"quota":{"requests":-%d,"period":{"type":"all_time"}}}`, 1+rng.Intn(999))}}
 				}
-				if (i/6)%2 == 0 {
+				if (i/10)%2 == 0 {
 					envelope = map[string]any{"data": envelope}
 				}
 				raw, err := json.Marshal(envelope)
 				if err != nil {
 					t.Fatal(err)
 				}
-				status, body := postBackupJSON(t, db, "/api/settings/backup/import", raw)
-				if status != http.StatusBadRequest {
-					t.Errorf("case %d: got %d %s, want 400", i, status, body)
+				for _, path := range []string{"/api/settings/backup/import/preview", "/api/settings/backup/import"} {
+					status, body := postBackupJSON(t, db, path, raw)
+					if status != http.StatusBadRequest {
+						t.Errorf("case %d %s: got %d %s, want 400", i, path, status, body)
+					}
 				}
 				if n := countBackupFixtureRows(t, db, `SELECT COUNT(*) FROM sites`); n != 1 {
 					t.Fatalf("case %d left %d sites after rejected import", i, n)
