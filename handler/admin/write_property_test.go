@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"encoding/json"
 	"fmt"
 	"math/rand"
 	"net/http/httptest"
@@ -23,13 +22,15 @@ func TestPropertyAdminWritesRejectInvalidInput(t *testing.T) {
 	for _, entry := range []request{{"POST", "/api/sites", validSite}, {"POST", "/api/downstream-keys", validKey}, {"PUT", "/api/settings/runtime", validSettings}, {"PATCH", "/api/imported-upstreams/members/1", `{"priority":1}`}} {
 		for i := 0; i < 12; i++ {
 			var body string
-			switch i % 3 {
+			switch i % 4 {
 			case 0:
 				body = entry.body[:rng.Intn(len(entry.body))]
 			case 1:
 				body = entry.body + fmt.Sprintf(" %d", rng.Uint64())
 			case 2:
 				body = fmt.Sprintf("[%d]", rng.Uint32())
+			case 3:
+				body = " null\n"
 			}
 			rr := httptest.NewRecorder()
 			req := httptest.NewRequest(entry.method, entry.path, strings.NewReader(body))
@@ -91,12 +92,9 @@ func TestPropertyRuntimeSettingsRoundTrip(t *testing.T) {
 		}
 		rec = httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest("GET", "/api/settings/runtime", nil))
-		var got struct {
-			SystemName, SystemProxyURL string
-			ProxyFirstByteTimeoutSec   int
-		}
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.SystemName != name || got.SystemProxyURL != proxy || got.ProxyFirstByteTimeoutSec != timeout {
-			t.Fatalf("read %d: %+v", i, got)
+		got := decodeProxyURLResponse(t, rec)
+		if rec.Code != 200 || got["systemName"] != name || got["systemProxyUrl"] != proxy || got["proxyFirstByteTimeoutSec"] != float64(timeout) {
+			t.Fatalf("read %d did not return saved settings", i)
 		}
 		rt := &config.RuntimeSettings{}
 		store.ApplyRuntimeSettings(&config.Config{}, rt, readAllPersistedSettings(t, db))
