@@ -131,22 +131,32 @@ func normalizeExpiresAt(input *string) *string {
 type quotaLimit[T int64 | float64] struct{ value *T }
 
 func (q *quotaLimit[T]) UnmarshalJSON(raw []byte) error {
-	q.value = nil
-	text := string(raw)
-	if text == "null" {
-		return nil
+	var input any
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return err
 	}
-	if raw[0] == '"' {
-		if err := json.Unmarshal(raw, &text); err != nil {
-			return err
-		}
-		text = strings.TrimSpace(text)
+	return q.set(input)
+}
+
+func (q *quotaLimit[T]) set(input any) error {
+	q.value = nil
+	var number float64
+	switch v := input.(type) {
+	case nil:
+		return nil
+	case float64:
+		number = v
+	case string:
+		text := strings.TrimSpace(v)
 		if text == "" {
 			return nil
 		}
-	}
-	number, err := strconv.ParseFloat(text, 64)
-	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		parsed, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			return errors.New("invalid quota number")
+		}
+		number = parsed
+	default:
 		return errors.New("invalid quota number")
 	}
 	if number <= 0 {

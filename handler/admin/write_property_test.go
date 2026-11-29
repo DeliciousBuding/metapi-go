@@ -138,4 +138,12 @@ func TestPropertyDownstreamKeyQuotaWritesKeepLimits(t *testing.T) {
 	if countBackupFixtureRows(t, db, `SELECT COUNT(*) FROM downstream_api_keys`) != 1 || countBackupFixtureRows(t, db, `SELECT COUNT(*) FROM downstream_api_keys WHERE max_cost=12.5 AND max_requests=99 AND max_rpm=4 AND max_tpm=60`) != 1 {
 		t.Fatal("invalid quota changed a stored limit or created a key")
 	}
+	// Updates use exact JSON names to distinguish an explicit clear from omission.
+	// A differently cased unknown field must not override a supplied quota.
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("PUT", fmt.Sprintf("%s/%d", path, id), strings.NewReader(`{"maxRequests":73,"MaxRequests":null}`)))
+	if rec.Code != 200 || countBackupFixtureRows(t, db, `SELECT COUNT(*) FROM downstream_api_keys WHERE max_requests=73`) != 1 {
+		t.Fatalf("case-sensitive quota patch did not keep the requested limit: %d", rec.Code)
+	}
+
 }

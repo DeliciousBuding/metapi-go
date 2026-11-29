@@ -232,7 +232,7 @@ func (h *downstreamKeysHandler) updateKey(w http.ResponseWriter, r *http.Request
 				allowed_site_ids = ?, allowed_credential_refs = ?, proxy_url = ?, ip_allowlist = ?, ip_blocklist = ?, access_policy = ?, updated_at = ?
 		WHERE id = ?`,
 		update.name, update.key, update.description, update.groupName, tagsJSON,
-		update.enabled, update.expiresAt, update.maxCost, update.maxRequests, update.maxRPM, update.maxTPM,
+		update.enabled, update.expiresAt, update.MaxCost.value, update.MaxRequests.value, update.MaxRPM.value, update.MaxTPM.value,
 		modelsJSON, routeIdsJSON, swmJSON, update.keyWeight,
 		excludedSitesJSON, credRefsJSON,
 		allowedSitesJSON, allowedCredRefsJSON, update.proxyURL, update.ipAllowlist, update.ipBlocklist, update.accessPolicy, now, id,
