@@ -9,7 +9,33 @@
 // no deterministic cron equivalent — it stays a spec and is only supported
 // for the checkin job (backend uses random-in-window scheduling).
 
+import { z } from 'zod'
+
 import type { ScheduleSpecV1 } from '@/lib/api'
+
+export const scheduleSpecSchema = z.discriminatedUnion('kind', [
+  z.object({
+    version: z.literal(1),
+    kind: z.literal('daily'),
+    time: z.string(),
+  }),
+  z.object({
+    version: z.literal(1),
+    kind: z.literal('interval'),
+    everyHours: z.number().int().min(1).max(24),
+  }),
+  z.object({
+    version: z.literal(1),
+    kind: z.literal('window'),
+    windowStart: z.string(),
+    windowEnd: z.string(),
+  }),
+  z.object({
+    version: z.literal(1),
+    kind: z.literal('custom'),
+    cron: z.string(),
+  }),
+])
 
 export function cronToSchedule(
   cron: string | null | undefined

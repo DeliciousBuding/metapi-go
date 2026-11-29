@@ -1,24 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
-import { SectionCard } from '@/components/common/section-card'
-import { SectionError } from '@/components/common/section-error'
 import { Button } from '@/components/ui/button'
-import { Form } from '@/components/ui/form'
 import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 
-import { FormNavigationGuard } from '../../../components/form-navigation-guard'
-import { SettingsFormActions } from '../../../components/settings-form-actions'
-import { useSettingsForm } from '../../../hooks/use-settings-form'
-import {
-  collectChangedFields,
-  hasChanges,
-} from '../../../lib/collect-changed-fields'
-import {
-  useRuntimeSettings,
-  useUpdateRuntimeSettings,
-} from '../../../lib/runtime-settings'
+import { SettingsFormSection } from '../../../components/settings-form-section'
+import { useRuntimeSettingsSection } from '../../../hooks/use-runtime-settings-section'
 import {
   ProxyRequestFields,
   ProxyAvailabilityFields,
@@ -35,16 +23,16 @@ const FORM_ID = 'settings-proxy-models-proxy-transport-form'
 
 export function ProxyTransportSection() {
   const { t } = useTranslation()
-  const { data, isLoading, isError, refetch } = useRuntimeSettings()
-  const updateMutation = useUpdateRuntimeSettings()
-
-  const serverValues = deriveServerValues(data)
-  const { form, baseline, syncFromServer } =
-    useSettingsForm<ProxyTransportFormValues>({
-      schema: proxyTransportSchema,
-      defaultValues: DEFAULT_VALUES,
-      serverValues,
-    })
+  const section = useRuntimeSettingsSection<ProxyTransportFormValues>({
+    schema: proxyTransportSchema,
+    defaultValues: DEFAULT_VALUES,
+    deriveServerValues,
+    toPayload: (changed) => proxyTransportToPayload(changed),
+    toastKeys: {
+      saved: 'settings.proxyModels.proxyTransport.toast.saved',
+      saveFailed: 'settings.proxyModels.proxyTransport.toast.saveFailed',
+    },
+  })
 
   // POST /api/settings/system-proxy/test reports an unreachable proxy as
   // HTTP 200 + `{success:false, reachable:false, message}` — the verdict lives
@@ -96,52 +84,14 @@ export function ProxyTransportSection() {
     },
   })
 
-  function onSubmit(values: ProxyTransportFormValues) {
-    const changed = collectChangedFields(values, baseline)
-    if (!hasChanges(changed)) {
-      toast.info(t('settings.common.noChanges'))
-      return
-    }
-    updateMutation.mutate(proxyTransportToPayload(changed) as never, {
-      onSuccess: () =>
-        toast.success(t('settings.proxyModels.proxyTransport.toast.saved')),
-      onError: () =>
-        toast.error(t('settings.proxyModels.proxyTransport.toast.saveFailed')),
-    })
-  }
-
-  if (isLoading) {
-    return (
-      <SectionCard
-        title={t('settings.proxyModels.proxyTransport.title')}
-        description={t('settings.proxyModels.proxyTransport.description')}
-      >
-        <p className='text-muted-foreground text-sm'>
-          {t('settings.common.loading')}
-        </p>
-      </SectionCard>
-    )
-  }
-
-  if (isError || !data) {
-    return (
-      <SectionError
-        title={t('settings.proxyModels.proxyTransport.title')}
-        messageKey='settings.common.loadFailed'
-        onRetry={() => void refetch()}
-      />
-    )
-  }
-
-  const isDirty = form.formState.isDirty
-  const systemProxyUrl = form.watch('systemProxyUrl')
+  const systemProxyUrl = section.form.watch('systemProxyUrl')
 
   return (
-    <SectionCard
+    <SettingsFormSection
       title={t('settings.proxyModels.proxyTransport.title')}
       description={t('settings.proxyModels.proxyTransport.description')}
       hideHeaderCopy
-      actions={
+      headerActions={
         <Button
           type='button'
           variant='outline'
@@ -158,26 +108,19 @@ export function ProxyTransportSection() {
             : t('settings.proxyModels.proxyTransport.testProxy')}
         </Button>
       }
+      isLoading={section.isLoading}
+      isError={section.isError}
+      hasData={Boolean(section.data)}
+      onRetry={() => void section.refetch()}
+      formId={FORM_ID}
+      form={section.form}
+      isDirty={section.isDirty}
+      isPending={section.isPending}
+      onSubmit={section.onSubmit}
+      onReset={section.onReset}
     >
-      <Form {...form}>
-        <form
-          id={FORM_ID}
-          onSubmit={form.handleSubmit(onSubmit)}
-          className='space-y-4'
-        >
-          <ProxyRequestFields control={form.control} />
-          <ProxyAvailabilityFields control={form.control} />
-          <SettingsFormActions
-            formId={FORM_ID}
-            isDirty={isDirty}
-            isPending={updateMutation.isPending}
-            onReset={() =>
-              syncFromServer(deriveServerValues(data) ?? DEFAULT_VALUES)
-            }
-          />
-        </form>
-      </Form>
-      <FormNavigationGuard enabled={isDirty} />
-    </SectionCard>
+      <ProxyRequestFields control={section.form.control} />
+      <ProxyAvailabilityFields control={section.form.control} />
+    </SettingsFormSection>
   )
 }

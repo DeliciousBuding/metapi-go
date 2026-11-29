@@ -7,68 +7,48 @@
 // settings-page.tsx.
 
 import { MessagesSquare } from 'lucide-react'
-import { createElement, lazy } from 'react'
 
-import { createSectionRegistry } from '@/lib/section-registry'
-
-import type { SettingsSubarea } from '../../types'
-
-const LazyNotificationsSection = lazy(() =>
-  import('./components/notifications-section').then((module) => ({
-    default: module.NotificationsSection,
-  }))
-)
-const LazyAnnouncementsSection = lazy(() =>
-  import('./components/announcements-section').then((module) => ({
-    default: module.AnnouncementsSection,
-  }))
-)
-const LazyImportExportSection = lazy(() =>
-  import('./components/import-export-section').then((module) => ({
-    default: module.ImportExportSection,
-  }))
-)
+import {
+  createSettingsSubarea,
+  lazySection,
+} from '../../lib/create-settings-subarea'
 
 const CONTENT_SECTIONS = [
   {
     id: 'notifications',
     title: 'settings.content.notifications.title',
     description: 'settings.content.notifications.description',
-    build: () => createElement(LazyNotificationsSection),
+    load: lazySection(
+      () => import('./components/notifications-section'),
+      'NotificationsSection'
+    ),
   },
   {
     id: 'announcements',
     title: 'settings.content.announcements.title',
     description: 'settings.content.announcements.description',
-    build: () => createElement(LazyAnnouncementsSection),
+    load: lazySection(
+      () => import('./components/announcements-section'),
+      'AnnouncementsSection'
+    ),
   },
   {
     id: 'import-export',
     title: 'settings.content.importExport.title',
     description: 'settings.content.importExport.description',
-    build: () => createElement(LazyImportExportSection),
+    load: lazySection(
+      () => import('./components/import-export-section'),
+      'ImportExportSection'
+    ),
   },
 ] as const
 
-type ContentSectionId = (typeof CONTENT_SECTIONS)[number]['id']
-
-const registry = createSectionRegistry<ContentSectionId>({
-  sections: CONTENT_SECTIONS,
-  defaultSection: 'notifications',
-  basePath: '/settings/content',
-})
-
-export const contentSubarea: SettingsSubarea = {
+export const contentSubarea = createSettingsSubarea({
   id: 'content',
   title: 'settings.subareas.content',
   description: 'settings.subareas.content.description',
   icon: MessagesSquare,
   basePath: '/settings/content',
-  defaultSection: registry.defaultSection,
-  sectionIds: registry.sectionIds,
-  getSectionNavItems: registry.getSectionNavItems,
-  getSectionContent: (sectionId) =>
-    registry.getSectionContent(sectionId as ContentSectionId),
-  getSectionMeta: (sectionId) =>
-    registry.getSectionMeta(sectionId as ContentSectionId),
-}
+  defaultSection: 'notifications',
+  sections: CONTENT_SECTIONS,
+})
