@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -143,7 +144,7 @@ func runBackupTableSetRoundTrip(t *testing.T, db *store.DB) {
 	t.Helper()
 	fx := seedBackupTableSetFixture(t, db)
 
-	payload, err := buildBackupPayload(db, "all")
+	payload, err := backupsvc.BuildPayload(db, "all")
 	if err != nil {
 		t.Fatalf("buildBackupPayload: %v", err)
 	}
@@ -243,7 +244,7 @@ func TestBackupExportCarriesTypedDirectProxyLogReferences(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO proxy_logs (upstream_channel_id, upstream_grant_id, model_requested, status, created_at) VALUES (?, ?, ?, ?, ?)`, 22, 33, "octopus-model", "success", time.Now().UTC().Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := buildBackupPayload(db, "all")
+	payload, err := backupsvc.BuildPayload(db, "all")
 	if err != nil {
 		t.Fatal(err)
 	}

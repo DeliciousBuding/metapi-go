@@ -10,19 +10,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
-// allTables is the backup export/import table list (service/backup.AllTables),
-// derived from the store schema registry minus store.BackupExcludedTables() —
-// the same single source of truth the factory-reset set comes from, so a table
-// added to the schema is exported and re-imported without editing a list here.
-// An excluded table is refused as unknown on import, which is what makes the
-// exclusion enforceable rather than advisory.
-var allTables = backupsvc.AllTables
-
-// isKnownTable checks if a table name is in the known list.
-func isKnownTable(name string) bool {
-	return backupsvc.IsKnownTable(name)
-}
-
 type backupTablesEnvelope struct {
 	Tables   map[string]json.RawMessage `json:"tables"`
 	Metadata struct {
@@ -92,7 +79,7 @@ func validateBackupImportTableKeys(tables map[string]json.RawMessage, fromExport
 	excluded := store.BackupExcludedTables()
 	var ignored []string
 	for table := range tables {
-		if isKnownTable(table) {
+		if backupsvc.IsKnownTable(table) {
 			continue
 		}
 		_, isExcluded := excluded[table]
@@ -118,28 +105,17 @@ func validateBackupImportTableKeys(tables map[string]json.RawMessage, fromExport
 
 func importBackupTablesWithConn(conn backupImportConn, tables map[string]json.RawMessage) (*backupImportResult, error) {
 	result := &backupImportResult{imported: map[string]int64{}}
-	for _, table := range allTables {
+	for _, table := range backupsvc.AllTables {
 		raw, ok := tables[table]
 		if !ok {
 			continue
 		}
 
-		var rows []map[string]any
-		if err := json.Unmarshal(raw, &rows); err != nil {
-			return nil, backupImportClientError{message: fmt.Sprintf("import failed: table %s has invalid data: %v", table, err)}
+		rows, dropped, err := decodeImportRows(table, raw)
+		if err != nil {
+			return nil, err
 		}
-		if backupImportMaxRowsPerTable > 0 && len(rows) > backupImportMaxRowsPerTable {
-			return nil, backupImportClientError{
-				message: fmt.Sprintf("import failed: table %s exceeds the max rows of %d", table, backupImportMaxRowsPerTable),
-			}
-		}
-		// SECURITY: site/endpoint rows carry server-outbound target URLs.
-		// Enforce the same metadata/link-local guard the single-row create
-		// paths apply, so a crafted backup cannot plant SSRF targets.
-		if kept, dropped := service.SanitizeImportedSiteRows(table, rows); dropped > 0 {
-			rows = kept
-			result.droppedForbiddenURLs += int64(dropped)
-		}
+		result.droppedForbiddenURLs += int64(dropped)
 		if len(rows) == 0 {
 			continue
 		}
@@ -183,4 +159,19 @@ func importBackupTablesWithConn(conn backupImportConn, tables map[string]json.Ra
 		}
 	}
 	return result, nil
+}
+
+// Preview and restore interpret the same table shape, size limit and site URL exclusions.
+func decodeImportRows(table string, raw json.RawMessage) ([]map[string]any, int, error) {
+	var rows []map[string]any
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, 0, backupImportClientError{message: fmt.Sprintf("import failed: table %s has invalid data: %v", table, err)}
+	}
+	if backupImportMaxRowsPerTable > 0 && len(rows) > backupImportMaxRowsPerTable {
+		return nil, 0, backupImportClientError{
+			message: fmt.Sprintf("import failed: table %s exceeds the max rows of %d", table, backupImportMaxRowsPerTable),
+		}
+	}
+	kept, dropped := service.SanitizeImportedSiteRows(table, rows)
+	return kept, dropped, nil
 }

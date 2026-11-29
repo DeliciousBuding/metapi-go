@@ -24,25 +24,13 @@ import (
 // working proxy credentials, so they are listed by name (never by key value)
 // in the response and in the events audit trail (newDownstreamApiKeys).
 func (h *backupHandler) importBackup(w http.ResponseWriter, r *http.Request) {
-	raw, err := readLimitedWebdavBody(r.Body, backupWebdavImportMaxBytes)
-	if err != nil {
-		status := http.StatusBadRequest
-		message := "invalid import data: expected a JSON object with a tables field"
-		var tooLarge webdavImportTooLargeError
-		if errors.As(err, &tooLarge) {
-			status = http.StatusRequestEntityTooLarge
-			message = err.Error()
-		}
-		writeError(w, status, message)
+	upload := readBackupUpload(w, r)
+	if upload == nil {
 		return
 	}
-	raw, passphrase, magpie, err := unwrapMagpieImportBody(raw)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if magpie {
-		h.importMagpieBackup(w, r, raw, passphrase)
+	raw := upload.raw
+	if upload.magpie {
+		h.importMagpieBackup(w, r, raw, upload.passphrase)
 		return
 	}
 	if backupsvc.IsOctopusV5Payload(raw) {
@@ -60,14 +48,8 @@ func (h *backupHandler) importBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := decodeBackupTables(raw, true)
-	if err != nil || body.Tables == nil {
-		var invalid backupImportClientError
-		if errors.As(err, &invalid) {
-			writeError(w, http.StatusBadRequest, invalid.Error())
-			return
-		}
-		writeError(w, http.StatusBadRequest, "invalid import data: expected a JSON object with a tables field")
+	body := uploadedTables(w, raw)
+	if body == nil {
 		return
 	}
 
@@ -135,12 +117,7 @@ func importBackupTables(db *store.DB, tables map[string]json.RawMessage, fromExp
 	if err != nil {
 		return nil, fmt.Errorf("begin import tx: %w", err)
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
+	defer tx.Rollback()
 
 	result, err := importBackupTablesWithConn(tx, tables)
 	if err != nil {
@@ -150,7 +127,6 @@ func importBackupTables(db *store.DB, tables map[string]json.RawMessage, fromExp
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit import tx: %w", err)
 	}
-	committed = true
 	return result, nil
 }
 
@@ -219,4 +195,45 @@ func backupImportFailure(err error, format string) (int, string) {
 func writeBackupImportError(w http.ResponseWriter, err error, format string) {
 	status, message := backupImportFailure(err, format)
 	writeError(w, status, message)
+}
+
+type backupUpload struct {
+	raw        []byte
+	passphrase string
+	magpie     bool
+}
+
+func readBackupUpload(w http.ResponseWriter, r *http.Request) *backupUpload {
+	raw, err := readLimitedWebdavBody(r.Body, backupWebdavImportMaxBytes)
+	if err != nil {
+		status := http.StatusBadRequest
+		message := "invalid import data: expected a JSON object with a tables field"
+		var tooLarge webdavImportTooLargeError
+		if errors.As(err, &tooLarge) {
+			status = http.StatusRequestEntityTooLarge
+			message = err.Error()
+		}
+		writeError(w, status, message)
+		return nil
+	}
+	raw, passphrase, magpie, err := unwrapMagpieImportBody(raw)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return nil
+	}
+	return &backupUpload{raw: raw, passphrase: passphrase, magpie: magpie}
+}
+
+func uploadedTables(w http.ResponseWriter, raw []byte) *backupTablesEnvelope {
+	body, err := decodeBackupTables(raw, true)
+	if err != nil || body.Tables == nil {
+		var invalid backupImportClientError
+		if errors.As(err, &invalid) {
+			writeError(w, http.StatusBadRequest, invalid.Error())
+			return nil
+		}
+		writeError(w, http.StatusBadRequest, "invalid import data: expected a JSON object with a tables field")
+		return nil
+	}
+	return &body
 }

@@ -2,12 +2,10 @@ package admin
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/deliciousbuding/metapi-go/service"
 	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -18,26 +16,14 @@ import (
 // rows whose PK (id, or key for settings) already exists in the target DB
 // (ON CONFLICT DO NOTHING would drop them). No rows are written.
 func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Request) {
-	raw, err := readLimitedWebdavBody(r.Body, backupWebdavImportMaxBytes)
-	if err != nil {
-		status := http.StatusBadRequest
-		message := "invalid import data: expected a JSON object with a tables field"
-		var tooLarge webdavImportTooLargeError
-		if errors.As(err, &tooLarge) {
-			status = http.StatusRequestEntityTooLarge
-			message = err.Error()
-		}
-		writeError(w, status, message)
+	upload := readBackupUpload(w, r)
+	if upload == nil {
 		return
 	}
-	raw, passphrase, magpie, err := unwrapMagpieImportBody(raw)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if magpie {
+	raw := upload.raw
+	if upload.magpie {
 		originKey := magpieOriginKey(r)
-		preview, err := backupsvc.PreviewMagpieBackup(h.db, raw, passphrase, originKey)
+		preview, err := backupsvc.PreviewMagpieBackup(h.db, raw, upload.passphrase, originKey)
 		if err != nil {
 			writeBackupImportError(w, err, "magpie preview")
 			return
@@ -88,14 +74,8 @@ func (h *backupHandler) previewBackupImport(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	body, err := decodeBackupTables(raw, true)
-	if err != nil || body.Tables == nil {
-		var invalid backupImportClientError
-		if errors.As(err, &invalid) {
-			writeError(w, http.StatusBadRequest, invalid.Error())
-			return
-		}
-		writeError(w, http.StatusBadRequest, "invalid import data: expected a JSON object with a tables field")
+	body := uploadedTables(w, raw)
+	if body == nil {
 		return
 	}
 	ignoredTables, err := validateBackupImportTableKeys(body.Tables, body.hasProvenance())
@@ -132,25 +112,14 @@ type backupImportPreview struct {
 // PK detection: "id" for every table except "settings" which uses "key".
 func previewBackupImportTables(db *store.DB, tables map[string]json.RawMessage) (map[string]backupImportPreview, error) {
 	plan := make(map[string]backupImportPreview, len(tables))
-	for _, table := range allTables {
+	for _, table := range backupsvc.AllTables {
 		raw, ok := tables[table]
 		if !ok {
 			continue
 		}
-		var rows []map[string]any
-		if err := json.Unmarshal(raw, &rows); err != nil {
-			return nil, backupImportClientError{message: fmt.Sprintf("import failed: table %s has invalid data: %v", table, err)}
-		}
-		if backupImportMaxRowsPerTable > 0 && len(rows) > backupImportMaxRowsPerTable {
-			return nil, backupImportClientError{
-				message: fmt.Sprintf("import failed: table %s exceeds the max rows of %d", table, backupImportMaxRowsPerTable),
-			}
-		}
-
-		// SECURITY: mirror the import path's SSRF target guard so the plan
-		// preview matches what the import will actually admit.
-		if kept, dropped := service.SanitizeImportedSiteRows(table, rows); dropped > 0 {
-			rows = kept
+		rows, _, err := decodeImportRows(table, raw)
+		if err != nil {
+			return nil, err
 		}
 
 		preview := backupImportPreview{Rows: int64(len(rows))}

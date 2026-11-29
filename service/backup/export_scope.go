@@ -70,9 +70,7 @@ var ErrInvalidExportType = errors.New("invalid export type; only all/accounts/pr
 //
 // It lands in metadata.excluded_tables so a backup file states its own gaps
 // instead of leaving an operator to discover them after a restore. The field
-// is purely additive: exported_at and version keep their shape, and both
-// importers (the tables path and the TS v2.1 path) ignore metadata entirely,
-// so existing payloads and existing consumers are unaffected.
+// is advisory; the native importer enforces its own table policy.
 func excludedTablesFor(exportType string, exported []string) map[string]string {
 	inPayload := make(map[string]bool, len(exported))
 	for _, t := range exported {

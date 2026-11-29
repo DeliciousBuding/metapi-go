@@ -3,6 +3,8 @@ package admin
 import (
 	"fmt"
 	"strings"
+
+	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 )
 
 // importTableRowsWithConn inserts rows into a table using a shared connection,
@@ -10,7 +12,7 @@ import (
 // It returns the number of rows inserted and the number of rows skipped by
 // policy (runtime-local settings keys).
 func importTableRowsWithConn(conn backupImportConn, table string, rows []map[string]any) (int64, int64, error) {
-	if !isKnownTable(table) {
+	if !backupsvc.IsKnownTable(table) {
 		return 0, 0, fmt.Errorf("unknown table: %s", table)
 	}
 	if len(rows) == 0 {
@@ -99,7 +101,7 @@ func importTableRowsWithConn(conn backupImportConn, table string, rows []map[str
 }
 
 func tableColumns(conn backupImportConn, table string) (map[string]bool, map[string]bool, error) {
-	if !isKnownTable(table) {
+	if !backupsvc.IsKnownTable(table) {
 		return nil, nil, fmt.Errorf("unknown table: %s", table)
 	}
 

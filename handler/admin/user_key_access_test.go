@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -66,7 +67,7 @@ func TestUserKeyAdminOwnershipAndPortableBackup(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, exportType := range []string{"all", "accounts"} {
-				payload, err := buildBackupPayload(db, exportType)
+				payload, err := backupsvc.BuildPayload(db, exportType)
 				if err != nil {
 					t.Fatal(err)
 				}

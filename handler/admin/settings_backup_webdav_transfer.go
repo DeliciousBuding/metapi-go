@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 )
 
 // POST /api/settings/backup/webdav/export
@@ -34,7 +36,7 @@ func (h *backupHandler) exportToWebdav(w http.ResponseWriter, r *http.Request) {
 		exportType = body.Type
 	}
 
-	backup, err := buildBackupPayload(h.db, exportType)
+	backup, err := backupsvc.BuildPayload(h.db, exportType)
 	if err != nil {
 		status := backupExportErrorStatus(err)
 		writeError(w, status, err.Error())

@@ -2,8 +2,6 @@ package backup
 
 import (
 	"bytes"
-	"context"
-	"database/sql"
 	"encoding/json"
 
 	"github.com/deliciousbuding/metapi-go/service/upstream"
@@ -66,23 +64,9 @@ func PreviewAxonHubV14(db *store.DB, raw []byte, originKey string) (*AxonHubImpo
 		preview.SkippedChannels = plan.skipped
 	}
 	if db != nil {
-		tx, err := db.BeginTxx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		preview.Removals, preview.RemovalImpact, err = previewMappedRemovals(db, originKey, axonHubPlanSourceIDs(plan))
 		if err != nil {
 			return nil, err
-		}
-		defer tx.Rollback()
-		owned, err := mappedSourceIDs(tx, originKey)
-		if err != nil {
-			return nil, err
-		}
-		keep := axonHubPlanSourceIDs(plan)
-		removalPlan, err := mappedSourceDeletionPlan(tx, originKey, keep, owned)
-		if err != nil {
-			return nil, err
-		}
-		preview.Removals = mappedSourceRemovalCounts(removalPlan, keep, owned)
-		if len(preview.Removals) > 0 {
-			preview.RemovalImpact = &removalPlan.Preview
 		}
 	}
 	return preview, nil

@@ -8,6 +8,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/app"
 	"github.com/deliciousbuding/metapi-go/scheduler"
+	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 )
 
 func (h *backupHandler) getWebdavConfig(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +112,7 @@ func normalizeWebdavBackupConfig(cfg *webdavBackupConfig) {
 
 func validateWebdavBackupConfig(cfg webdavBackupConfig, requireEnabled bool) error {
 	if cfg.ExportType != "all" && cfg.ExportType != "accounts" && cfg.ExportType != "preferences" {
-		return errInvalidBackupExportType
+		return backupsvc.ErrInvalidExportType
 	}
 	if requireEnabled && !cfg.Enabled {
 		return fmt.Errorf("WebDAV not enabled")

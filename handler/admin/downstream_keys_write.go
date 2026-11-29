@@ -90,7 +90,7 @@ func (h *downstreamKeysHandler) createKey(w http.ResponseWriter, r *http.Request
 	// Normalize policy fields.
 	normalizedTags := normalizeTagsInput(body.Tags)
 	normalizedModels := normalizeSupportedModelsInput(body.SupportedModels)
-	normalizedRouteIds := normalizeAllowedRouteIdsInput(body.AllowedRouteIds)
+	normalizedRouteIds := normalizePolicyIDs(body.AllowedRouteIds)
 	normalizedSWM := normalizeSiteWeightMultipliersInput(body.SiteWeightMultipliers)
 	normalizedExcludedSites := normalizeInt64Set(body.ExcludedSiteIds)
 	normalizedCredRefs, credRefsErr := normalizeExcludedCredentialRefsInput(body.ExcludedCredentialRefs)

@@ -1,13 +1,11 @@
 package backup
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/deliciousbuding/metapi-go/service/upstream"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -47,32 +45,10 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 	}
 	defer tx.Rollback()
 
-	if err = upstream.LockLifecycleTx(context.Background(), tx); err != nil {
-		return nil, err
-	}
-	owned, err := mappedSourceIDs(tx, originKey)
+	counts, err := replaceMappedSources(tx, originKey, axonHubPlanSourceIDs(plan), allowReplacement, expectedRevision, ErrAxonHubReplacementRequired)
 	if err != nil {
 		return nil, err
 	}
-	keep := axonHubPlanSourceIDs(plan)
-	removalPlan, err := mappedSourceDeletionPlan(tx, originKey, keep, owned)
-	if err != nil {
-		return nil, err
-	}
-	removals := mappedSourceRemovalCounts(removalPlan, keep, owned)
-	if len(removals) > 0 && !allowReplacement {
-		return nil, ErrAxonHubReplacementRequired
-	}
-	if err = confirmSourceDeletion(removalPlan, originKey, allowReplacement, expectedRevision, ErrAxonHubReplacementRequired); err != nil {
-		return nil, err
-	}
-	if _, err = upstream.ApplyDeletionTx(context.Background(), tx, removalPlan); err != nil {
-		return nil, err
-	}
-	if err = deleteMappedSourceKeys(tx, originKey, keep, owned); err != nil {
-		return nil, err
-	}
-	counts := map[string]int64{}
 	channelIDs := map[int]int64{}
 	for _, channel := range plan.channels {
 		id, err := upsertMapped(tx, originKey, "upstream_channels", int64(channel.SourceID), "upstream_channels",
@@ -162,9 +138,6 @@ func ImportAxonHubV14(db *store.DB, raw []byte, originKey string, allowReplaceme
 	}
 	if err := importAxonHubAccess(tx, originKey, plan, channelIDs, counts); err != nil {
 		return nil, err
-	}
-	for label, count := range removals {
-		counts["removed"+strings.ToUpper(label[:1])+label[1:]] = int64(count)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit AxonHub import: %w", err)

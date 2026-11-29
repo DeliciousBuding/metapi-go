@@ -146,7 +146,7 @@ func (h *downstreamKeysHandler) prepareKeyUpdate(w http.ResponseWriter, r *http.
 	existingAllowedRouteIds := parseIntArrayFromDB(existing, "allowed_route_ids")
 	allowedRouteIds := existingAllowedRouteIds
 	if _, present := rawBody["allowedRouteIds"]; present {
-		allowedRouteIds = normalizeAllowedRouteIdsInput(body.AllowedRouteIds)
+		allowedRouteIds = normalizePolicyIDs(body.AllowedRouteIds)
 	}
 	// Heal an allowlist this request did not choose. A route deleted before
 	// transactional route-grant pruning existed left its id behind here, and

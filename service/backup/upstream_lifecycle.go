@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -151,4 +152,60 @@ func deleteMappedSourceKeys(tx *store.Tx, origin string, keep map[string]map[int
 		}
 	}
 	return nil
+}
+
+// AxonHub and Magpie track both graph nodes and downstream keys in the same
+// origin mapping. Preview and replacement must account for both in one snapshot.
+func previewMappedRemovals(db *store.DB, origin string, keep map[string]map[int64]bool) (map[string]int, *upstream.DeletionPreview, error) {
+	tx, err := db.BeginTxx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	owned, err := mappedSourceIDs(tx, origin)
+	if err != nil {
+		return nil, nil, err
+	}
+	plan, err := mappedSourceDeletionPlan(tx, origin, keep, owned)
+	if err != nil {
+		return nil, nil, err
+	}
+	counts := mappedSourceRemovalCounts(plan, keep, owned)
+	if len(counts) == 0 {
+		return counts, nil, nil
+	}
+	return counts, &plan.Preview, nil
+}
+
+func replaceMappedSources(tx *store.Tx, origin string, keep map[string]map[int64]bool, confirmed bool, revisions []string, replacementError error) (map[string]int64, error) {
+	ctx := context.Background()
+	if err := upstream.LockLifecycleTx(ctx, tx); err != nil {
+		return nil, err
+	}
+	owned, err := mappedSourceIDs(tx, origin)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := mappedSourceDeletionPlan(tx, origin, keep, owned)
+	if err != nil {
+		return nil, err
+	}
+	removals := mappedSourceRemovalCounts(plan, keep, owned)
+	if len(removals) > 0 && !confirmed {
+		return nil, replacementError
+	}
+	if err := confirmSourceDeletion(plan, origin, confirmed, revisions, replacementError); err != nil {
+		return nil, err
+	}
+	if _, err := upstream.ApplyDeletionTx(ctx, tx, plan); err != nil {
+		return nil, err
+	}
+	if err := deleteMappedSourceKeys(tx, origin, keep, owned); err != nil {
+		return nil, err
+	}
+	counts := map[string]int64{}
+	for label, count := range removals {
+		counts["removed"+strings.ToUpper(label[:1])+label[1:]] = int64(count)
+	}
+	return counts, nil
 }

@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -67,22 +66,9 @@ func PreviewMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string)
 		preview.Blocking = nil
 	}
 	if db != nil {
-		tx, err := db.BeginTxx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		preview.Removals, preview.RemovalImpact, err = previewMappedRemovals(db, originKey, magpiePlanSourceIDs(plan))
 		if err != nil {
 			return nil, err
-		}
-		defer tx.Rollback()
-		owned, err := mappedSourceIDs(tx, originKey)
-		if err != nil {
-			return nil, err
-		}
-		removalPlan, err := mappedSourceDeletionPlan(tx, originKey, magpiePlanSourceIDs(plan), owned)
-		if err != nil {
-			return nil, err
-		}
-		preview.Removals = mappedSourceRemovalCounts(removalPlan, magpiePlanSourceIDs(plan), owned)
-		if len(preview.Removals) > 0 {
-			preview.RemovalImpact = &removalPlan.Preview
 		}
 	}
 	return preview, nil
@@ -113,33 +99,10 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		return nil, fmt.Errorf("begin Magpie import: %w", err)
 	}
 	defer tx.Rollback()
-	if err = upstream.LockLifecycleTx(context.Background(), tx); err != nil {
-		return nil, err
-	}
-	keep := magpiePlanSourceIDs(plan)
-	owned, err := mappedSourceIDs(tx, originKey)
+	counts, err := replaceMappedSources(tx, originKey, magpiePlanSourceIDs(plan), allowReplacement, expectedRevision, ErrMagpieReplacementRequired)
 	if err != nil {
 		return nil, err
 	}
-	removalPlan, err := mappedSourceDeletionPlan(tx, originKey, keep, owned)
-	if err != nil {
-		return nil, err
-	}
-	removals := mappedSourceRemovalCounts(removalPlan, keep, owned)
-	if len(removals) > 0 && !allowReplacement {
-		return nil, ErrMagpieReplacementRequired
-	}
-	if err = confirmSourceDeletion(removalPlan, originKey, allowReplacement, expectedRevision, ErrMagpieReplacementRequired); err != nil {
-		return nil, err
-	}
-	if _, err = upstream.ApplyDeletionTx(context.Background(), tx, removalPlan); err != nil {
-		return nil, err
-	}
-	if err = deleteMappedSourceKeys(tx, originKey, keep, owned); err != nil {
-		return nil, err
-	}
-
-	counts := map[string]int64{}
 	channelIDs := map[int64]int64{}
 	for _, provider := range plan.providers {
 		id, err := upsertMapped(tx, originKey, "upstream_channels", provider.SourceID, "upstream_channels",
@@ -153,7 +116,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 	}
 	credentialIDs := map[int64]int64{}
 	for _, credential := range plan.credentials {
-		channelID := sourceProviderForCredential(plan, credential.ProviderID)
+		channelID := magpieProviderSourceID(plan, credential.ProviderID)
 		if channelID == 0 {
 			return nil, errors.New("Magpie credential references a channel that was not compiled")
 		}
@@ -168,7 +131,7 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 	}
 	modelIDs := map[int64]int64{}
 	for _, model := range plan.models {
-		channelID := sourceProviderForModel(plan, model.ProviderID)
+		channelID := magpieProviderSourceID(plan, model.ProviderID)
 		if channelID == 0 {
 			return nil, errors.New("Magpie model references a channel that was not compiled")
 		}
@@ -248,26 +211,19 @@ func ImportMagpieBackup(db *store.DB, raw []byte, passphrase, originKey string, 
 		}
 		counts["gatewayKeys"]++
 	}
-	for label, count := range removals {
-		counts["removed"+strings.ToUpper(label[:1])+label[1:]] = int64(count)
-	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit Magpie import: %w", err)
 	}
 	return counts, nil
 }
 
-func sourceProviderForCredential(plan *magpiePlan, providerID string) int64 {
+func magpieProviderSourceID(plan *magpiePlan, providerID string) int64 {
 	for _, provider := range plan.providers {
 		if provider.ID == providerID {
 			return provider.SourceID
 		}
 	}
 	return 0
-}
-
-func sourceProviderForModel(plan *magpiePlan, providerID string) int64 {
-	return sourceProviderForCredential(plan, providerID)
 }
 
 func importMagpieAccessKey(tx *store.Tx, origin string, key magpiePlanKey) error {
