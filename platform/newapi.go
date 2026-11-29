@@ -2,7 +2,6 @@ package platform
 
 import (
 	"context"
-	"fmt"
 	"strings"
 )
 
@@ -29,20 +28,7 @@ func (n *NewApiAdapter) Detect(ctx context.Context, url string) (bool, error) {
 		}
 	}
 
-	ctx, cancel := withProbeTimeout(ctx)
-	defer cancel()
-	resp, err := fetchJSON(ctx, url+"/api/status", "GET", nil, nil, nil)
-	if err != nil {
-		return false, nil
-	}
-	success, _ := getBool(resp, "success")
-	if !success {
-		return false, nil
-	}
-	data, ok := getMap(resp, "data")
-	if !ok {
-		return false, nil
-	}
+	data := probeOneAPIStatus(ctx, url)
 	systemName, hasSystemName := getString(data, "system_name")
 	if !hasSystemName {
 		return false, nil
@@ -52,20 +38,14 @@ func (n *NewApiAdapter) Detect(ctx context.Context, url string) (bool, error) {
 }
 
 func (n *NewApiAdapter) GetUserInfo(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) (*UserInfo, error) {
-	// Try Bearer direct
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, authBearerHeaders(accessToken), proxy)
-	if err == nil {
-		if success, _ := getBool(resp, "success"); success {
-			if data, ok := getMap(resp, "data"); ok {
-				return parseUserInfo(data), nil
-			}
-		}
+	data, _ := fetchBearerSelfData(ctx, baseURL, authBearerHeaders(accessToken), proxy)
+	if data == nil {
+		data, _ = n.userSelfDataByCookie(ctx, baseURL, accessToken, platformUserId, proxy)
 	}
-
-	if data, _ := n.userSelfDataByCookie(ctx, baseURL, accessToken, platformUserId, proxy); data != nil {
-		return parseUserInfo(data), nil
+	if data == nil {
+		return nil, nil
 	}
-	return nil, nil
+	return parseUserInfo(data), nil
 }
 
 func (n *NewApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, platformUserId *int, proxy *ProxyConfig) (*TokenVerifyResult, error) {
@@ -78,12 +58,8 @@ func (n *NewApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, 
 
 	// Try Bearer direct
 	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, authBearerHeaders(token), proxy)
-	if err == nil {
-		if success, _ := getBool(resp, "success"); success {
-			if data, ok := getMap(resp, "data"); ok {
-				return n.verifiedSession(ctx, baseURL, token, data, getIntPtr(data, "id"), proxy)
-			}
-		}
+	if data := successfulData(resp); data != nil {
+		return n.verifiedSession(ctx, baseURL, token, data, getIntPtr(data, "id"), proxy)
 	}
 
 	// Both a JSON message and a transport error can request the New-Api-User header.
@@ -121,12 +97,8 @@ func (n *NewApiAdapter) verifyWithUserIDHeader(ctx context.Context, baseURL, tok
 	if err != nil {
 		return nil, nil
 	}
-	success, _ := getBool(resp, "success")
-	if !success {
-		return nil, nil
-	}
-	data, ok := getMap(resp, "data")
-	if !ok {
+	data := successfulData(resp)
+	if data == nil {
 		return nil, nil
 	}
 	return n.verifiedSession(ctx, baseURL, token, data, userID, proxy)
@@ -152,46 +124,5 @@ func (n *NewApiAdapter) verifiedSession(ctx context.Context, baseURL, token stri
 }
 
 func (n *NewApiAdapter) GetSiteAnnouncements(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) ([]SiteAnnouncement, error) {
-	resp, err := fetchJSON(ctx, baseURL+"/api/notice", "GET", nil, nil, proxy)
-	if err != nil {
-		return nil, fmt.Errorf("fetch notice: %w", err)
-	}
-
-	success, hasSuccess := getBool(resp, "success")
-	if !hasSuccess {
-		return nil, fmt.Errorf("fetch notice: invalid response envelope: missing boolean success")
-	}
-	if !success {
-		msg, _ := getString(resp, "message")
-		msg = strings.TrimSpace(msg)
-		if msg == "" {
-			msg = "upstream reported failure"
-		}
-		return nil, fmt.Errorf("fetch notice: %s", msg)
-	}
-
-	rawData, hasData := resp["data"]
-	if !hasData || rawData == nil {
-		return []SiteAnnouncement{}, nil
-	}
-	dataStr, ok := rawData.(string)
-	if !ok {
-		return nil, fmt.Errorf("fetch notice: invalid response envelope: data must be a string")
-	}
-	content := strings.TrimSpace(dataStr)
-	if content == "" {
-		return []SiteAnnouncement{}, nil
-	}
-
-	// SourceURL stays empty on purpose. The notice is scraped from the machine
-	// endpoint /api/notice, which serves raw JSON rather than a page a person
-	// can read; emitting it as the source made the web UI's "open upstream"
-	// link land on a JSON payload (#1297). An empty source URL resolves to the
-	// trusted site home, matching the other adapters (e.g. sub2api).
-	return []SiteAnnouncement{{
-		SourceKey: "notice",
-		Title:     "Site notice",
-		Content:   content,
-		Level:     "info",
-	}}, nil
+	return fetchNoticeAnnouncements(ctx, baseURL, proxy)
 }

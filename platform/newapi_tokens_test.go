@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,40 @@ func tokenJSONResponse(w http.ResponseWriter, body string) {
 // newApiTokenAdapter builds a fresh NewApiAdapter for tests.
 func newApiTokenAdapter() *NewApiAdapter {
 	return &NewApiAdapter{BaseAdapter: NewBaseAdapter("new-api")}
+}
+
+func TestNewAPICreateKeepsRefusalAcrossCookieFailures(t *testing.T) {
+	var attempts []string
+	srv := newTokenTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/token/" || r.Header.Get("New-Api-User") != "42" {
+			t.Errorf("unexpected request %s %s, user %q", r.Method, r.URL.Path, r.Header.Get("New-Api-User"))
+		}
+		attempts = append(attempts, r.Header.Get("Authorization")+"|"+r.Header.Get("Cookie"))
+		if r.Header.Get("Cookie") == "fixture=value" {
+			tokenJSONResponse(w, `{"success":false,"message":"name in use"}`)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	uid := 42
+	created, err := newApiTokenAdapter().CreateAPIToken(t.Context(), srv.URL, "fixture=value", &uid, nil, nil)
+	if created || err != nil {
+		t.Fatalf("CreateAPIToken = %v, %v", created, err)
+	}
+	want := []string{"Bearer fixture=value|", "|fixture=value", "|session=fixture=value", "|token=fixture=value"}
+	if !slices.Equal(attempts, want) {
+		t.Fatalf("attempts = %v, want %v", attempts, want)
+	}
+}
+
+func TestNewAPIEmptyCredentialListingHasNoCookieCandidate(t *testing.T) {
+	srv := newTokenTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	tokens, complete, err := newApiTokenAdapter().GetAPITokensComplete(t.Context(), srv.URL, "", nil, nil)
+	if tokens != nil || complete || err != nil {
+		t.Fatalf("GetAPITokensComplete = %v, %v, %v", tokens, complete, err)
+	}
 }
 
 // TestNewApiAdapter_GetAPITokens_Success verifies the happy path: the Bearer

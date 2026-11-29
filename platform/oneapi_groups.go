@@ -8,48 +8,42 @@ import (
 
 // GetUserGroups: GET /api/user_group_map, fallback /api/user/self/groups.
 func (o *OneApiAdapter) GetUserGroups(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) ([]string, error) {
-	headers := authBearerHeaders(accessToken)
-	var terminalError string
-
-	// Try /api/user_group_map first (OneApi order)
-	groups, err := fetchUserGroups(ctx, baseURL+"/api/user_group_map", headers, proxy)
-	if err != nil {
-		terminalError = err.Error()
-	}
+	endpoints := []string{"/api/user_group_map", "/api/user/self/groups"}
+	groups, failure := fetchGroupEndpoints(ctx, baseURL, endpoints, authBearerHeaders(accessToken), proxy)
 	if len(groups) > 0 {
-		return dedupeStrings(groups), nil
+		return groups, nil
 	}
-
-	// Fallback: /api/user/self/groups
-	groups, err = fetchUserGroups(ctx, baseURL+"/api/user/self/groups", headers, proxy)
-	if err != nil {
-		if terminalError == "" {
-			terminalError = err.Error()
-		}
+	if failure != "" {
+		return nil, fmt.Errorf("%s", failure)
 	}
-	if len(groups) > 0 {
-		return dedupeStrings(groups), nil
-	}
-
-	if terminalError != "" {
-		return nil, fmt.Errorf("%s", terminalError)
-	}
-
 	return []string{"default"}, nil
 }
 
-func fetchUserGroups(ctx context.Context, url string, headers map[string]string, proxy *ProxyConfig) ([]string, error) {
-	resp, err := fetchJSON(ctx, url, "GET", nil, headers, proxy)
-	if err != nil {
-		return nil, err
+func fetchGroupEndpoints(ctx context.Context, baseURL string, endpoints []string, headers map[string]string, proxy *ProxyConfig) ([]string, string) {
+	cookie := headers["Cookie"] != ""
+	var firstFailure string
+	for _, endpoint := range endpoints {
+		resp, err := fetchJSON(ctx, baseURL+endpoint, "GET", nil, headers, proxy)
+		if err != nil {
+			if !cookie && firstFailure == "" {
+				firstFailure = err.Error()
+			}
+			continue
+		}
+		if success, _ := getBool(resp, "success"); !success {
+			if firstFailure == "" {
+				firstFailure = resolveGroupFetchErrorMessage(resp)
+			}
+			// New API's cookie fallback also accepts a group map in this envelope.
+			if !cookie {
+				continue
+			}
+		}
+		if groups := extractGroupKeys(resp); len(groups) > 0 {
+			return dedupeStrings(groups), ""
+		}
 	}
-
-	if success, _ := getBool(resp, "success"); !success {
-		msg := resolveGroupFetchErrorMessage(resp)
-		return nil, fmt.Errorf("%s", msg)
-	}
-
-	return extractGroupKeys(resp), nil
+	return nil, firstFailure
 }
 
 func resolveGroupFetchErrorMessage(payload map[string]interface{}) string {

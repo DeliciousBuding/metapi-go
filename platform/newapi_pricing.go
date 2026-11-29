@@ -37,9 +37,7 @@ type PricingProvider interface {
 // GetPricing uses the account's management identity. New API has already applied
 // user-group overrides to group_ratio; consumers apply each value exactly once.
 func (n *NewApiAdapter) GetPricing(ctx context.Context, baseURL, token string, userID *int, proxy *ProxyConfig) (*AccountPricing, error) {
-	if userID == nil {
-		userID = n.discoverUserID(ctx, baseURL, token, proxy)
-	}
+	userID = n.resolveUserID(ctx, baseURL, token, userID, proxy)
 	headers := n.authHeaders(token, userID)
 	if hasUsableSessionCookie(token) {
 		delete(headers, "Authorization")

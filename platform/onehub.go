@@ -43,23 +43,9 @@ func (o *OneHubAdapter) GetModels(ctx context.Context, baseURL string, apiToken 
 	}
 	lad.answer()
 
-	payload := resp
-	if data, ok := getMap(resp, "data"); ok {
-		payload = data
+	if keys := oneHubObjectKeys(resp); len(keys) > 0 {
+		return normalizeModelIDs(keys), nil
 	}
-
-	if payload != nil {
-		models := make([]string, 0, len(payload))
-		for k := range payload {
-			if t := strings.TrimSpace(k); t != "" {
-				models = append(models, t)
-			}
-		}
-		if len(models) > 0 {
-			return normalizeModelIDs(models), nil
-		}
-	}
-
 	return lad.result()
 }
 
@@ -68,23 +54,24 @@ func (o *OneHubAdapter) GetUserGroups(ctx context.Context, baseURL, accessToken 
 	headers := authBearerHeaders(accessToken)
 	resp, err := fetchJSON(ctx, baseURL+"/api/user_group_map", "GET", nil, headers, proxy)
 	if err == nil {
-		source := resp
-		if data, ok := getMap(resp, "data"); ok {
-			source = data
-		}
-		if source != nil {
-			groups := make([]string, 0, len(source))
-			for k := range source {
-				if t := strings.TrimSpace(k); t != "" {
-					groups = append(groups, t)
-				}
-			}
-			if len(groups) > 0 {
-				return dedupeStrings(groups), nil
-			}
+		if keys := oneHubObjectKeys(resp); len(keys) > 0 {
+			return dedupeStrings(keys), nil
 		}
 	}
 
 	// Fallback to OneApi's implementation
 	return o.OneApiAdapter.GetUserGroups(ctx, baseURL, accessToken, platformUserId, proxy)
+}
+
+func oneHubObjectKeys(resp map[string]interface{}) []string {
+	if data, ok := getMap(resp, "data"); ok {
+		resp = data
+	}
+	keys := make([]string, 0, len(resp))
+	for key := range resp {
+		if key = strings.TrimSpace(key); key != "" {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }

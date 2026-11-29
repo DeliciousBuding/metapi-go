@@ -21,18 +21,11 @@ func (n *NewApiAdapter) LoginWithExistingCredential(ctx context.Context, baseURL
 	if err != nil {
 		return &LoginResult{Success: false, Message: err.Error()}, nil
 	}
-	parsed, cookieHeader := answer.Parsed, answer.Cookie
-
-	if parsed == nil {
-		return &LoginResult{Success: false, Message: loginBlockedMessage(answer.Status, answer.ContentType)}, nil
-	}
-
-	data, _ := getMap(parsed, "data")
+	data, _ := getMap(answer.Parsed, "data")
 	if required, _ := getBool(data, "require_verification"); required {
 		return &LoginResult{Success: false, Message: "New API login requires MFA/interactive verification; " + newAPIManualPATImport}, nil
 	}
-	accessToken := extractLoginToken(parsed, data)
-	success, hasSuccess := getBool(parsed, "success")
+	result, bodyToken := answer.sessionLoginResult(username, data)
 
 	// v1 omits top-level success and returns a dashboard session JWT that expires
 	// after minutes. Persisting it makes account binding look successful, then
@@ -42,32 +35,22 @@ func (n *NewApiAdapter) LoginWithExistingCredential(ctx context.Context, baseURL
 	// personal access token and immediately revoke the transient login session.
 	// Legacy New API responses have no session metadata and keep their original
 	// token unchanged.
-	if accessToken != "" && (!hasSuccess || success) {
+	if bodyToken {
 		if isSession, sessionID := newAPIV1LoginSession(data); isSession {
 			durableToken, promoteErr := n.promoteV1LoginCredential(
-				ctx, baseURL, accessToken, password, cookieHeader, sessionID, existing, platformUserId, proxy)
+				ctx, baseURL, result.AccessToken, password, answer.Cookie, sessionID, existing, platformUserId, proxy)
 			if promoteErr != nil {
 				return &LoginResult{Success: false, Message: promoteErr.Error()}, nil
 			}
-			accessToken = durableToken
+			result.AccessToken = durableToken
 		}
-		return &LoginResult{Success: true, AccessToken: accessToken, Username: username}, nil
 	}
-
-	if hasSuccess && success && hasUsableSessionCookie(cookieHeader) {
-		return &LoginResult{Success: true, AccessToken: cookieHeader, Username: username}, nil
-	}
-
-	msg := extractResponseMessage(parsed)
-	if newAPIV1InvalidParametersMessage(msg) {
+	if !result.Success && newAPIV1InvalidParametersMessage(result.Message) {
 		if encrypted, probeErr := newAPIV1PasswordEncryptionRequired(ctx, baseURL, proxy); probeErr == nil && encrypted {
 			return &LoginResult{Success: false, Message: "New API login requires encrypted-password verification; " + newAPIManualPATImport}, nil
 		}
 	}
-	if msg == "" {
-		msg = "login failed: no usable session credential, try Cookie/Token import"
-	}
-	return &LoginResult{Success: false, Message: msg}, nil
+	return result, nil
 }
 
 // newAPIV1PasswordEncryptionRequired distinguishes New API's browser-only
@@ -140,6 +123,26 @@ type loginResponse struct {
 	Cookie      string                 // accumulated Set-Cookie header
 	Status      int
 	ContentType string
+}
+
+// sessionLoginResult accepts a token in the JSON body, or a session cookie on explicit
+// success. Only a body token can require New API's durable credential exchange.
+func (answer loginResponse) sessionLoginResult(username string, data map[string]interface{}) (*LoginResult, bool) {
+	if answer.Parsed == nil {
+		return &LoginResult{Message: loginBlockedMessage(answer.Status, answer.ContentType)}, false
+	}
+	success, hasSuccess := getBool(answer.Parsed, "success")
+	if token := extractLoginToken(answer.Parsed, data); token != "" && (!hasSuccess || success) {
+		return &LoginResult{Success: true, AccessToken: token, Username: username}, true
+	}
+	if success && hasUsableSessionCookie(answer.Cookie) {
+		return &LoginResult{Success: true, AccessToken: answer.Cookie, Username: username}, false
+	}
+	msg := extractResponseMessage(answer.Parsed)
+	if msg == "" {
+		msg = "login failed: no usable session credential, try Cookie/Token import"
+	}
+	return &LoginResult{Message: msg}, false
 }
 
 // fetchLoginResponse performs a single login POST and returns what arrived.

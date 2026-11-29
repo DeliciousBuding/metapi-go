@@ -2,75 +2,53 @@ package platform
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
 )
 
 func (n *NewApiAdapter) Checkin(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) (*CheckinResult, error) {
-	resolvedUserID := platformUserId
-	if resolvedUserID == nil {
-		resolvedUserID = n.discoverUserID(ctx, baseURL, accessToken, proxy)
-	}
+	resolvedUserID := n.resolveUserID(ctx, baseURL, accessToken, platformUserId, proxy)
 
 	var firstFailureMessage string
 
-	// Try Bearer auth
-	headers := n.authHeaders(accessToken, resolvedUserID)
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/checkin", "POST", nil, headers, proxy)
-	if err == nil {
-		if success, _ := getBool(resp, "success"); success {
-			return newAPICheckinResultFromResponse(resp, "checkin success", "checkin failed"), nil
+	tryCheckin := func(headers map[string]string) *CheckinResult {
+		cookie := headers["Cookie"]
+		if cookie != "" {
+			// sign_in accepts only the cookie and XMLHttpRequest marker.
+			signInHeaders := map[string]string{"Cookie": cookie, "X-Requested-With": "XMLHttpRequest"}
+			resp, _ := fetchJSON(ctx, baseURL+"/api/user/sign_in", "POST", map[string]interface{}{}, signInHeaders, proxy)
+			if success, _ := getBool(resp, "success"); success {
+				return newAPICheckinResultFromResponse(resp, "checked in", "checked in failed")
+			}
 		}
-		firstFailureMessage = extractResponseMessage(resp)
-	} else {
-		firstFailureMessage = err.Error()
-	}
-
-	if firstFailureMessage != "" && !shouldFallbackToCookieCheckin(firstFailureMessage) {
-		return &CheckinResult{Success: false, Message: firstFailureMessage}, nil
-	}
-
-	// Cookie checkin
-	tryCookieCheckin := func(cookieUserID *int) *CheckinResult {
-		for _, cookie := range buildCookieCandidates(accessToken) {
-			// Try sign_in first
-			signInHeaders := map[string]string{
-				"Cookie":           cookie,
-				"X-Requested-With": "XMLHttpRequest",
+		resp, err := fetchJSON(ctx, baseURL+"/api/user/checkin", "POST", nil, headers, proxy)
+		if err == nil {
+			if success, _ := getBool(resp, "success"); success {
+				return newAPICheckinResultFromResponse(resp, "checkin success", "checkin failed")
 			}
-			signInResp, _ := fetchJSON(ctx, baseURL+"/api/user/sign_in", "POST", map[string]interface{}{}, signInHeaders, proxy)
-			if signInResp != nil {
-				if success, _ := getBool(signInResp, "success"); success {
-					return newAPICheckinResultFromResponse(signInResp, "checked in", "checked in failed")
-				}
+			if firstFailureMessage == "" {
+				firstFailureMessage = extractResponseMessage(resp)
 			}
-
-			// Try cookie-based checkin
-			checkinHeaders := n.cookieHeaders(cookie, cookieUserID)
-			checkinResp, err := fetchJSON(ctx, baseURL+"/api/user/checkin", "POST", nil, checkinHeaders, proxy)
-			if err == nil {
-				if success, _ := getBool(checkinResp, "success"); success {
-					return newAPICheckinResultFromResponse(checkinResp, "checkin success", "checkin failed")
-				}
-				fm := extractResponseMessage(checkinResp)
-				if fm != "" && firstFailureMessage == "" {
-					firstFailureMessage = fm
-				}
-			}
+		} else if cookie == "" {
+			firstFailureMessage = err.Error()
+		}
+		if cookie == "" && firstFailureMessage != "" && !shouldFallbackToCookieCheckin(firstFailureMessage) {
+			return &CheckinResult{Success: false, Message: firstFailureMessage}
 		}
 		return nil
 	}
-
-	if result := tryCookieCheckin(resolvedUserID); result != nil {
-		return result, nil
+	for headers := range n.authThenCookies(accessToken, resolvedUserID, nil) {
+		if result := tryCheckin(headers); result != nil {
+			return result, nil
+		}
 	}
-
 	altCookieUserID := n.probeAlternateUserIDByCookie(ctx, baseURL, accessToken, resolvedUserID, proxy)
 	if altCookieUserID != nil {
-		if result := tryCookieCheckin(altCookieUserID); result != nil {
-			return result, nil
+		for headers := range n.cookieHeaderCandidates(accessToken, altCookieUserID) {
+			if result := tryCheckin(headers); result != nil {
+				return result, nil
+			}
 		}
 	}
 
@@ -166,37 +144,11 @@ func isCookieSessionFailureMessage(msg string) bool {
 // --- GetBalance ---
 
 func (n *NewApiAdapter) GetBalance(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) (*BalanceInfo, error) {
-	resolvedUserID := platformUserId
-	if resolvedUserID == nil {
-		resolvedUserID = n.discoverUserID(ctx, baseURL, accessToken, proxy)
-	}
+	resolvedUserID := n.resolveUserID(ctx, baseURL, accessToken, platformUserId, proxy)
 
-	var failureMessage string
-
-	// Try Bearer auth
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, n.authHeaders(accessToken, resolvedUserID), proxy)
-	if err == nil {
-		if success, _ := getBool(resp, "success"); success {
-			if data, ok := getMap(resp, "data"); ok {
-				b := parseOneApiStyleBalance(data, 500000, true)
-				return &b, nil
-			}
-		}
-		msg := extractResponseMessage(resp)
-		if msg != "" {
-			failureMessage = msg
-		}
-	} else {
-		failureMessage = err.Error()
+	data, failure := fetchBearerSelfData(ctx, baseURL, n.authHeaders(accessToken, resolvedUserID), proxy)
+	if data == nil {
+		data, _ = n.userSelfDataByCookie(ctx, baseURL, accessToken, resolvedUserID, proxy)
 	}
-
-	if data, _ := n.userSelfDataByCookie(ctx, baseURL, accessToken, resolvedUserID, proxy); data != nil {
-		b := parseOneApiStyleBalance(data, 500000, true)
-		return &b, nil
-	}
-
-	if failureMessage == "" {
-		failureMessage = "failed to fetch balance"
-	}
-	return nil, fmt.Errorf("%s", failureMessage)
+	return balanceFromSelfData(data, failure, true)
 }

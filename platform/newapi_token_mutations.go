@@ -49,10 +49,7 @@ func (n *NewApiAdapter) CreateAPIToken(ctx context.Context, baseURL, accessToken
 	payload := buildDefaultTokenPayload(options)
 	bodyBytes, _ := json.Marshal(payload)
 
-	resolvedUserID := platformUserId
-	if resolvedUserID == nil {
-		resolvedUserID = n.discoverUserID(ctx, baseURL, accessToken, proxy)
-	}
+	resolvedUserID := n.resolveUserID(ctx, baseURL, accessToken, platformUserId, proxy)
 
 	// `answered` separates "the upstream refused" from "no attempt reached the
 	// upstream". Both end as a 502 in the caller, but only the second one is a
@@ -61,26 +58,8 @@ func (n *NewApiAdapter) CreateAPIToken(ctx context.Context, baseURL, accessToken
 	answered := false
 	reason := ""
 
-	// Try Bearer auth
-	resp, err := fetchJSON(ctx, baseURL+"/api/token/", "POST", json.RawMessage(bodyBytes), n.authHeaders(accessToken, resolvedUserID), proxy)
-	if err != nil {
-		reason = err.Error()
-	} else {
-		if success, _ := getBool(resp, "success"); success {
-			return true, nil
-		}
-		answered = true
-		reason = newApiRefusalReason(resp)
-	}
-
-	// Cookie fallback
-	cookieUserID := resolvedUserID
-	if cookieUserID == nil {
-		cookieUserID = n.probeUserIDByCookie(ctx, baseURL, accessToken, proxy)
-	}
-	for _, cookie := range buildCookieCandidates(accessToken) {
-		headers := n.cookieHeaders(cookie, cookieUserID)
-
+	probeCookieID := func() *int { return n.probeUserIDByCookie(ctx, baseURL, accessToken, proxy) }
+	for headers := range n.authThenCookies(accessToken, resolvedUserID, probeCookieID) {
 		resp, err := fetchJSON(ctx, baseURL+"/api/token/", "POST", json.RawMessage(bodyBytes), headers, proxy)
 		if err != nil {
 			reason = err.Error()
@@ -90,7 +69,6 @@ func (n *NewApiAdapter) CreateAPIToken(ctx context.Context, baseURL, accessToken
 			return true, nil
 		}
 		answered = true
-		reason = newApiRefusalReason(resp)
 	}
 
 	if answered {
@@ -114,43 +92,15 @@ func (n *NewApiAdapter) DeleteAPIToken(ctx context.Context, baseURL, accessToken
 		return nil
 	}
 
-	resolvedUserID := platformUserId
-	if resolvedUserID == nil {
-		resolvedUserID = n.discoverUserID(ctx, baseURL, accessToken, proxy)
-	}
+	resolvedUserID := n.resolveUserID(ctx, baseURL, accessToken, platformUserId, proxy)
 
 	// A listing authorizes DELETE only when it identifies the target by the
 	// same owner's key/ID. A missing target is a no-op only when the listing is
 	// complete; an unproven legacy listing must fail closed. Never replay
 	// DELETE through a cookie or alternate user after a failed write.
 	reason := ""
-	headers := n.authHeaders(accessToken, resolvedUserID)
-	tokenID, started, resolveErr := n.listedTokenIDForDelete(ctx, baseURL, headers, targetKey, proxy)
-	if resolveErr != nil {
-		reason = resolveErr.Error()
-		if started {
-			return fmt.Errorf("list upstream tokens: %w", resolveErr)
-		}
-	} else {
-		if tokenID == nil {
-			return nil
-		}
-		delResp, err := fetchJSON(ctx, fmt.Sprintf("%s/api/token/%d", baseURL, *tokenID), http.MethodDelete, nil, headers, proxy)
-		if err != nil {
-			return fmt.Errorf("delete upstream token %d: %s", *tokenID, err)
-		}
-		if success, _ := getBool(delResp, "success"); success {
-			return nil
-		}
-		return fmt.Errorf("delete upstream token %d: %s", *tokenID, newApiRefusalReason(delResp))
-	}
-
-	// The bearer shape never answered. Retry listing with cookie transport for
-	// the same stored credential; no user-identity probe is performed.
-	for _, cookie := range buildCookieCandidates(accessToken) {
-		cookieHeaders := n.cookieHeaders(cookie, resolvedUserID)
-
-		tokenID, started, resolveErr = n.listedTokenIDForDelete(ctx, baseURL, cookieHeaders, targetKey, proxy)
+	for headers := range n.authThenCookies(accessToken, resolvedUserID, nil) {
+		tokenID, started, resolveErr := n.listedTokenIDForDelete(ctx, baseURL, headers, targetKey, proxy)
 		if resolveErr != nil {
 			reason = resolveErr.Error()
 			if started {
@@ -162,7 +112,7 @@ func (n *NewApiAdapter) DeleteAPIToken(ctx context.Context, baseURL, accessToken
 			return nil
 		}
 
-		delResp, err := fetchJSON(ctx, fmt.Sprintf("%s/api/token/%d", baseURL, *tokenID), http.MethodDelete, nil, cookieHeaders, proxy)
+		delResp, err := fetchJSON(ctx, fmt.Sprintf("%s/api/token/%d", baseURL, *tokenID), http.MethodDelete, nil, headers, proxy)
 		if err != nil {
 			return fmt.Errorf("delete upstream token %d: %s", *tokenID, err)
 		}

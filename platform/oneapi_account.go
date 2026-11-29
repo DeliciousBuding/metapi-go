@@ -16,57 +16,19 @@ func (o *OneApiAdapter) Login(ctx context.Context, baseURL, username, password s
 	if err != nil {
 		return &LoginResult{Success: false, Message: err.Error()}, nil
 	}
-	parsed, cookieHeader := answer.Parsed, answer.Cookie
-
-	if parsed == nil {
-		return &LoginResult{Success: false, Message: loginBlockedMessage(answer.Status, answer.ContentType)}, nil
-	}
-
-	data, _ := getMap(parsed, "data")
-	accessToken := extractLoginToken(parsed, data)
-	success, hasSuccess := getBool(parsed, "success")
-
-	// Legacy one-api (v0.5) returns a real data.access_token; tolerate a
-	// missing top-level success the same way NewApiAdapter does.
-	if accessToken != "" && (!hasSuccess || success) {
-		return &LoginResult{Success: true, AccessToken: accessToken, Username: username}, nil
-	}
-
-	// one-api v0.6.10: success:true but empty data.access_token; the real
-	// credential is the session cookie captured from Set-Cookie.
-	if hasSuccess && success && hasUsableSessionCookie(cookieHeader) {
-		return &LoginResult{Success: true, AccessToken: cookieHeader, Username: username}, nil
-	}
-
-	msg := extractResponseMessage(parsed)
-	if msg == "" {
-		msg = "login failed: no usable session credential, try Cookie/Token import"
-	}
-	return &LoginResult{Success: false, Message: msg}, nil
+	data, _ := getMap(answer.Parsed, "data")
+	result, _ := answer.sessionLoginResult(username, data)
+	return result, nil
 }
 
 // GetUserInfo: GET /api/user/self with Bearer auth first; session-cookie
 // credentials fall back to a Cookie header (one-api v0.6.10 login).
 func (o *OneApiAdapter) GetUserInfo(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) (*UserInfo, error) {
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, authBearerHeaders(accessToken), proxy)
-	if err == nil {
-		if success, _ := getBool(resp, "success"); success {
-			if data, ok := getMap(resp, "data"); ok {
-				return parseUserInfo(data), nil
-			}
-		}
+	data, _ := o.selfData(ctx, baseURL, accessToken, proxy)
+	if data == nil {
+		return nil, nil
 	}
-
-	if isCookieCredential(accessToken) {
-		cookieResp, cookieErr := o.fetchSelfByCookie(ctx, baseURL, accessToken, proxy)
-		if cookieErr == nil && cookieResp != nil {
-			if data, ok := getMap(cookieResp, "data"); ok {
-				return parseUserInfo(data), nil
-			}
-		}
-	}
-
-	return nil, nil
+	return parseUserInfo(data), nil
 }
 
 // VerifyToken mirrors BaseAdapter.VerifyToken but dispatches to the
@@ -76,43 +38,7 @@ func (o *OneApiAdapter) GetUserInfo(ctx context.Context, baseURL, accessToken st
 // v0.6.10 login; this override routes through o.GetUserInfo/o.GetBalance
 // instead.
 func (o *OneApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, platformUserId *int, proxy *ProxyConfig) (*TokenVerifyResult, error) {
-	// 1. Try as session/access token
-	userInfo, err := o.GetUserInfo(ctx, baseURL, token, platformUserId, proxy)
-	if err == nil && userInfo != nil {
-		var balance *BalanceInfo
-		balanceInfo, err := o.GetBalance(ctx, baseURL, token, platformUserId, proxy)
-		if err == nil {
-			balance = balanceInfo
-		}
-
-		var apiToken *string
-		apiT, err := o.GetAPIToken(ctx, baseURL, token, platformUserId, proxy)
-		if err == nil && apiT != nil {
-			apiToken = apiT
-		}
-
-		apiTokenStr := ""
-		if apiToken != nil {
-			apiTokenStr = *apiToken
-		}
-		return &TokenVerifyResult{
-			TokenType: "session",
-			UserInfo:  userInfo,
-			Balance:   balance,
-			APIToken:  apiTokenStr,
-		}, nil
-	}
-
-	// 2. Try as API key (via /v1/models)
-	models, err := o.GetModels(ctx, baseURL, token, platformUserId, proxy)
-	if err == nil && len(models) > 0 {
-		return &TokenVerifyResult{
-			TokenType: "apikey",
-			Models:    models,
-		}, nil
-	}
-
-	return &TokenVerifyResult{TokenType: "unknown"}, nil
+	return verifySessionOrAPIKey(ctx, o, baseURL, token, platformUserId, proxy)
 }
 
 // Checkin: POST /api/user/checkin. Bearer auth first; session-cookie
@@ -155,39 +81,20 @@ func (o *OneApiAdapter) Checkin(ctx context.Context, baseURL, accessToken string
 // shape in veloera and done-hub; one-api and the one-hub adapter that embeds it
 // were the last two holding it.
 func (o *OneApiAdapter) GetBalance(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) (*BalanceInfo, error) {
-	headers := authBearerHeaders(accessToken)
-	var failureMessage string
+	data, failure := o.selfData(ctx, baseURL, accessToken, proxy)
+	return balanceFromSelfData(data, failure, false)
+}
 
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, headers, proxy)
-	if err != nil {
-		failureMessage = err.Error()
-	} else {
-		if success, _ := getBool(resp, "success"); success {
-			if data, ok := getMap(resp, "data"); ok {
-				balance := parseOneApiStyleBalance(data, 500000, false)
-				return &balance, nil
-			}
-		}
-		failureMessage = extractResponseMessage(resp)
+func (o *OneApiAdapter) selfData(ctx context.Context, baseURL, token string, proxy *ProxyConfig) (map[string]interface{}, string) {
+	data, failure := fetchBearerSelfData(ctx, baseURL, authBearerHeaders(token), proxy)
+	if data != nil || !isCookieCredential(token) {
+		return data, failure
 	}
-
-	if isCookieCredential(accessToken) {
-		cookieResp, cookieErr := o.fetchSelfByCookie(ctx, baseURL, accessToken, proxy)
-		if cookieErr == nil && cookieResp != nil {
-			if data, ok := getMap(cookieResp, "data"); ok {
-				balance := parseOneApiStyleBalance(data, 500000, false)
-				return &balance, nil
-			}
-		}
-		if cookieErr != nil && failureMessage == "" {
-			failureMessage = cookieErr.Error()
-		}
+	data, err := o.fetchSelfByCookie(ctx, baseURL, token, proxy)
+	if err != nil && failure == "" {
+		failure = err.Error()
 	}
-
-	if failureMessage == "" {
-		failureMessage = "failed to fetch balance"
-	}
-	return nil, fmt.Errorf("%s", failureMessage)
+	return data, failure
 }
 
 // fetchSelfByCookie fetches /api/user/self with the credential sent as a
@@ -201,10 +108,11 @@ func (o *OneApiAdapter) fetchSelfByCookie(ctx context.Context, baseURL, credenti
 	if success, _ := getBool(resp, "success"); !success {
 		return nil, fmt.Errorf("cookie session rejected")
 	}
-	if _, ok := getMap(resp, "data"); !ok {
+	data, ok := getMap(resp, "data")
+	if !ok {
 		return nil, fmt.Errorf("cookie session response missing data")
 	}
-	return resp, nil
+	return data, nil
 }
 
 // isCookieCredential reports whether a stored credential is a session-cookie
