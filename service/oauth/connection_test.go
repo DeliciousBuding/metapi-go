@@ -1,8 +1,13 @@
 package oauth
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/deliciousbuding/metapi-go/internal/pgtest"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // ---- ListOauthConnections ----
@@ -221,5 +226,55 @@ func TestListOAuthRefreshCandidates_ReturnsAccounts(t *testing.T) {
 	}
 	if candidates[0].Account.OAuthProvider == nil || *candidates[0].Account.OAuthProvider != "codex" {
 		t.Errorf("Provider = %v, want codex", candidates[0].Account.OAuthProvider)
+	}
+}
+
+func TestListOauthConnectionInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		open func(*testing.T) (*store.DB, func())
+	}{{"sqlite", setupTestDB}, {"postgres", setupPostgresRouteUnitDB}} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, closeDB := tc.open(t)
+			defer closeDB()
+			if db.Dialect == store.DialectPostgres {
+				pgtest.Reset(t, db.DB)
+			}
+			exec := func(q string, args ...any) {
+				t.Helper()
+				if _, err := db.Exec(q, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`INSERT INTO sites(id,name,url,platform) VALUES(1,'sample','https://sample.example','codex')`)
+			for i := 1; i <= 2; i++ {
+				exec(`INSERT INTO accounts(id,site_id,created_at,updated_at,access_token,oauth_provider,oauth_account_key) VALUES (?,1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','synthetic','codex',?)`, i, fmt.Sprint(i))
+			}
+			for i := 10; i >= 0; i-- {
+				exec(`INSERT INTO model_availability(account_id,model_name,available) VALUES(2,?,?)`, fmt.Sprintf("m%02d", i), i != 0)
+			}
+			exec(`INSERT INTO token_routes(id,model_pattern) VALUES(1,'sample')`)
+			exec(`INSERT INTO route_channels(route_id,account_id) VALUES (1,2),(1,2)`)
+			for offset := 0; offset < 2; offset++ {
+				page, err := ListOauthConnections(db, ListConnectionsInput{Limit: 1, Offset: offset})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(page.Items) != 1 {
+					t.Fatal(page)
+				}
+				item := page.Items[0]
+				if offset == 0 {
+					if item.ModelCount != 10 || item.RouteChannelCount != 2 || len(item.ModelsPreview) != 8 || item.ModelsPreview[0] != "m01" || item.ModelsPreview[7] != "m08" {
+						t.Fatal(item)
+					}
+				} else {
+					raw, err := json.Marshal(item.ModelsPreview)
+					if err != nil || string(raw) != "[]" || item.ModelCount != 0 || item.RouteChannelCount != 0 {
+						t.Fatal(item, err)
+					}
+				}
+			}
+		})
 	}
 }

@@ -450,3 +450,33 @@ func TestStats_PostgresProxyLogsSummaryCache_MissThenHit(t *testing.T) {
 		t.Fatal("aggregate FROM without siteId must be join-free on every dialect")
 	}
 }
+
+func TestProxyLogFacetsAndCachedPageCount(t *testing.T) {
+	bothStatsDatabases(t, func(t *testing.T, db *store.DB, r chi.Router) {
+		const path = "/api/stats/proxy-logs?view="
+		for _, v := range []any{"Zeta", "Alpha", "Alpha", "", nil, " "} {
+			mustExec(t, db, `INSERT INTO proxy_logs(client_family,status) VALUES (?,'success')`, v)
+		}
+		meta := catalogCall(t, r, "GET", path+"meta&status=success", nil, 200)
+		options := meta["clientOptions"].([]any)
+		if len(options) != 2 {
+			t.Fatal(meta)
+		}
+		for i, label := range []string{"Alpha", "Zeta"} {
+			o := options[i].(map[string]any)
+			if o["value"] != label || o["label"] != label {
+				t.Fatal(options)
+			}
+		}
+		mustExec(t, db, `INSERT INTO proxy_logs(status) VALUES ('success')`)
+		for _, tc := range []struct {
+			query string
+			count float64
+		}{{"query&status=success&offset=1", 6}, {"query", 7}, {"query&status=success&refresh=1", 7}} {
+			v := catalogCall(t, r, "GET", path+tc.query, nil, 200)
+			if v["total"] != tc.count {
+				t.Fatalf("%s: %v", tc.query, v["total"])
+			}
+		}
+	})
+}

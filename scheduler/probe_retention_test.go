@@ -101,7 +101,7 @@ func runModelProbeResultRetentionLifecycle(t *testing.T, db *store.DB, suffix st
 	}
 
 	s := NewModelProbeResultRetentionScheduler(db, &config.Config{})
-	s.runCleanupLocked(db, modelProbeResultRetentionDays)
+	s.runCleanupLocked(t.Context(), db, modelProbeResultRetentionDays)
 
 	if got := countMine(); got != 3 {
 		t.Errorf("probe rows after prune = %d, want 3 (aged history gone, latest-per-pair kept)", got)

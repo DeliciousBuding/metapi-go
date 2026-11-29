@@ -71,7 +71,7 @@ func TestLogCleanupDeletesOldRFC3339RowsKeepsInWindow(t *testing.T) {
 		t.Fatal("expected space-format bug: same-day RFC3339 row should NOT be < space cutoff")
 	}
 
-	s.runJobLocked(db, config.Runtime())
+	s.runJobLocked(t.Context(), db, config.Runtime())
 
 	if got := countRows(t, db, `SELECT COUNT(*) FROM proxy_logs`); got != 1 {
 		t.Fatalf("proxy_logs count = %d, want 1 (old deleted, in-window kept)", got)
@@ -100,7 +100,7 @@ func TestProxyLogRetentionDeletesOldRFC3339RowsKeepsInWindow(t *testing.T) {
 	}
 
 	s := NewProxyLogRetentionScheduler(db, &config.Config{ProxyLogRetentionDays: 1})
-	s.runCleanupLocked(db, 1)
+	s.runCleanupLocked(t.Context(), db, 1)
 
 	if got := countRows(t, db, `SELECT COUNT(*) FROM proxy_logs`); got != 1 {
 		t.Fatalf("proxy_logs count = %d, want 1", got)
@@ -128,7 +128,7 @@ func TestProxyVideoTaskRetentionDeletesOldRFC3339RowsKeepsInWindow(t *testing.T)
 	}
 
 	s := NewProxyVideoTaskRetentionScheduler(db, &config.Config{ProxyVideoTaskRetentionDays: 1})
-	s.runCleanupLocked(db, 1)
+	s.runCleanupLocked(t.Context(), db, 1)
 
 	if got := countRows(t, db, `SELECT COUNT(*) FROM proxy_video_tasks`); got != 1 {
 		t.Fatalf("proxy_video_tasks count = %d, want 1", got)
@@ -145,7 +145,7 @@ func TestProxyVideoRetentionPreservesUnconfirmedCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewProxyVideoTaskRetentionScheduler(db, &config.Config{ProxyVideoTaskRetentionDays: 1})
-	s.runCleanupLocked(db, 1)
+	s.runCleanupLocked(t.Context(), db, 1)
 	if got := countRows(t, db, `SELECT COUNT(*) FROM proxy_video_tasks WHERE public_id='pending'`); got != 1 {
 		t.Fatal("age was treated as proof that a capture had ended")
 	}

@@ -8,29 +8,29 @@ import (
 
 func (h *statsHandler) collectDashboardInsights(metrics *dashboardMetrics) {
 	// All-time totals with effective token expression (no double count).
-	var totalTokens int64
-	if err := h.db.Get(&totalTokens, `
-			SELECT COALESCE(SUM(`+service.EffectiveProxyTokensSQL+`), 0)
-			FROM proxy_logs pl
-			INNER JOIN accounts a ON a.id = pl.account_id
-			INNER JOIN sites s ON s.id = a.site_id
-			WHERE s.status = 'active'
-		`); err != nil {
-		metrics.markFailed("totalTokens", "load total tokens", err)
-	} else {
-		metrics.fields["totalTokens"] = totalTokens
+	var totals struct {
+		Tokens int64
+		Cost   float64
 	}
-	var totalCost float64
-	if err := h.db.Get(&totalCost, `
-			SELECT COALESCE(SUM(COALESCE(pl.estimated_cost, 0)), 0)
-			FROM proxy_logs pl
-			INNER JOIN accounts a ON a.id = pl.account_id
-			INNER JOIN sites s ON s.id = a.site_id
-			WHERE s.status = 'active'
-		`); err != nil {
-		metrics.markFailed("totalCost", "load total cost", err)
+	const tokens = `COALESCE(SUM(` + service.EffectiveProxyTokensSQL + `),0)`
+	const cost = `COALESCE(SUM(pl.estimated_cost),0)`
+	const activeLogs = ` FROM proxy_logs pl JOIN accounts a ON a.id=pl.account_id JOIN sites s ON s.id=a.site_id WHERE s.status='active'`
+	tokenErr := h.db.Get(&totals, `SELECT `+tokens+` AS tokens, `+cost+` AS cost`+activeLogs)
+	costErr := tokenErr
+	if tokenErr != nil {
+		// Preserve independent partial metrics, e.g. a SQLite token sum overflow.
+		tokenErr = h.db.Get(&totals.Tokens, `SELECT `+tokens+activeLogs)
+		costErr = h.db.Get(&totals.Cost, `SELECT `+cost+activeLogs)
+	}
+	if tokenErr != nil {
+		metrics.markFailed("totalTokens", "load total tokens", tokenErr)
 	} else {
-		metrics.fields["totalCost"] = roundMicro(totalCost)
+		metrics.fields["totalTokens"] = totals.Tokens
+	}
+	if costErr != nil {
+		metrics.markFailed("totalCost", "load total cost", costErr)
+	} else {
+		metrics.fields["totalCost"] = roundMicro(totals.Cost)
 	}
 
 	// Site availability over last 24h from proxy_logs join path.

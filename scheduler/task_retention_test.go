@@ -40,7 +40,7 @@ func TestAdminBackgroundTaskRetentionDeletesOldTerminalRowsKeepsRest(t *testing.
 	}
 
 	s := NewAdminBackgroundTaskRetentionScheduler(db, &config.Config{})
-	s.runCleanupLocked(db, adminBackgroundTaskRetentionDays)
+	s.runCleanupLocked(t.Context(), db, adminBackgroundTaskRetentionDays)
 
 	if got := countRows(t, db, `SELECT COUNT(*) FROM admin_background_tasks`); got != 4 {
 		t.Fatalf("admin_background_tasks count = %d, want 4 (2 old terminal deleted)", got)

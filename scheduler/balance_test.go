@@ -37,7 +37,7 @@ func TestBalanceScheduler_runJobLocked_EmptyDB(t *testing.T) {
 	// Direct call to runJobLocked — no lease acquisition, no cron wrapper.
 	// On an empty DB, RefreshAllBalances returns nil/empty and the method
 	// completes without panic.
-	s.runJobLocked(db)
+	s.runJobLocked(t.Context(), db)
 }
 
 // TestBalanceScheduler_runJob_WithDB exercises the full runJob flow:
@@ -52,7 +52,7 @@ func TestBalanceScheduler_runJob_WithDB(t *testing.T) {
 
 	// runJob acquires a local lease
 	// (SQLite uses process-local exclusion), then calls runJobLocked.
-	s.runJob()
+	s.runJob(t.Context())
 }
 
 // TestBalanceScheduler_runJob_NilDB verifies that runJob handles a nil DB
@@ -64,7 +64,7 @@ func TestBalanceScheduler_runJob_NilDB(t *testing.T) {
 	s := NewBalanceScheduler(nil, cfg)
 
 	// Should not panic with a nil database.
-	s.runJob()
+	s.runJob(t.Context())
 }
 
 // TestBalanceScheduler_StartStop_Lifecycle verifies the cron-job wrapper:

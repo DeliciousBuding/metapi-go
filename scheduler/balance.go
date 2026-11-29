@@ -15,11 +15,12 @@ type BalanceScheduler struct {
 	db         *store.DB
 	cfg        *config.Config
 	cronRunner *cronRunner
+	parent     context.Context
 }
 
 // NewBalanceScheduler creates a new balance refresh scheduler.
 func NewBalanceScheduler(db *store.DB, cfg *config.Config) *BalanceScheduler {
-	return &BalanceScheduler{db: db, cfg: cfg}
+	return &BalanceScheduler{db: db, cfg: cfg, parent: context.Background()}
 }
 
 // Name returns "balance-refresh".
@@ -30,6 +31,7 @@ func (s *BalanceScheduler) Name() string { return "balance-refresh" }
 // (env BALANCE_REFRESH_ENABLED / runtime setting balanceRefreshEnabled,
 // issue #1027): when disabled, no cron job is scheduled at all.
 func (s *BalanceScheduler) Start(ctx context.Context) error {
+	s.parent = ctx
 	rt := config.Runtime()
 	enabled := resolveBooleanSetting(s.db, "balance_refresh_enabled", !rt.BalanceRefreshDisabled)
 	config.UpdateRuntime(func(r *config.RuntimeSettings) { r.BalanceRefreshDisabled = !enabled })
@@ -41,13 +43,12 @@ func (s *BalanceScheduler) Start(ctx context.Context) error {
 	activeCron := resolveCronSetting(s.db, "balance_refresh_cron", rt.BalanceRefreshCron)
 	config.UpdateRuntime(func(r *config.RuntimeSettings) { r.BalanceRefreshCron = activeCron })
 
-	s.cronRunner = newCronRunner()
-	_, err := s.cronRunner.addJob(activeCron, s.runJob)
+	var err error
+	s.cronRunner, err = startContextCron(s.parent, activeCron, s.runJob)
 	if err != nil {
 		slog.Error("balance: failed to add cron job", "error", err, "cron", activeCron)
 		return err
 	}
-	s.cronRunner.start()
 
 	slog.Info("balance scheduler started", "cron", activeCron)
 	return nil
@@ -71,12 +72,11 @@ func (s *BalanceScheduler) UpdateCron(cronExpr string) error {
 	if s.cronRunner != nil {
 		s.cronRunner.stop()
 	}
-	s.cronRunner = newCronRunner()
-	_, err := s.cronRunner.addJob(cronExpr, s.runJob)
+	var err error
+	s.cronRunner, err = startContextCron(s.parent, cronExpr, s.runJob)
 	if err != nil {
 		return err
 	}
-	s.cronRunner.start()
 	slog.Info("balance scheduler updated", "cron", cronExpr)
 	return nil
 }
@@ -100,31 +100,31 @@ func (s *BalanceScheduler) SetEnabled(enabled bool) error {
 	if s.cronRunner != nil {
 		s.cronRunner.stop()
 	}
-	s.cronRunner = newCronRunner()
-	if _, err := s.cronRunner.addJob(activeCron, s.runJob); err != nil {
+	var err error
+	s.cronRunner, err = startContextCron(s.parent, activeCron, s.runJob)
+	if err != nil {
 		return err
 	}
-	s.cronRunner.start()
 	slog.Info("balance scheduler enabled", "cron", activeCron)
 	return nil
 }
 
-func (s *BalanceScheduler) runJob() {
+func (s *BalanceScheduler) runJob(ctx context.Context) {
 	slog.Info("balance: refreshing all balances")
 	dbw := s.db
 	if dbw == nil {
 		slog.Error("balance: database not available")
 		return
 	}
-	jobCtx, cancel := context.WithTimeout(context.Background(), balanceJobTimeout)
+	jobCtx, cancel := context.WithTimeout(ctx, balanceJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runJobLocked(dbw)
+		s.runJobLocked(jobCtx, dbw)
 	})
 }
 
-func (s *BalanceScheduler) runJobLocked(dbw *store.DB) {
+func (s *BalanceScheduler) runJobLocked(ctx context.Context, dbw *store.DB) {
 	// Refresh all balances.
-	results := balance.RefreshAllBalances(s.cfg, dbw)
+	results := balance.RefreshAllBalancesContext(ctx, s.cfg, dbw)
 	slog.Info("balance: refresh complete", "accounts", len(results))
 }

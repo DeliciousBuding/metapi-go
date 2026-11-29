@@ -17,15 +17,17 @@ type LogCleanupScheduler struct {
 	db         *store.DB
 	cfg        *config.Config
 	cronRunner *cronRunner
+	parent     context.Context
 }
 
 func NewLogCleanupScheduler(db *store.DB, cfg *config.Config) *LogCleanupScheduler {
-	return &LogCleanupScheduler{db: db, cfg: cfg}
+	return &LogCleanupScheduler{db: db, cfg: cfg, parent: context.Background()}
 }
 
 func (s *LogCleanupScheduler) Name() string { return "log-cleanup" }
 
 func (s *LogCleanupScheduler) Start(ctx context.Context) error {
+	s.parent = ctx
 	rt := config.Runtime()
 	fallback := rt.LogCleanupCron
 	if fallback == "" {
@@ -45,13 +47,12 @@ func (s *LogCleanupScheduler) Start(ctx context.Context) error {
 		r.LogCleanupRetentionDays = retentionDays
 	})
 
-	s.cronRunner = newCronRunner()
-	_, err := s.cronRunner.addJob(activeCron, s.runJob)
+	var err error
+	s.cronRunner, err = startContextCron(s.parent, activeCron, s.runJob)
 	if err != nil {
 		slog.Error("log-cleanup: failed to add cron job", "error", err)
 		return err
 	}
-	s.cronRunner.start()
 
 	slog.Info("log-cleanup scheduler started",
 		"cron", activeCron,
@@ -87,16 +88,15 @@ func (s *LogCleanupScheduler) UpdateSettings(cronExpr string, usageEnabled, prog
 	if s.cronRunner != nil {
 		s.cronRunner.stop()
 	}
-	s.cronRunner = newCronRunner()
-	_, err := s.cronRunner.addJob(cronExpr, s.runJob)
+	var err error
+	s.cronRunner, err = startContextCron(s.parent, cronExpr, s.runJob)
 	if err != nil {
 		return err
 	}
-	s.cronRunner.start()
 	return nil
 }
 
-func (s *LogCleanupScheduler) runJob() {
+func (s *LogCleanupScheduler) runJob(ctx context.Context) {
 	if !s.cfg.LogCleanupConfigured {
 		slog.Info("log-cleanup: skipped, legacy fallback mode active")
 		return
@@ -115,14 +115,14 @@ func (s *LogCleanupScheduler) runJob() {
 		slog.Error("log-cleanup: database not available")
 		return
 	}
-	jobCtx, cancel := context.WithTimeout(context.Background(), logCleanupJobTimeout)
+	jobCtx, cancel := context.WithTimeout(ctx, logCleanupJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runJobLocked(dbw, rt)
+		s.runJobLocked(jobCtx, dbw, rt)
 	})
 }
 
-func (s *LogCleanupScheduler) runJobLocked(dbw *store.DB, rt *config.RuntimeSettings) {
+func (s *LogCleanupScheduler) runJobLocked(ctx context.Context, dbw *store.DB, rt *config.RuntimeSettings) {
 	now := time.Now()
 	cutoff := now.Add(-time.Duration(rt.LogCleanupRetentionDays) * 24 * time.Hour)
 	cutoffStr := formatTimeToSQL(cutoff)
@@ -130,7 +130,7 @@ func (s *LogCleanupScheduler) runJobLocked(dbw *store.DB, rt *config.RuntimeSett
 	var usageDeleted, programDeleted int64
 
 	if rt.LogCleanupUsageLogsEnabled {
-		deleted, err := store.PruneProxyRequestLogs(dbw, cutoffStr)
+		deleted, err := store.PruneProxyRequestLogsContext(ctx, dbw, cutoffStr)
 		if err != nil {
 			slog.Error("log-cleanup: failed to cleanup proxy_logs", "error", err)
 		} else {
@@ -139,7 +139,7 @@ func (s *LogCleanupScheduler) runJobLocked(dbw *store.DB, rt *config.RuntimeSett
 	}
 
 	if rt.LogCleanupProgramLogsEnabled {
-		result, err := dbw.Exec("DELETE FROM events WHERE created_at < ?", cutoffStr)
+		result, err := dbw.ExecContext(ctx, "DELETE FROM events WHERE created_at < ?", cutoffStr)
 		if err != nil {
 			slog.Error("log-cleanup: failed to cleanup events", "error", err)
 		} else {

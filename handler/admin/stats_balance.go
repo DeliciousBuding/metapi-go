@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
@@ -187,16 +188,28 @@ type attentionItem struct {
 	CreatedAt string         `json:"createdAt"` // most recent signal time
 }
 
+// An acknowledged item must stay gone even if a pre-write load finishes later.
+var attentionRevision atomic.Uint64
+
 func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 	limit, _ := parseLimitOffset(r, 20, 100)
+	key := fmt.Sprintf("%d:%d", attentionRevision.Load(), limit)
+	items, _, err := h.attentionCache.getOrCompute(key, func() ([]attentionItem, error) { return h.loadAttention(limit) })
+	if err != nil {
+		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+}
+
+func (h *statsHandler) loadAttention(limit int) ([]attentionItem, error) {
 	items := make([]attentionItem, 0, limit)
 
 	// 1. Expired accounts — critical.
 	expired, err := queryRowsErr(h.db, `SELECT id, username, site_id, updated_at
 		FROM accounts WHERE status = 'expired' ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
-		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
-		return
+		return nil, err
 	}
 	for _, row := range expired {
 		items = append(items, attentionItem{
@@ -209,8 +222,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: coerceString(row["updatedAt"]),
 		})
 		if len(items) >= limit {
-			writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
-			return
+			return items, nil
 		}
 	}
 
@@ -222,8 +234,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 		FROM accounts WHERE status = 'active' AND balance IS NOT NULL AND balance < 1.0
 		ORDER BY balance ASC LIMIT ?`, limit)
 	if err != nil {
-		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
-		return
+		return nil, err
 	}
 	for _, row := range low {
 		items = append(items, attentionItem{
@@ -237,8 +248,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: coerceString(row["updatedAt"]),
 		})
 		if len(items) >= limit {
-			writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
-			return
+			return items, nil
 		}
 	}
 
@@ -250,8 +260,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 		FROM accounts WHERE status = 'active' AND balance IS NULL
 		ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
-		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
-		return
+		return nil, err
 	}
 	for _, row := range unknown {
 		items = append(items, attentionItem{
@@ -264,8 +273,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: coerceString(row["updatedAt"]),
 		})
 		if len(items) >= limit {
-			writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
-			return
+			return items, nil
 		}
 	}
 
@@ -273,8 +281,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 	disabledSites, err := queryRowsErr(h.db, `SELECT id, name, updated_at
 		FROM sites WHERE status = 'disabled' ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
-		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
-		return
+		return nil, err
 	}
 	for _, row := range disabledSites {
 		items = append(items, attentionItem{
@@ -290,8 +297,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: coerceString(row["updatedAt"]),
 		})
 		if len(items) >= limit {
-			writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
-			return
+			return items, nil
 		}
 	}
 
@@ -307,8 +313,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 		  AND (ends_at IS NULL OR ends_at = '' OR ends_at >= ?)
 		ORDER BY first_seen_at DESC LIMIT ?`, nowStr, nowStr, limit)
 	if err != nil {
-		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
-		return
+		return nil, err
 	}
 	for _, row := range announcementRows {
 		severity := strings.ToLower(coerceString(row["level"]))
@@ -331,8 +336,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: coerceString(row["firstSeenAt"]),
 		})
 		if len(items) >= limit {
-			writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
-			return
+			return items, nil
 		}
 	}
 
@@ -346,8 +350,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 		  AND (related_type IS NULL OR related_type <> 'site_announcement')
 		ORDER BY created_at DESC LIMIT ?`, false, since24h, limit)
 	if err != nil {
-		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load attention items")
-		return
+		return nil, err
 	}
 	for _, row := range evRows {
 		severity := coerceString(row["level"])
@@ -372,7 +375,7 @@ func (h *statsHandler) attention(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+	return items, nil
 }
 
 // ---- Model by Site ----

@@ -37,8 +37,7 @@ func (h *statsHandler) dashboard(w http.ResponseWriter, r *http.Request) {
 
 	// ?force=1 (or true) is the admin "force refresh" hook: it invalidates the
 	// snapshot cache so this request recomputes from the DB and repopulates it.
-	forceRefresh := parseDashboardForceRefresh(r.URL.Query().Get("force"))
-	if forceRefresh {
+	if statsRefreshRequested(r) {
 		globalDashboardCache.clear()
 	}
 
@@ -127,14 +126,9 @@ func (h *statsHandler) dashboard(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// parseDashboardForceRefresh accepts ?force=1 / ?force=true (case-insensitive)
-// as the admin "force refresh" signal. Empty and any other value miss the
-// cache normally. Mirrors the accounts handler's refresh=true convention but
-// uses the generic force name so it reads naturally for any cache-backed
-// admin endpoint.
-func parseDashboardForceRefresh(raw string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(raw))
-	return normalized == "1" || normalized == "true" || normalized == "yes" || normalized == "on"
+func statsRefreshRequested(r *http.Request) bool {
+	q := r.URL.Query()
+	return parseTruthyQuery(q.Get("force")) || parseTruthyQuery(q.Get("refresh"))
 }
 
 func (h *statsHandler) dashboardError(w http.ResponseWriter, operation string, err error) {

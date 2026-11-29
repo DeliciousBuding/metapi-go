@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -156,8 +157,8 @@ func (h *searchHandler) search(w http.ResponseWriter, r *http.Request) {
 
 	// Search proxy logs
 	proxyLogs, err := queryRowsErr(h.db,
-		"SELECT * FROM proxy_logs WHERE LOWER(coalesce(model_requested,'')) LIKE ? ORDER BY created_at DESC LIMIT ?",
-		likePattern, perCategory)
+		"SELECT * FROM proxy_logs WHERE created_at >= ? AND LOWER(coalesce(model_requested,'')) LIKE ? ORDER BY created_at DESC LIMIT ?",
+		time.Now().UTC().AddDate(0, 0, -30).Format(time.RFC3339), likePattern, perCategory)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "search query failed")
 		return

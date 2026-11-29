@@ -1,9 +1,12 @@
 package admin
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/deliciousbuding/metapi-go/handler/shared"
 	"github.com/deliciousbuding/metapi-go/service"
 )
 
@@ -64,6 +67,30 @@ func (h *statsHandler) overview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if statsRefreshRequested(r) {
+		h.overviewCache.clear()
+	}
+	payload, _, err := h.overviewCache.getOrCompute(win.period, func() ([]byte, error) {
+		data, err := h.loadOverview(win)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(data)
+	})
+	if err != nil {
+		var apiErr *shared.APIError
+		if errors.As(err, &apiErr) {
+			shared.WriteAPIError(w, apiErr)
+		} else {
+			h.gatewayRequestLoadError(w, r, err)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(payload)
+}
+
+func (h *statsHandler) loadOverview(win statsWindow) (map[string]any, error) {
 	condition, args := win.attemptFilter()
 	bucket := dayBucketSQLExpr(h.db, "pl.created_at")
 	if win.period == "24h" {
@@ -79,11 +106,13 @@ func (h *statsHandler) overview(w http.ResponseWriter, r *http.Request) {
   COALESCE(SUM(`+service.EffectiveProxyTokensSQL+`),0) AS tokens,
   COALESCE(SUM(pl.estimated_cost),0) AS cost,
   COALESCE(SUM(CASE WHEN pl.latency_ms > 0 THEN pl.latency_ms ELSE 0 END),0) AS latency_sum,
-  COALESCE(SUM(CASE WHEN pl.latency_ms > 0 THEN 1 ELSE 0 END),0) AS latency_count
+  COALESCE(SUM(CASE WHEN pl.latency_ms > 0 THEN 1 ELSE 0 END),0) AS latency_count,
+  COUNT(CASE WHEN COALESCE(pl.request_id,'')='' THEN 1 END) AS legacy_attempts,
+  SUM(CASE WHEN pl.first_byte_latency_ms > 0 THEN pl.first_byte_latency_ms END) AS first_byte_sum,
+  COUNT(CASE WHEN pl.first_byte_latency_ms > 0 THEN 1 END) AS first_byte_count
   FROM proxy_logs pl WHERE `+condition+` GROUP BY `+bucket+` ORDER BY date`, args...)
 	if err != nil {
-		writeError(w, 500, "failed to load overview trend")
-		return
+		return nil, &shared.APIError{Code: 500, Message: "failed to load overview trend", Internal: err}
 	}
 	requestPoints, err := queryRowsErr(h.db, `WITH correlated AS (
   SELECT pl.request_id, pl.status, pl.created_at,
@@ -102,11 +131,11 @@ WHERE terminal_rank = 1
 GROUP BY `+requestBucket+`
 ORDER BY date`, args...)
 	if err != nil {
-		writeError(w, 500, "failed to load request overview trend")
-		return
+		return nil, &shared.APIError{Code: 500, Message: "failed to load request overview trend", Internal: err}
 	}
 	var total, success, tokens, latencyCount int64
-	var cost, latencySum float64
+	var cost, latencySum, firstByteSum float64
+	var firstByteCount, legacyAttemptCount int64
 	for _, p := range points {
 		count := coerceInt64(p["requests"])
 		ok := coerceInt64(p["successCount"])
@@ -117,6 +146,12 @@ ORDER BY date`, args...)
 		latencySum += coerceFloat(p["latencySum"])
 		latencyCount += coerceInt64(p["latencyCount"])
 		p["successRate"] = float64(ok) / float64(count)
+		legacyAttemptCount += coerceInt64(p["legacyAttempts"])
+		firstByteSum += coerceFloat(p["firstByteSum"])
+		firstByteCount += coerceInt64(p["firstByteCount"])
+		delete(p, "legacyAttempts")
+		delete(p, "firstByteSum")
+		delete(p, "firstByteCount")
 		delete(p, "latencySum")
 		delete(p, "latencyCount")
 	}
@@ -128,22 +163,13 @@ ORDER BY date`, args...)
 		requestSuccess += ok
 		p["successRate"] = float64(ok) / float64(count)
 	}
-	var coverage struct {
-		LegacyAttempts     int64    `db:"legacy_attempts"`
-		AverageFirstByteMs *float64 `db:"average_first_byte_ms"`
-	}
-	if err := h.db.Get(&coverage, `SELECT
-  COUNT(CASE WHEN COALESCE(pl.request_id,'')='' THEN 1 END) AS legacy_attempts,
-  AVG(CASE WHEN pl.first_byte_latency_ms > 0 THEN pl.first_byte_latency_ms END) AS average_first_byte_ms
-  FROM proxy_logs pl WHERE `+condition, args...); err != nil {
-		writeError(w, 500, "failed to load request overview completeness")
-		return
-	}
-	legacyAttemptCount := coverage.LegacyAttempts
 	summary := map[string]any{
 		"totalCount": total, "successCount": success, "failedCount": total - success,
 		"totalTokensAll": tokens, "totalCost": roundMicro(cost),
-		"averageLatencyMs": nil, "averageFirstByteMs": coverage.AverageFirstByteMs,
+		"averageLatencyMs": nil, "averageFirstByteMs": nil,
+	}
+	if firstByteCount > 0 {
+		summary["averageFirstByteMs"] = firstByteSum / float64(firstByteCount)
 	}
 	if latencyCount > 0 {
 		summary["averageLatencyMs"] = round1(latencySum / float64(latencyCount))
@@ -171,12 +197,10 @@ ORDER BY date`, args...)
   WHERE s.status='active' GROUP BY s.id,s.name
   ORDER BY failed_count DESC,total_requests DESC,s.name LIMIT 8`, args...)
 	if err != nil {
-		writeError(w, 500, "failed to load overview upstreams")
-		return
+		return nil, &shared.APIError{Code: 500, Message: "failed to load overview upstreams", Internal: err}
 	}
 	if err := h.attachRecentSamples(sites, condition, args); err != nil {
-		writeError(w, 500, "failed to load overview site samples")
-		return
+		return nil, &shared.APIError{Code: 500, Message: "failed to load overview site samples", Internal: err}
 	}
 	model := `COALESCE(NULLIF(pl.model_actual,''),NULLIF(pl.model_requested,''),'unknown')`
 	models, err := queryRowsErr(h.db, `SELECT `+model+` AS model, COUNT(*) AS calls,
@@ -184,8 +208,7 @@ ORDER BY date`, args...)
   COALESCE(SUM(`+service.EffectiveProxyTokensSQL+`),0) AS tokens
   FROM proxy_logs pl WHERE `+condition+` GROUP BY `+model+` ORDER BY cost DESC,model`, args...)
 	if err != nil {
-		writeError(w, 500, "failed to load overview models")
-		return
+		return nil, &shared.APIError{Code: 500, Message: "failed to load overview models", Internal: err}
 	}
 	if len(models) > 5 {
 		var otherCalls, otherTokens int64
@@ -211,10 +234,9 @@ ORDER BY date`, args...)
 	}
 	gatewaySummary, gatewayPoints, err := h.gatewayRequestOverview(win.period, win.from, win.to)
 	if err != nil {
-		h.gatewayRequestLoadError(w, r, err)
-		return
+		return nil, err
 	}
-	writeJSON(w, 200, map[string]any{
+	return map[string]any{
 		"gatewayRequestSummary": gatewaySummary,
 		"gatewayRequestPoints":  gatewayPoints,
 		"period":                win.period,
@@ -225,7 +247,7 @@ ORDER BY date`, args...)
 		"requestPoints":         requestPoints,
 		"siteAvailability":      sites,
 		"models":                models,
-	})
+	}, nil
 }
 
 // Rank occupied hours per site before returning samples in chronological order.

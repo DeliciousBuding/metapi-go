@@ -45,6 +45,7 @@ func (h *siteAnnouncementsHandler) markRead(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to mark announcement read"})
 		return
 	}
+	attentionRevision.Add(1)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
@@ -55,6 +56,7 @@ func (h *siteAnnouncementsHandler) markAllRead(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to mark announcements read"})
 		return
 	}
+	attentionRevision.Add(1)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
@@ -64,6 +66,7 @@ func (h *siteAnnouncementsHandler) deleteAll(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to delete announcements"})
 		return
 	}
+	attentionRevision.Add(1)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
