@@ -11,12 +11,9 @@ import (
 	"github.com/deliciousbuding/metapi-go/transform/openai/responses"
 )
 
-// Sanitize gate markers; long needles go through the SIMD-friendly
-// containsLongMarker instead of bytes.Contains (Rabin-Karp slowdown).
+// Literal protocol markers used by the sanitize gate.
 var (
 	previousResponseIDMarker = []byte(`"previous_response_id"`)
-	reasoningTightMarker     = []byte(`"type":"reasoning"`)
-	reasoningSpacedMarker    = []byte(`"type": "reasoning"`)
 	encryptedContentMarker   = []byte(`"encrypted_content"`)
 	inputKeyMarker           = []byte(`"input"`)
 	functionCallMarker       = []byte(`"functionCall"`)
@@ -34,15 +31,14 @@ func sanitizeUpstreamJSONBody(bodyBytes []byte, sitePlatform, upstreamPath, upst
 	pathLower := strings.ToLower(upstreamPath)
 	needsCompact := strings.Contains(pathLower, "/responses/compact")
 	isResponsesPath := needsCompact || strings.Contains(pathLower, "/responses")
-	needsContinuity := containsLongMarker(bodyBytes, previousResponseIDMarker)
+	needsContinuity := containsKeyMarker(bodyBytes, previousResponseIDMarker)
 	// Multi-turn Hermes/Codex ():
 	// 1) Exact compact markers (common client encoding).
 	// 2) Responses path + "input" always parse - covers pretty-printed /
 	// spaced JSON where "type" : "reasoning" does not match contiguous bytes.
 	// 3) encrypted_content anywhere (continuity payload even without type key).
-	needsReasoningInput := containsLongMarker(bodyBytes, reasoningTightMarker) ||
-		containsLongMarker(bodyBytes, reasoningSpacedMarker) ||
-		containsLongMarker(bodyBytes, encryptedContentMarker) ||
+	needsReasoningInput := hasReasoningType(bodyBytes) ||
+		containsKeyMarker(bodyBytes, encryptedContentMarker) ||
 		(isResponsesPath && bytes.Contains(bodyBytes, inputKeyMarker))
 	needsGeminiThought := needsGeminiThoughtSignatureSanitize(sitePlatform, upstreamPath, bodyBytes)
 	if !needsCompact && !needsContinuity && !needsReasoningInput && !needsGeminiThought {
@@ -88,6 +84,22 @@ func sanitizeUpstreamJSONBody(bodyBytes []byte, sitePlatform, upstreamPath, upst
 	return out, nil
 }
 
+// Both supported encodings share the same colon. Skip ordinary text in one pass.
+func hasReasoningType(body []byte) bool {
+	for start := 0; start < len(body); {
+		i := bytes.IndexByte(body[start:], ':')
+		if i < 0 {
+			return false
+		}
+		i += start
+		if bytes.HasSuffix(body[:i], []byte(`"type"`)) && (bytes.HasPrefix(body[i:], []byte(`:"reasoning"`)) || bytes.HasPrefix(body[i:], []byte(`: "reasoning"`))) {
+			return true
+		}
+		start = i + 1
+	}
+	return false
+}
+
 // needsGeminiThoughtSignatureSanitize is a cheap byte/path gate for official
 // Gemini native generateContent / gemini-cli tool-history inject. Avoids parse
 // when the body clearly has no functionCall / tool_calls tool history.
@@ -99,9 +111,9 @@ func needsGeminiThoughtSignatureSanitize(sitePlatform, upstreamPath string, body
 		return false
 	}
 	// Tool-history markers only (functionCall native or OpenAI tool_calls).
-	return containsLongMarker(bodyBytes, functionCallMarker) ||
-		containsLongMarker(bodyBytes, functionCallSnakeMarker) ||
-		containsLongMarker(bodyBytes, toolCallsMarker)
+	return containsKeyMarker(bodyBytes, functionCallMarker) ||
+		containsKeyMarker(bodyBytes, functionCallSnakeMarker) ||
+		containsKeyMarker(bodyBytes, toolCallsMarker)
 }
 
 func isGeminiThoughtSignaturePlatform(sitePlatform string) bool {

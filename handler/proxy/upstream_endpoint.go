@@ -15,6 +15,7 @@ import (
 
 type endpointRequest struct {
 	body              []byte
+	edit              jsonBodyEdit
 	contentType       string
 	stream            bool
 	expectStreamUsage bool
@@ -36,7 +37,7 @@ func (a endpointAttempt) send(w http.ResponseWriter, r *http.Request, payload en
 	a.startedAt = time.Now()
 	firstByteTimeoutMs := ctx.remaining(a.firstByteTimeoutMs)
 
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, upstreamURL, bytesReader(payload.body))
+	req, err := payload.newRequest(r.Context(), r.Method, upstreamURL)
 	if err != nil {
 		slog.Warn("upstream request construction failed",
 			"err", err, "url", upstreamURL, "model", upstreamModel,

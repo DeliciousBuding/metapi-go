@@ -1,6 +1,7 @@
 package proxyhandler
 
 import (
+	"container/list"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -27,6 +28,7 @@ const (
 )
 
 type modelsListCacheEntry struct {
+	key       string
 	models    []string
 	expiresAt time.Time
 }
@@ -41,7 +43,8 @@ type modelsListCacheEntry struct {
 // and inserts lazily evict expired/oldest entries once the capacity cap is hit.
 type modelsListCache struct {
 	mu         sync.Mutex
-	entries    map[string]modelsListCacheEntry
+	entries    map[string]*list.Element
+	expiry     list.List // oldest write first; every entry has the same TTL
 	flight     singleflight.Group
 	ttl        time.Duration
 	maxEntries int
@@ -56,7 +59,7 @@ func newModelsListCache(ttl time.Duration, maxEntries int) *modelsListCache {
 		maxEntries = modelsListCacheMaxEntries
 	}
 	return &modelsListCache{
-		entries:    make(map[string]modelsListCacheEntry),
+		entries:    make(map[string]*list.Element),
 		ttl:        ttl,
 		maxEntries: maxEntries,
 		now:        time.Now,
@@ -70,12 +73,13 @@ var globalModelsListCache = newModelsListCache(modelsListCacheTTL, modelsListCac
 func (c *modelsListCache) get(key string) ([]string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry, ok := c.entries[key]
+	element, ok := c.entries[key]
 	if !ok {
 		return nil, false
 	}
+	entry := element.Value.(*modelsListCacheEntry)
 	if !c.now().Before(entry.expiresAt) {
-		delete(c.entries, key)
+		c.remove(element)
 		return nil, false
 	}
 	return copyModelList(entry.models), true
@@ -85,39 +89,33 @@ func (c *modelsListCache) put(key string, models []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
-	c.evictLocked(now)
-	c.entries[key] = modelsListCacheEntry{
-		models:    copyModelList(models),
-		expiresAt: now.Add(c.ttl),
+	if len(c.entries) >= c.maxEntries {
+		for first := c.expiry.Front(); first != nil; first = c.expiry.Front() {
+			if now.Before(first.Value.(*modelsListCacheEntry).expiresAt) {
+				break
+			}
+			c.remove(first)
+		}
 	}
+	element := c.entries[key]
+	if element == nil {
+		if len(c.entries) == c.maxEntries {
+			// Reuse the oldest live slot for the new view.
+			element = c.expiry.Front()
+			delete(c.entries, element.Value.(*modelsListCacheEntry).key)
+		} else {
+			element = c.expiry.PushBack(&modelsListCacheEntry{})
+		}
+		c.entries[key] = element
+	}
+	entry := element.Value.(*modelsListCacheEntry)
+	entry.key, entry.models, entry.expiresAt = key, copyModelList(models), now.Add(c.ttl)
+	c.expiry.MoveToBack(element)
 }
 
-// evictLocked drops expired entries first, then the entries closest to expiry
-// until there is room for one more. Lazy eviction keeps the steady-state map
-// bounded without a background sweeper.
-func (c *modelsListCache) evictLocked(now time.Time) {
-	if len(c.entries) < c.maxEntries {
-		return
-	}
-	for key, entry := range c.entries {
-		if !now.Before(entry.expiresAt) {
-			delete(c.entries, key)
-		}
-	}
-	for len(c.entries) >= c.maxEntries {
-		oldestKey := ""
-		var oldestAt time.Time
-		first := true
-		for key, entry := range c.entries {
-			if first || entry.expiresAt.Before(oldestAt) {
-				oldestKey, oldestAt, first = key, entry.expiresAt, false
-			}
-		}
-		if first {
-			return
-		}
-		delete(c.entries, oldestKey)
-	}
+func (c *modelsListCache) remove(element *list.Element) {
+	delete(c.entries, element.Value.(*modelsListCacheEntry).key)
+	c.expiry.Remove(element)
 }
 
 // getOrCompute serves fresh cached lists and deduplicates concurrent misses for
@@ -141,7 +139,8 @@ func (c *modelsListCache) getOrCompute(key string, compute func() []string) []st
 func (c *modelsListCache) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries = make(map[string]modelsListCacheEntry)
+	clear(c.entries)
+	c.expiry.Init()
 }
 
 func (c *modelsListCache) len() int {

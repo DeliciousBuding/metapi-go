@@ -2,6 +2,7 @@ package proxyhandler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -198,9 +199,27 @@ func legacySwapModelInJSON(bodyBytes []byte, upstreamModel string) []byte {
 	return result
 }
 
-func bytesReader(b []byte) io.Reader {
-	if len(b) == 0 {
-		return nil
+func (p endpointRequest) newRequest(ctx context.Context, method, url string) (*http.Request, error) {
+	if p.edit.text == "" {
+		var body io.Reader
+		if len(p.body) > 0 {
+			body = bytes.NewReader(p.body)
+		}
+		return http.NewRequestWithContext(ctx, method, url, body)
 	}
-	return bytes.NewReader(b)
+	body, edit := p.body, p.edit
+	open := func() io.ReadCloser {
+		return io.NopCloser(io.MultiReader(
+			bytes.NewReader(body[:edit.span.start]),
+			strings.NewReader(edit.text),
+			bytes.NewReader(body[edit.span.end:]),
+		))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, open())
+	if err != nil {
+		return nil, err
+	}
+	req.GetBody = func() (io.ReadCloser, error) { return open(), nil }
+	req.ContentLength = int64(len(body) - (edit.span.end - edit.span.start) + len(edit.text))
+	return req, nil
 }

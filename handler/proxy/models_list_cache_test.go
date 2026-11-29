@@ -231,3 +231,61 @@ func TestModelsListCache_ReturnsDefensiveCopy(t *testing.T) {
 	})
 	assertModelIDs(t, second, []string{"model-a"})
 }
+
+func BenchmarkModelsListCacheFull(b *testing.B) {
+	const capacity = modelsListCacheMaxEntries
+	keys := make([]string, capacity+1)
+	for i := range keys {
+		keys[i] = fmt.Sprint(i)
+	}
+	for _, mode := range []string{"Hit", "Refresh", "Evict"} {
+		b.Run(mode, func(b *testing.B) {
+			cache := newModelsListCache(time.Hour, capacity)
+			// Distinct deadlines keep the victim deterministic even on coarse clocks.
+			now := time.Unix(0, 0)
+			cache.now = func() time.Time { now = now.Add(time.Nanosecond); return now }
+			models := []string{"model"}
+			for _, key := range keys[:capacity] {
+				cache.put(key, models)
+			}
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				switch mode {
+				case "Hit":
+					if _, ok := cache.get(keys[i%capacity]); !ok {
+						b.Fatal("missing list")
+					}
+				case "Refresh":
+					cache.put(keys[i%capacity], models)
+				case "Evict":
+					cache.put(keys[(capacity+i)%len(keys)], models)
+				}
+			}
+		})
+	}
+}
+
+func TestModelsListCacheRefreshAtCapacity(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := newModelsListCache(time.Minute, 2)
+	c.now = func() time.Time { return now }
+	c.put("a", []string{"a"})
+	now = now.Add(time.Second)
+	c.put("b", []string{"b"})
+	c.put("b", []string{"updated"})
+	if _, ok := c.get("a"); !ok {
+		t.Fatal("refresh evicted unrelated list")
+	}
+	c.put("a", []string{"renewed"})
+	c.put("c", nil)
+	if _, ok := c.get("b"); ok {
+		t.Fatal("retained oldest write")
+	}
+	got, _ := c.get("a")
+	assertModelIDs(t, got, []string{"renewed"})
+	c.clear()
+	c.put("d", nil)
+	if c.len() != 1 {
+		t.Fatal("clear left stale entries")
+	}
+}

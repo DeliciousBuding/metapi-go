@@ -1,9 +1,105 @@
 package proxyhandler
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestSseErrorEventMatchesDecodedObject(t *testing.T) {
+	for _, data := range []string{
+		`{"choices":[{"delta":{"error":1,"type":"error"}}]}`, `{"text":"\"error\":1"}`,
+		`{"error":null}`, `{"error":false}`, `{"error":0}`, `{"error":[]}`, `{"error":""}`,
+		`{"type":"response.failed"}`, `{"type":"error"}`, `{"type":"Error"}`,
+		`{"\u0065rror":true}`, `{"t\u0079pe":"r\u0065sponse.failed"}`,
+		`{"error":true,"error":null}`, `{"type":"error","type":false}`,
+		`{"error":true} trailing`, `{"error":1e999}`, `{"other":1e999,"error":true}`,
+		`{"Error":true}`, `[ {"error":1} ]`, ``,
+	} {
+		var obj map[string]any
+		valid := json.Unmarshal([]byte(data), &obj) == nil
+		for _, event := range []string{"message", "response.failed", "error"} {
+			kind, _ := obj["type"].(string)
+			want := event != "message" || valid && (obj["error"] != nil || kind == "error" || kind == "response.failed")
+			if got := IsSseErrorEvent(SseEvent{Data: data, Event: event}); got != want {
+				t.Errorf("event %q, data %q: got %v, want %v", event, data, got, want)
+			}
+		}
+	}
+}
+
+func TestParseAndAnalyzeSseStreamMixedLines(t *testing.T) {
+	got := ParseAndAnalyzeSseStream("data: {\"nested\":{\"error\":1}}\r\n\n" +
+		"id: 12\nevent: custom\r\ndata: {\"error\":\r\ndata: false}\n\r\n" +
+		"data: [DONE]\r\n\r\ndata: partial")
+	want := []SseEvent{
+		{Data: `{"nested":{"error":1}}`, Event: "message"},
+		{Data: "{\"error\":\nfalse}", ID: "12", Event: "custom"},
+		{Data: "[DONE]", Event: "message"},
+	}
+	if !reflect.DeepEqual(got.Events, want) || !got.HasDataEvent || !got.HasErrorEvent || !got.HasDoneMarker {
+		t.Fatalf("parsed result %+v", got)
+	}
+}
+
+func TestIncrementalSseAnalyzerMatchesParsedEvents(t *testing.T) {
+	raw := ": ping\r\nid: 7\nevent: custom\r\nretry: 42\ndata: first\r\ndata:\ndata:  third\n\r\n" +
+		"data: {\"choices\":[],\"model\":\"m\",\"usage\":null}\r\n\n" +
+		"data: {\"choices\":[],\"model\":\"m\",\"usage\":{\"total_tokens\":42}}\n\n" +
+		"event: response.failed\r\n\r\ndata: [DONE]\n\ndata: partial"
+	want, rest := ParseSseStream(raw)
+	for size := 1; size <= len(raw); size++ {
+		a := newIncrementalSseAnalyzer()
+		var events []SseEvent
+		a.onEvent = func(ev SseEvent) { events = append(events, ev) }
+		for _, chunk := range splitBenchmarkChunks(raw, size) {
+			a.Push(chunk)
+			clear(chunk) // A callback may retain its event after the network buffer is reused.
+		}
+		got := a.Result()
+		if !reflect.DeepEqual(events, want) || got.PendingBytes != len(rest) || !got.HasDoneMarker || len(got.ErrorEvents) != 1 || got.Usage.TotalTokens != 42 {
+			t.Fatalf("size %d: events %#v, result %+v", size, events, got)
+		}
+	}
+}
+
+func TestIncrementalSseAnalyzerRecoversAtSplitOversizedTerminator(t *testing.T) {
+	for _, sep := range []string{"\n\n", "\r\n\r\n", "\n\r\n", "\r\n\n"} {
+		for _, extra := range []int{0, 1, 5} {
+			frame := []byte("data: " + strings.Repeat("x", maxIncrementalSsePendingBytes-6-len(sep)+extra))
+			for split := 0; split <= len(sep); split++ {
+				a := newIncrementalSseAnalyzer()
+				a.Push(frame)
+				a.Push([]byte(sep[:split]))
+				a.Push([]byte(sep[split:] + "data: [DONE]\n\n"))
+				got := a.Result()
+				if got.DroppedOversizedEvent != (extra > 0) || got.HasDataEvent != (extra == 0) || !got.HasDoneMarker || got.PendingBytes != 0 {
+					t.Fatalf("separator %q at %d, extra %d: %+v", sep, split, extra, got)
+				}
+			}
+		}
+	}
+}
+
+func TestIncrementalSseAnalyzerDeltaUsageMatchesFullDecode(t *testing.T) {
+	var frames []SseEvent
+	a := newIncrementalSseAnalyzer()
+	for _, data := range []string{
+		`{"id":"chunk","model":"m","choices":[]}`,
+		`{"choices":[{"delta":{"content":"ok","error":true}}],"usage":null,"model":"m"}`,
+		`{"model":"a\\u0062"}`, `{"model":"a\u0062"}`,
+		`{"choices":[],"\u0075sage":{"prompt_tokens":4}}`, `{"usage":false}`,
+		`{"type":"response.output_item.done","output_index":1,"item":{"type":"web_search_call","id":"call"}}`,
+		`{"usage":{"completion_tokens":7}}`, `{"response":{"model":"next"}}`,
+	} {
+		a.Push([]byte("data: " + data + "\n\n"))
+		frames = append(frames, SseEvent{Data: data})
+		if got, want := a.Result().Usage, ParseUsageFromSSEEvents(frames); !reflect.DeepEqual(got, want) {
+			t.Fatalf("after %s: got %+v, want %+v", data, got, want)
+		}
+	}
+}
 
 var (
 	benchmarkIncrementalSseResult incrementalSseAnalysisResult
@@ -121,6 +217,22 @@ func BenchmarkParseAndAnalyzeSseStreamLargeStream(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		benchmarkFullSseResult = ParseAndAnalyzeSseStream(raw)
+	}
+}
+
+func BenchmarkIncrementalSseAnalyzerChatDeltas(b *testing.B) {
+	raw := strings.Repeat("data: "+`{"choices":[{"index":0,"delta":{"content":"ordinary text"}}]}`+"\n\n", 20000) +
+		"data: {\"choices\":[],\"usage\":{\"total_tokens\":42}}\n\ndata: [DONE]\n\n"
+	chunks := splitBenchmarkChunks(raw, 4096)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(raw)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		a := newIncrementalSseAnalyzer()
+		for _, chunk := range chunks {
+			a.Push(chunk)
+		}
+		benchmarkIncrementalSseResult = a.Result()
 	}
 }
 

@@ -45,9 +45,8 @@ func ParseSseStream(raw string) ([]SseEvent, string) {
 			continue
 		}
 
-		ev := parseSseBlock(block)
-		if ev != nil {
-			events = append(events, *ev)
+		if ev, ok := sseBlockEvent(block); ok {
+			events = append(events, ev)
 		}
 	}
 
@@ -56,6 +55,14 @@ func ParseSseStream(raw string) ([]SseEvent, string) {
 
 // parseSseBlock parses a single SSE event block (everything between \n\n).
 func parseSseBlock(block string) *SseEvent {
+	event, ok := sseBlockEvent(block)
+	if !ok {
+		return nil
+	}
+	return &event
+}
+
+func sseBlockEvent(block string) (SseEvent, bool) {
 	var data string
 	var dataBuilder strings.Builder
 	dataLineCount := 0
@@ -114,19 +121,19 @@ func parseSseBlock(block string) *SseEvent {
 
 	// An event block is valid if it has either data or a named event type
 	if data == "" && eventType == "" {
-		return nil
+		return SseEvent{}, false
 	}
 
 	if eventType == "" {
 		eventType = "message"
 	}
 
-	return &SseEvent{
+	return SseEvent{
 		Data:  data,
 		Event: eventType,
 		ID:    eventID,
 		Retry: retry,
-	}
+	}, true
 }
 
 // trimLeadingSpace removes a single leading space if present (SSE spec: colon+space).

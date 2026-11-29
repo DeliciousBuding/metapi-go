@@ -1,7 +1,9 @@
 package proxyhandler
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -224,9 +226,26 @@ func TestRewriteUpstreamStreamFlags_MatchesLegacyChain(t *testing.T) {
 		for _, f := range flags {
 			t.Run(bName+"/"+f.name, func(t *testing.T) {
 				in := []byte(body)
-				fast, fForced, fExpect, ok := rewriteUpstreamStreamFlags(in, scanBodyStreamHints(in), f.force, f.client, f.injectUsage)
+				base, edit, fForced, fExpect, ok := rewriteUpstreamStreamFlags(in, scanBodyStreamHints(in), f.force, f.client, f.injectUsage)
 				if !ok {
 					t.Fatalf("fast path declined a regular body")
+				}
+				fast := edit.apply(base)
+				payload := endpointRequest{body: base, edit: edit}
+				req, err := payload.newRequest(t.Context(), "POST", "https://upstream.example/v1/chat/completions")
+				if err != nil {
+					t.Fatal(err)
+				}
+				replay, err := req.GetBody()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, reader := range []io.ReadCloser{req.Body, replay} {
+					wire, err := io.ReadAll(reader)
+					reader.Close()
+					if err != nil || !bytes.Equal(wire, fast) || req.ContentLength != int64(len(wire)) {
+						t.Fatalf("HTTP body %q, length %d, error %v; want %q", wire, req.ContentLength, err, fast)
+					}
 				}
 				lOut, lForced, lExpect := legacyStreamChain(in, f.force, f.client, f.injectUsage)
 				if fForced != lForced {
@@ -243,12 +262,12 @@ func TestRewriteUpstreamStreamFlags_MatchesLegacyChain(t *testing.T) {
 
 func TestRewriteUpstreamStreamFlags_EmptyBody(t *testing.T) {
 	// Force on empty body synthesizes a stream-only object (legacy parity).
-	out, forced, expect, ok := rewriteUpstreamStreamFlags(nil, scanBodyStreamHints(nil), true, false, false)
+	out, _, forced, expect, ok := rewriteUpstreamStreamFlags(nil, scanBodyStreamHints(nil), true, false, false)
 	if !ok || !forced || expect || string(out) != `{"stream":true}` {
 		t.Fatalf("empty+force = (%s, %v, %v, %v)", out, forced, expect, ok)
 	}
 	// Inject on empty body: unchanged, no expectation.
-	out, forced, expect, ok = rewriteUpstreamStreamFlags(nil, scanBodyStreamHints(nil), false, true, true)
+	out, _, forced, expect, ok = rewriteUpstreamStreamFlags(nil, scanBodyStreamHints(nil), false, true, true)
 	if !ok || forced || expect || len(out) != 0 {
 		t.Fatalf("empty+inject = (%s, %v, %v, %v)", out, forced, expect, ok)
 	}
@@ -257,7 +276,7 @@ func TestRewriteUpstreamStreamFlags_EmptyBody(t *testing.T) {
 func TestRewriteUpstreamStreamFlags_IrregularDeclined(t *testing.T) {
 	for _, body := range []string{`{not json`, `{"stream" 1}`, `[1,2]`, `{"stream":true`} {
 		in := []byte(body)
-		_, _, _, ok := rewriteUpstreamStreamFlags(in, scanBodyStreamHints(in), true, true, true)
+		_, _, _, _, ok := rewriteUpstreamStreamFlags(in, scanBodyStreamHints(in), true, true, true)
 		if ok {
 			t.Fatalf("fast path accepted irregular body %q", body)
 		}

@@ -319,6 +319,7 @@ func (a channelAttempt) dispatchSite(w http.ResponseWriter, r *http.Request, ups
 		// map[string]any decode/re-encode rounds per candidate path).
 		forceStream, injectUsage := upstreamStreamRewriteGates(upstreamPlatform, path, sitePref)
 		var forcedStream, expectStreamUsage bool
+		var bodyEdit jsonBodyEdit
 		if forceStream || injectUsage {
 			if !hintsReady {
 				// Shared pre-scan: all candidate paths reuse one look over the payload.
@@ -330,9 +331,9 @@ func (a channelAttempt) dispatchSite(w http.ResponseWriter, r *http.Request, ups
 				// Sanitize rewrote the body for this candidate; rescan it.
 				attemptHints = scanBodyStreamHints(attemptBody)
 			}
-			rewritten, forced, expect, rewriteOK := rewriteUpstreamStreamFlags(attemptBody, attemptHints, forceStream, ctx.IsStream, injectUsage)
+			rewritten, edit, forced, expect, rewriteOK := rewriteUpstreamStreamFlags(attemptBody, attemptHints, forceStream, ctx.IsStream, injectUsage)
 			if rewriteOK {
-				attemptBody, forcedStream, expectStreamUsage = rewritten, forced, expect
+				attemptBody, bodyEdit, forcedStream, expectStreamUsage = rewritten, edit, forced, expect
 			} else {
 				// Irregular body: keep exact legacy decode semantics.
 				attemptBody, forcedStream = applyUpstreamStreamPreference(attemptBody, upstreamPlatform, path, sitePref)
@@ -341,7 +342,7 @@ func (a channelAttempt) dispatchSite(w http.ResponseWriter, r *http.Request, ups
 		}
 		endpoint := endpointAttempt{channelAttempt: a, upstreamPath: path, isLastEndpoint: isLast}
 		finished, pending, cont := endpoint.send(w, r, endpointRequest{
-			body: attemptBody, contentType: contentType, stream: ctx.IsStream || forcedStream,
+			body: attemptBody, edit: bodyEdit, contentType: contentType, stream: ctx.IsStream || forcedStream,
 			expectStreamUsage: expectStreamUsage, bridgeOptions: bridgeOptions,
 		})
 		if finished {

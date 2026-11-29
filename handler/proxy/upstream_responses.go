@@ -67,9 +67,9 @@ func applyUpstreamStreamPreference(bodyBytes []byte, sitePlatform, upstreamPath 
 	if !force {
 		return bodyBytes, false
 	}
-	out, forced, _, ok := rewriteUpstreamStreamFlags(bodyBytes, scanBodyStreamHints(bodyBytes), true, false, false)
+	out, edit, forced, _, ok := rewriteUpstreamStreamFlags(bodyBytes, scanBodyStreamHints(bodyBytes), true, false, false)
 	if ok {
-		return out, forced
+		return edit.apply(out), forced
 	}
 	return legacyApplyStreamPreference(bodyBytes)
 }
@@ -125,9 +125,9 @@ func applyUpstreamStreamIncludeUsage(bodyBytes []byte, sitePlatform, upstreamPat
 	if rejectsOpenAIStreamOptions(sitePlatform) {
 		return bodyBytes, false
 	}
-	out, _, expect, ok := rewriteUpstreamStreamFlags(bodyBytes, scanBodyStreamHints(bodyBytes), false, isStream, true)
+	out, edit, _, expect, ok := rewriteUpstreamStreamFlags(bodyBytes, scanBodyStreamHints(bodyBytes), false, isStream, true)
 	if ok {
-		return out, expect
+		return edit.apply(out), expect
 	}
 	return legacyApplyStreamIncludeUsage(bodyBytes)
 }
