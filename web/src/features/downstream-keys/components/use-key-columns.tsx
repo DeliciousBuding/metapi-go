@@ -26,6 +26,7 @@ import { useSites } from '@/features/sites'
 import { accountDisplayName, tokenDisplayName } from '../lib/credential-display'
 import type { DownstreamApiKeyItem } from '../types'
 import { KeyModelPolicyCell, KeyUsageCell } from './key-cells'
+import { keyEnabledValue } from './key-form-shared'
 import { KeyScopeCell, type ScopeNameMaps } from './key-scope-cell'
 import { useKeyRowActions } from './use-key-row-actions'
 
@@ -125,7 +126,7 @@ export function useKeyColumns({
         meta: { mobileBadge: true },
         cell: ({ row }) => (
           <Switch
-            checked={row.original.enabled}
+            checked={keyEnabledValue(row.original.enabled)}
             disabled={toggleKeyPending}
             onCheckedChange={(checked) =>
               toggleKeyMutate({ id: row.original.id, enabled: checked })

@@ -249,48 +249,57 @@ describe('downstream key credential refs (#1026)', () => {
     })
   })
 
-  it('round-trips direct_grant and unknown credential refs losslessly when only renaming a key (fail-closed)', async () => {
-    renderKeySheetForm({
-      id: 88,
-      name: 'direct-grant-key',
-      enabled: true,
-      allowedCredentialRefs: JSON.stringify([
+  it.each([1, 0, true, false] as const)(
+    'preserves enabled=%s and credential refs on rename',
+    async (enabled) => {
+      renderKeySheetForm({
+        id: 88,
+        name: 'direct-grant-key',
+        enabled,
+        allowedCredentialRefs: JSON.stringify([
+          { kind: 'direct_grant', grantId: 42 },
+          { kind: 'future_kind', resourceId: 'res-9' },
+        ]),
+        excludedCredentialRefs: JSON.stringify([
+          { kind: 'direct_grant', grantId: 99 },
+        ]),
+      })
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('direct_grant · grantId 42')
+        ).toBeInTheDocument()
+        expect(
+          screen.getByText('direct_grant · grantId 99')
+        ).toBeInTheDocument()
+      })
+
+      fireEvent.change(screen.getByLabelText('Name'), {
+        target: { value: 'direct-grant-key-renamed' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /save/i }))
+
+      await waitFor(() => expect(mockUpdateKey).toHaveBeenCalledTimes(1))
+      const [, payload] = mockUpdateKey.mock.calls[0] as [
+        number,
+        {
+          enabled?: boolean
+          name?: string
+          allowedCredentialRefs?: unknown[]
+          excludedCredentialRefs?: unknown[]
+        },
+      ]
+      expect(payload.enabled).toBe(enabled === true || enabled === 1)
+      expect(payload.name).toBe('direct-grant-key-renamed')
+      expect(payload.allowedCredentialRefs).toEqual([
         { kind: 'direct_grant', grantId: 42 },
         { kind: 'future_kind', resourceId: 'res-9' },
-      ]),
-      excludedCredentialRefs: JSON.stringify([
+      ])
+      expect(payload.excludedCredentialRefs).toEqual([
         { kind: 'direct_grant', grantId: 99 },
-      ]),
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('direct_grant · grantId 42')).toBeInTheDocument()
-      expect(screen.getByText('direct_grant · grantId 99')).toBeInTheDocument()
-    })
-
-    fireEvent.change(screen.getByLabelText('Name'), {
-      target: { value: 'direct-grant-key-renamed' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /save/i }))
-
-    await waitFor(() => expect(mockUpdateKey).toHaveBeenCalledTimes(1))
-    const [, payload] = mockUpdateKey.mock.calls[0] as [
-      number,
-      {
-        name?: string
-        allowedCredentialRefs?: unknown[]
-        excludedCredentialRefs?: unknown[]
-      },
-    ]
-    expect(payload.name).toBe('direct-grant-key-renamed')
-    expect(payload.allowedCredentialRefs).toEqual([
-      { kind: 'direct_grant', grantId: 42 },
-      { kind: 'future_kind', resourceId: 'res-9' },
-    ])
-    expect(payload.excludedCredentialRefs).toEqual([
-      { kind: 'direct_grant', grantId: 99 },
-    ])
-  })
+      ])
+    }
+  )
 
   it('surfaces warning toasts when save response reports staleRouteIds or prunedRouteIds', async () => {
     mockUpdateKey.mockResolvedValueOnce({
