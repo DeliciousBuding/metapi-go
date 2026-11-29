@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref || github.ref }}
+  # Keep queued nightly / candidate-validation runs intact instead of cancelling
+  # an in-flight full integration run mid-flight.
+  cancel-in-progress: false
+
 env:
   BUN_VERSION: "1.4.4"
   BUN_DIGEST: "sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a"

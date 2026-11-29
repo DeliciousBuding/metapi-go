@@ -16,9 +16,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # A tag run publishes images and creates a Release. Cancelling it midway can
-  # leave a partially published tag set, so only branch/PR runs are cancelled.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Cancel superseded PR runs immediately, but never cancel master pushes or
+  # SemVer tag release pipelines mid-flight (avoiding partial edge/tag writes).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Single source of truth for the Bun toolchain: every setup-bun step and the
