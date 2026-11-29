@@ -42,15 +42,22 @@ var explicitMetadataAddrs = map[netip.Addr]struct{}{
 // Loopback and RFC1918/ULA addresses deliberately remain allowed because
 // Metapi supports operator-hosted upstreams on local networks.
 func IsForbiddenSiteHostname(host string) bool {
-	host = strings.TrimSpace(strings.Trim(host, "[]"))
+	host = normalizePolicyHost(host)
 	if host == "" {
-		return false
+		return true
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		return IsForbiddenSiteAddr(addr)
 	}
-	lower := strings.TrimSuffix(strings.ToLower(host), ".")
-	switch lower {
+	return isMetadataHostname(host)
+}
+
+func normalizePolicyHost(host string) string {
+	return strings.TrimSuffix(strings.Trim(strings.TrimSpace(host), "[]"), ".")
+}
+
+func isMetadataHostname(host string) bool {
+	switch strings.ToLower(host) {
 	case "metadata", "instance-data", "metadata.google.internal":
 		return true
 	default:
@@ -62,7 +69,10 @@ func IsForbiddenSiteHostname(host string) bool {
 // It rejects link-local, multicast, unspecified/reserved, and explicit metadata
 // addresses while preserving loopback, RFC1918, and IPv6 ULA connectivity.
 func IsForbiddenSiteAddr(addr netip.Addr) bool {
-	addr = addr.Unmap()
+	if !addr.IsValid() {
+		return true
+	}
+	addr = addr.WithZone("").Unmap()
 	if _, blocked := explicitMetadataAddrs[addr]; blocked {
 		return true
 	}

@@ -188,19 +188,7 @@ func TestQuotaReservationTokenHoldAndUnknownSettlement(t *testing.T) {
 // and the settlement transaction through the dialect-rebound SQL. The shared
 // PG_TEST_DSN schema requires serial package runs (CI passes -p 1).
 func TestQuotaReservationConcurrentAdmissionPostgres(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("PG_TEST_DSN"))
-	if dsn == "" {
-		t.Skip("PG_TEST_DSN not set; skipping PostgreSQL integration test")
-	}
-	db, err := store.Open(store.DialectPostgres, dsn, false)
-	if err != nil {
-		t.Fatalf("open PostgreSQL: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	pgtest.Reset(t, db.DB)
-	if err := store.AutoMigrate(db); err != nil {
-		t.Fatal(err)
-	}
+	db := openQuotaPostgres(t)
 
 	requests := int64(1)
 	id := insertQuotaKey(t, db, "sk-quota-race-pg", store.DownstreamQuota{
@@ -248,6 +236,24 @@ func TestQuotaReservationConcurrentAdmissionPostgres(t *testing.T) {
 	if err := db.Get(&usageRows, `SELECT COUNT(*) FROM downstream_quota_usage WHERE key_id=?`, id); err != nil || usageRows != 1 {
 		t.Fatalf("usage rows=%d err=%v, want 1", usageRows, err)
 	}
+}
+
+func openQuotaPostgres(t *testing.T) *store.DB {
+	t.Helper()
+	dsn := strings.TrimSpace(os.Getenv("PG_TEST_DSN"))
+	if dsn == "" {
+		t.Skip("PG_TEST_DSN not set; skipping PostgreSQL integration test")
+	}
+	db, err := store.Open(store.DialectPostgres, dsn, false)
+	if err != nil {
+		t.Fatalf("open PostgreSQL: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	pgtest.Reset(t, db.DB)
+	if err := store.AutoMigrate(db); err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 // TestQuotaReservationReleaseFreesSlot covers the release path for requests

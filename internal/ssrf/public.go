@@ -16,15 +16,8 @@ import (
 // answer, and dials the pinned IP, so a hostname cannot pass validation and
 // then resolve privately at dial time.
 
-var (
-	// RFC 6598 CGNAT / Shared Address Space (100.64.0.0/10, which also covers
-	// Alibaba Cloud metadata 100.100.100.200 and Tailscale/VPC private ranges).
-	cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
-	// RFC 6052 Well-Known NAT64 prefix (64:ff9b::/96) and RFC 8215 Local-Use
-	// NAT64 prefix (64:ff9b:1::/48) that can translate into private/metadata IPv4.
-	nat64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
-	nat64LocalPrefix     = netip.MustParsePrefix("64:ff9b:1::/48")
-)
+// RFC 6598 shared address space is private to the provider network.
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 // IsUnsafePublicAddr reports whether addr is outside the global unicast range
 // accepted for user/admin-controlled outbound traffic: unspecified, loopback,
@@ -35,40 +28,26 @@ var (
 // IsUnspecified alone only matches 0.0.0.0; addresses such as 0.1.2.3
 // are routed to the local stack on some kernels.
 func IsUnsafePublicAddr(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	if addr.Is4() && addr.As4()[0] == 0 {
-		return true
-	}
-	if cgnatPrefix.Contains(addr) || nat64WellKnownPrefix.Contains(addr) || nat64LocalPrefix.Contains(addr) {
-		return true
-	}
-	if IsForbiddenSiteAddr(addr) {
-		return true
-	}
-	return addr.IsUnspecified() ||
-		addr.IsLoopback() ||
-		addr.IsPrivate() ||
-		addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() ||
-		addr.IsMulticast()
+	addr = addr.WithZone("").Unmap()
+	return IsForbiddenSiteAddr(addr) || addr.IsLoopback() || addr.IsPrivate() || cgnatPrefix.Contains(addr)
 }
 
 // IsForbiddenPublicHost applies the hostname-level half of the public-only
 // policy before DNS. Literal IPs are classified by IsUnsafePublicAddr;
 // localhost aliases and zone-qualified literals are always rejected.
 func IsForbiddenPublicHost(host string) bool {
-	host = strings.TrimSpace(strings.Trim(host, "[]"))
+	host = normalizePolicyHost(host)
 	if host == "" || strings.Contains(host, "%") {
 		return true
 	}
-	lower := strings.TrimSuffix(strings.ToLower(host), ".")
+	lower := strings.ToLower(host)
 	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
 		return true
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		return IsUnsafePublicAddr(addr)
 	}
-	return false
+	return isMetadataHostname(host)
 }
 
 // NewPublicOnlyDialContext returns a DNS-pinning DialContext that only dials

@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"math/rand"
 	"runtime/pprof"
 	"strconv"
 	"testing"
@@ -64,7 +65,7 @@ func TestRateLimiterWindowAndLazyEviction(t *testing.T) {
 	})
 }
 
-func TestRateLimiterCapacityPreservesLiveBudgets(t *testing.T) {
+func TestPropertyRateLimiterCapacityPreservesLiveBudgets(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		bucket := newIPRateLimiter(1, 1)
 		window := newFixedWindowIPRateLimiter(1)
@@ -74,8 +75,15 @@ func TestRateLimiterCapacityPreservesLiveBudgets(t *testing.T) {
 				t.Fatal("refused key below capacity")
 			}
 		}
-		if bucket.allow("overflow") || window.allow("overflow").Allowed || bucket.allow("0") || window.allow("0").Allowed {
-			t.Fatal("capacity pressure granted a fresh budget")
+		rng := rand.New(rand.NewSource(6))
+		for range *propertySteps {
+			for _, id := range []int{rng.Intn(maxRateLimitEntries), maxRateLimitEntries + rng.Intn(maxRateLimitEntries)} {
+				key := strconv.Itoa(id)
+				got := window.allow(key)
+				if bucket.allow(key) || got.Allowed || got.Remaining != 0 || len(bucket.limiters) != maxRateLimitEntries || len(window.windows) != maxRateLimitEntries {
+					t.Fatalf("capacity pressure changed size or budget for %d", id)
+				}
+			}
 		}
 		time.Sleep(rateLimitIdleTTL + 2*time.Minute)
 		if !bucket.allow("overflow") || !window.allow("overflow").Allowed || len(bucket.limiters) != 1 || len(window.windows) != 1 {

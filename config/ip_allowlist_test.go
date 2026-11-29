@@ -8,6 +8,9 @@ func TestIPAllowlistPolicy(t *testing.T) {
 		valid, allowed bool
 	}{
 		{"::1", "127.0.0.1", true, true},
+		{"127.0.0.1", "0:0:0:0:0:0:0:1", true, true},
+		{"192.0.2.1", "::FFFF:192.0.2.1", true, true},
+		{"192.0.2.5/24", "0:0:0:0:0:ffff:192.0.2.1", true, true},
 		{"::ffff:192.0.2.1", "192.0.2.1", true, true},
 		{"2001:db8::1", "2001:db8::1", true, true},
 		{"0.0.0.0/0", "2001:db8::1", true, false},

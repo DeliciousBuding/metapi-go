@@ -5,15 +5,12 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"log/slog"
 	"math"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
 )
-
-var errQuotaDBUnavailable = errors.New("database not initialized")
 
 // quotaReservationTTL bounds how long an unsettled admission hold can occupy a
 // key slot. A process that crashes between admission and settlement leaves its
@@ -81,13 +78,27 @@ type ManagedKeyQuotaExplanation struct {
 // In-flight reservations count toward the used totals exactly as they do in the
 // live gate, so the numbers describe the budget the next admission sees.
 func ExplainManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota) ManagedKeyQuotaExplanation {
-	explanation := ManagedKeyQuotaExplanation{
+	if db == nil {
+		return ManagedKeyQuotaExplanation{Blocker: "quota_unavailable", Message: "API key quota usage is unavailable"}
+	}
+	return explainQuotaWindow(db, id, quota, time.Now(), 1).ManagedKeyQuotaExplanation
+}
+
+type quotaWindowDecision struct {
+	ManagedKeyQuotaExplanation
+	start, end int64
+}
+
+// A context-only explanation considers the smallest possible admission (one
+// token). Live callers supply the estimated input for that particular request.
+func explainQuotaWindow(db quotaQueryer, id int64, quota *store.DownstreamQuota, now time.Time, estimatedTokens int64) quotaWindowDecision {
+	start, end, windowErr := quota.Window(now)
+	explanation := quotaWindowDecision{start: start, end: end, ManagedKeyQuotaExplanation: ManagedKeyQuotaExplanation{
 		RequestsMax: quota.Requests,
 		TokensMax:   quota.TotalTokens,
 		CostMax:     quota.Cost,
-	}
-	start, end, err := quota.Window(time.Now())
-	if err != nil {
+	}}
+	if windowErr != nil {
 		explanation.Blocker = "access_policy"
 		explanation.Message = "API key quota period is invalid"
 		return explanation
@@ -100,67 +111,38 @@ func ExplainManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota
 		explanation.Message = "API key quota history must be reconciled before this period can be used"
 		return explanation
 	}
-	requests, tokens, cost, unknownTokens, unknownCost, err := sumManagedKeyQuotaUsage(db, id, start, end)
-	if err != nil {
+	// Read holds and completions in one snapshot: settlement transfers usage
+	// between the two tables, even while a read-only explanation is running.
+	var requests, tokens, heldRequests, heldTokens int64
+	err := db.QueryRow(`SELECT u.*, r.* FROM (
+		SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
+		COUNT(*)-COUNT(total_tokens), COUNT(*)-COUNT(cost)
+		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?
+	) u CROSS JOIN (
+		SELECT COALESCE(SUM(CASE WHEN requests>0 THEN requests ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN tokens>0 THEN tokens ELSE 0 END),0)
+		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<? AND created_at>=?
+	) r`, id, start, end, id, start, end, now.Add(-quotaReservationTTL).UnixMilli()).Scan(
+		&requests, &tokens, &explanation.CostUsed, &explanation.UnknownTokens, &explanation.UnknownCost, &heldRequests, &heldTokens)
+	if err != nil || requests < 0 || tokens < 0 || requests > math.MaxInt64-heldRequests || tokens > math.MaxInt64-heldTokens {
 		explanation.Blocker = "quota_unavailable"
 		explanation.Message = "API key quota usage is unavailable"
 		return explanation
 	}
-	reservedRequests, reservedTokens, err := sumManagedKeyQuotaReservations(db, id, start, end)
-	if err != nil {
-		explanation.Blocker = "quota_unavailable"
-		explanation.Message = "API key quota usage is unavailable"
-		return explanation
-	}
-	explanation.RequestsUsed = requests + reservedRequests
-	explanation.TokensUsed = tokens + reservedTokens
-	explanation.CostUsed = cost
-	explanation.UnknownTokens = unknownTokens
-	explanation.UnknownCost = unknownCost
-	if (quota.TotalTokens != nil && unknownTokens > 0) || (quota.Cost != nil && unknownCost > 0) {
+	explanation.RequestsUsed = requests + heldRequests
+	explanation.TokensUsed = tokens + heldTokens
+	if (quota.TotalTokens != nil && explanation.UnknownTokens > 0) || (quota.Cost != nil && explanation.UnknownCost > 0) {
 		explanation.Blocker = "quota_usage_unknown"
 		explanation.Message = "API key has usage without complete quota accounting"
 		return explanation
 	}
-	if (quota.Requests != nil && explanation.RequestsUsed >= *quota.Requests) || (quota.TotalTokens != nil && explanation.TokensUsed >= *quota.TotalTokens) || (quota.Cost != nil && cost >= *quota.Cost) {
+	if (quota.Requests != nil && explanation.RequestsUsed >= *quota.Requests) ||
+		(quota.TotalTokens != nil && (explanation.TokensUsed >= *quota.TotalTokens || estimatedTokens > *quota.TotalTokens-explanation.TokensUsed)) ||
+		(quota.Cost != nil && explanation.CostUsed >= *quota.Cost) {
 		explanation.Blocker = "over_quota"
 		explanation.Message = "API key quota exceeded"
 	}
 	return explanation
-}
-
-// sumManagedKeyQuotaUsage is the shared read-only SUM over the current quota
-// window, used by the live gate, the reservation transaction and the explainer.
-func sumManagedKeyQuotaUsage(db quotaQueryer, id int64, start, end int64) (requests, tokens int64, cost float64, unknownTokens, unknownCost int64, err error) {
-	if db == nil {
-		return 0, 0, 0, 0, 0, errQuotaDBUnavailable
-	}
-	err = db.QueryRow(`SELECT COALESCE(SUM(requests),0), COALESCE(SUM(total_tokens),0), COALESCE(SUM(cost),0),
-		COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN cost IS NULL THEN 1 ELSE 0 END),0)
-		FROM downstream_quota_usage WHERE key_id=? AND occurred_at>=? AND occurred_at<?`, id, start, end).
-		Scan(&requests, &tokens, &cost, &unknownTokens, &unknownCost)
-	return requests, tokens, cost, unknownTokens, unknownCost, err
-}
-
-// sumManagedKeyQuotaReservations adds the holds that overlap the query window.
-// Overlap (not created_at containment) is the boundary rule: a hold admitted
-// just before a window edge still occupied the budget inside that window, and
-// a calendar hold from the previous period ends exactly at the new start and is
-// excluded. Overlap also keeps the sum correct when two admissions evaluate
-// their window after waiting for the per-key lock. Non-positive values are
-// ignored: this table is written only by admission (requests=1, positive
-// tokens), so a negative row can only come from tampered input and must never
-// subtract from the used budget.
-func sumManagedKeyQuotaReservations(db quotaQueryer, id int64, start, end int64) (requests, tokens int64, err error) {
-	if db == nil {
-		return 0, 0, errQuotaDBUnavailable
-	}
-	err = db.QueryRow(`SELECT
-		COALESCE(SUM(CASE WHEN requests>0 THEN requests ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN tokens>0 THEN tokens ELSE 0 END),0)
-		FROM downstream_quota_reservations WHERE key_id=? AND window_end>? AND window_start<?`, id, start, end).
-		Scan(&requests, &tokens)
-	return requests, tokens, err
 }
 
 // reserveManagedKeyQuota performs the quota admission and inserts a
@@ -204,40 +186,18 @@ func reserveManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota
 	// a timestamp captured before waiting could place this request's hold
 	// outside a later admission's window.
 	now := time.Now()
-	start, end, err := quota.Window(now)
-	if err != nil {
-		return "", quotaDeny(403, "access_policy", "API key quota period is invalid")
-	}
-	if quota.HistoryMissingBefore != nil && start < *quota.HistoryMissingBefore {
-		return "", quotaDeny(403, "quota_history_missing", "API key quota history must be reconciled before this period can be used")
+	estimatedTokens = max(estimatedTokens, 1)
+	explanation := explainQuotaWindow(tx, id, quota, now, estimatedTokens)
+	if explanation.Blocker != "" {
+		return "", quotaResultFromExplanation(explanation.ManagedKeyQuotaExplanation)
 	}
 
 	nowMs := now.UnixMilli()
-	// Crash recovery: holds older than the TTL never settle. Removing them in
-	// the same transaction keeps the sum below authoritative.
+	// Reclaim expired rows when committing the new hold. Late completions
+	// can still record their own usage.
 	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE key_id=? AND created_at<?`, id, nowMs-quotaReservationTTL.Milliseconds()); err != nil {
 		slog.Warn("quota reservation: failed to expire stale reservations", "keyId", id, "error", err)
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
-	}
-
-	requests, tokens, cost, unknownTokens, unknownCost, err := sumManagedKeyQuotaUsage(tx, id, start, end)
-	if err != nil {
-		slog.Warn("quota reservation: failed to sum usage", "keyId", id, "error", err)
-		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
-	}
-	reservedRequests, reservedTokens, err := sumManagedKeyQuotaReservations(tx, id, start, end)
-	if err != nil {
-		slog.Warn("quota reservation: failed to sum reservations", "keyId", id, "error", err)
-		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
-	}
-	requests += reservedRequests
-	tokens += reservedTokens
-
-	if (quota.TotalTokens != nil && unknownTokens > 0) || (quota.Cost != nil && unknownCost > 0) {
-		return "", quotaDeny(403, "quota_usage_unknown", "API key has usage without complete quota accounting")
-	}
-	if (quota.Requests != nil && requests >= *quota.Requests) || (quota.TotalTokens != nil && tokens >= *quota.TotalTokens) || (quota.Cost != nil && cost >= *quota.Cost) {
-		return "", quotaDeny(429, "over_quota", "API key quota exceeded")
 	}
 
 	reservationID, err := newQuotaReservationID()
@@ -247,14 +207,11 @@ func reserveManagedKeyQuota(db *store.DB, id int64, quota *store.DownstreamQuota
 	}
 	var reservedTokenValue any
 	if quota.TotalTokens != nil {
-		if estimatedTokens < 1 {
-			estimatedTokens = 1
-		}
 		reservedTokenValue = estimatedTokens
 	}
 	if _, err := tx.Exec(`INSERT INTO downstream_quota_reservations
 		(reservation_id,key_id,window_start,window_end,requests,tokens,cost,created_at)
-		VALUES (?,?,?,?,?,?,?,?)`, reservationID, id, start, end, 1, reservedTokenValue, nil, nowMs); err != nil {
+		VALUES (?,?,?,?,?,?,?,?)`, reservationID, id, explanation.start, explanation.end, 1, reservedTokenValue, nil, nowMs); err != nil {
 		slog.Warn("quota reservation: failed to insert reservation", "keyId", id, "error", err)
 		return "", quotaDeny(503, "quota_unavailable", "API key quota usage is unavailable")
 	}
@@ -337,10 +294,17 @@ func settleManagedKeyQuotaUsage(db *store.DB, keyID int64, reservationID, eventK
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE reservation_id=? AND key_id=?`, reservationID, keyID); err != nil {
+	// One server-generated event identifies one billable completion. Multiple
+	// billable attempts may legitimately share their admission reservation.
+	insert, err := tx.Exec(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost)
+		VALUES (?,?,?,1,?,?) ON CONFLICT(key_id,event_key) DO NOTHING`, keyID, eventKey, occurredAt, tokens, cost)
+	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO downstream_quota_usage (key_id,event_key,occurred_at,requests,total_tokens,cost) VALUES (?,?,?,1,?,?)`, keyID, eventKey, occurredAt, tokens, cost); err != nil {
+	if n, err := insert.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM downstream_quota_reservations WHERE reservation_id=? AND key_id=?`, reservationID, keyID); err != nil {
 		return err
 	}
 	return tx.Commit()
