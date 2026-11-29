@@ -127,7 +127,7 @@ func (h *statsHandler) buildRequestAttempts(current map[string]any) map[string]a
 			"accountUsername": coerceString(sib["username"]),
 			"modelActual":     coerceString(sib["modelActual"]),
 			"errorMessage":    coerceString(sib["errorMessage"]),
-			"latencyMs":       coerceInt64(sib["latencyMs"]),
+			"latencyMs":       sib["latencyMs"],
 			"createdAt":       coerceString(sib["createdAt"]),
 			"isCurrent":       sibID == currentID,
 		})

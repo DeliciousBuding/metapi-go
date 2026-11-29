@@ -2,7 +2,13 @@
 // correlated by requestId, last recorded attempt, and honest partial markers.
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -111,6 +117,7 @@ describe('ProxyLogDetailSheet request attempts', () => {
         status: 'failed',
         httpStatus: 502,
         errorMessage: 'upstream boom',
+        latencyMs: null,
         isCurrent: true,
       }),
       makeAttempt({
@@ -119,6 +126,7 @@ describe('ProxyLogDetailSheet request attempts', () => {
         status: 'failed',
         httpStatus: 429,
         siteName: 'site-b',
+        latencyMs: 0,
         errorMessage: 'rate limited',
       }),
       makeAttempt({
@@ -143,6 +151,10 @@ describe('ProxyLogDetailSheet request attempts', () => {
     expect(screen.getByText('Current')).toBeInTheDocument()
     expect(screen.getByText('site-b')).toBeInTheDocument()
     expect(screen.getByText('rate limited')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('button', { name: /#1/ })).getByText('—')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /#2/ })).toHaveTextContent('0 ms')
     expect(screen.getByText('Last recorded attempt')).toBeInTheDocument()
     expect(screen.queryByText('Final outcome')).not.toBeInTheDocument()
     expect(screen.queryByText('Incomplete record')).not.toBeInTheDocument()

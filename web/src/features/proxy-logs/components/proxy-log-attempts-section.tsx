@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { HttpStatusBadge } from '@/components/common/http-status-badge'
 import { Separator } from '@/components/ui/separator'
 import type { ProxyLogAttempt } from '@/lib/api'
-import { EM_DASH, formatInt } from '@/lib/format'
+import { EM_DASH, formatLatency } from '@/lib/format'
 
 import type { ProxyLogDetail } from '../types'
 
@@ -100,7 +100,7 @@ export function AttemptsSection({
                         EM_DASH}
                     </span>
                     <span className='text-muted-foreground'>
-                      {formatInt(attempt.latencyMs)} ms
+                      {formatLatency(attempt.latencyMs, { spaced: true })}
                     </span>
                     {attempt.isCurrent ? (
                       <span className='text-primary'>

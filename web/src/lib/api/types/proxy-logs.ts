@@ -103,7 +103,7 @@ export type ProxyLogListItem = {
   modelActual: string
   status: string
   httpStatus?: number | null
-  latencyMs: number
+  latencyMs: number | null
   isStream?: boolean | null
   firstByteLatencyMs?: number | null
   firstOutputLatencyMs?: number | null
@@ -156,7 +156,7 @@ export type ProxyLogAttempt = {
   accountUsername: string
   modelActual: string
   errorMessage: string
-  latencyMs: number
+  latencyMs: number | null
   createdAt: string
   isCurrent: boolean
 }

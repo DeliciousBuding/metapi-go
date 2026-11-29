@@ -71,7 +71,9 @@ export function AttemptWaterfall({
 }: AttemptWaterfallProps) {
   const { t } = useTranslation()
 
-  const total = isValidNonNeg(latencyMs) && latencyMs > 0 ? latencyMs : null
+  // The summary already labels a measured zero; it has no duration to plot.
+  if (latencyMs === 0) return null
+  const total = isValidNonNeg(latencyMs) ? latencyMs : null
   if (total === null || scaleMaxMs <= 0) {
     return (
       <div
