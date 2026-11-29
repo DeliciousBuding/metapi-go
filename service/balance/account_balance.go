@@ -1,6 +1,7 @@
 package balance
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"math"
@@ -18,7 +19,10 @@ import (
 // lowBalanceAccounts threshold (balance < 1). Tunable: raise to alert sooner.
 const lowBalanceAlertThreshold = 1.0
 
-func recordBalanceFailure(db *store.DB, aws *service.AccountWithSite, err error) error {
+func recordBalanceFailure(ctx context.Context, db *store.DB, aws *service.AccountWithSite, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	account, site := &aws.Account, &aws.Site
 	message := alert.AppendSessionTokenRebindHint(err.Error())
 	service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{

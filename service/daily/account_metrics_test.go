@@ -181,13 +181,3 @@ func TestCollectPerAccountTodayMetricsRewardPartial(t *testing.T) {
 		t.Fatalf("reward = %q/%q, want partial/source_partial", m.RewardStatus, m.RewardReason)
 	}
 }
-
-func TestLegacyCreatedAtExpr(t *testing.T) {
-	expr := legacyCreatedAtExpr("cl")
-	want := "(CASE WHEN SUBSTR(cl.created_at, 11, 1) = ' ' " +
-		"THEN REPLACE(SUBSTR(cl.created_at, 1, 19), ' ', 'T') || 'Z' " +
-		"ELSE cl.created_at END)"
-	if expr != want {
-		t.Fatalf("legacyCreatedAtExpr = %q, want %q", expr, want)
-	}
-}

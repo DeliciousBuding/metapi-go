@@ -62,12 +62,10 @@ func buildIndexes() []struct {
 		{"gateway_requests_key_started_at_idx", `CREATE INDEX IF NOT EXISTS gateway_requests_key_started_at_idx ON gateway_requests (downstream_api_key_id, started_at, id)`},
 		{"gateway_requests_ended_at_idx", `CREATE INDEX IF NOT EXISTS gateway_requests_ended_at_idx ON gateway_requests (ended_at)`},
 		// proxy_logs
-		{"proxy_logs_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_created_at_idx ON proxy_logs (created_at)`},
 		{"proxy_logs_account_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_account_created_at_idx ON proxy_logs (account_id, created_at)`},
 		{"proxy_logs_status_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_status_created_at_idx ON proxy_logs (status, created_at)`},
 		{"proxy_logs_model_actual_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_model_actual_created_at_idx ON proxy_logs (model_actual, created_at)`},
 		{"proxy_logs_downstream_api_key_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_downstream_api_key_created_at_idx ON proxy_logs (downstream_api_key_id, created_at)`},
-		{"proxy_logs_client_app_id_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_client_app_id_created_at_idx ON proxy_logs (client_app_id, created_at)`},
 		{"proxy_logs_client_family_created_at_idx", `CREATE INDEX IF NOT EXISTS proxy_logs_client_family_created_at_idx ON proxy_logs (client_family, created_at)`},
 		// proxy_logs_summary_covering_idx covers the proxy-logs summary aggregate
 		// (COUNT + success/failed CASEs on status, SUM of estimated_cost, and the

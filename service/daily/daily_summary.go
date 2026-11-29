@@ -79,14 +79,7 @@ func CollectDailySummaryMetrics(db *store.DB, now time.Time) (*DailySummaryMetri
 		store.CheckinLog
 		AccountID int64 `db:"account_id"`
 	}
-	err = db.Select(&checkinRows, `
-		SELECT cl.* FROM checkin_logs cl
-		INNER JOIN accounts a ON cl.account_id = a.id
-		INNER JOIN sites s ON a.site_id = s.id
-		WHERE `+legacyCreatedAtExpr("cl")+` >= ?
-		AND `+legacyCreatedAtExpr("cl")+` < ?
-		AND s.status = 'active'
-	`, dayRange.StartUTC, dayRange.EndUTC)
+	err = db.Select(&checkinRows, `SELECT cl.*`+activeDayCheckins, checkinWindowArgs(dayRange)...)
 	if err != nil {
 		return nil, fmt.Errorf("load local-day checkin logs: %w", err)
 	}

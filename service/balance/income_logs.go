@@ -38,7 +38,7 @@ func resolveQuotaConversionFactor(platform string) float64 {
 }
 
 // fetchTodayIncomeFromLogs fetches today's income from /api/log/self endpoints.
-func fetchTodayIncomeFromLogs(baseURL, accessToken, platformName string, platformUserID int64, proxyConfig *platform.ProxyConfig) (float64, error) {
+func fetchTodayIncomeFromLogs(ctx context.Context, baseURL, accessToken, platformName string, platformUserID int64, proxyConfig *platform.ProxyConfig) (float64, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	accessToken = strings.TrimSpace(accessToken)
 	if baseURL == "" || accessToken == "" {
@@ -63,18 +63,21 @@ func fetchTodayIncomeFromLogs(baseURL, accessToken, platformName string, platfor
 
 	for _, logType := range logTypes {
 		for page := 1; page <= maxPages; page++ {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
 			query := fmt.Sprintf("p=%d&page_size=%d&type=%d&token_name=&model_name=&start_timestamp=%d&end_timestamp=%d&group=",
 				page, pageSize, logType, start, end)
 			reqURL := baseURL + "/api/log/self?" + query
 
-			req, err := http.NewRequest(http.MethodGet, reqURL, nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 			if err != nil {
 				break
 			}
 			for k, v := range headers {
 				req.Header.Set(k, v)
 			}
-			resp, err := platform.DoWithProxy(context.Background(), req, proxyConfig)
+			resp, err := platform.DoWithProxy(ctx, req, proxyConfig)
 			if err != nil || resp.StatusCode != http.StatusOK {
 				if resp != nil {
 					resp.Body.Close()
@@ -205,12 +208,13 @@ func parsePositiveNumberAny(v any) float64 {
 	return 0
 }
 
+var incomeAmountPattern = regexp.MustCompile(`\d+(?:\.\d+)?`)
+
 func parseIncomeFromContent(content string) float64 {
 	// Extract the first number from content text.
 	// Matches TS behavior: scans for digit patterns in log content.
 	normalized := strings.ReplaceAll(content, ",", "")
-	re := regexp.MustCompile(`\d+(?:\.\d+)?`)
-	match := re.FindString(normalized)
+	match := incomeAmountPattern.FindString(normalized)
 	if match == "" {
 		return 0
 	}

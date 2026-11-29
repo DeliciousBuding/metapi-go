@@ -35,9 +35,13 @@ func newSub2APIRefreshPromise() *sub2apiRefreshPromise {
 	return &sub2apiRefreshPromise{done: make(chan struct{})}
 }
 
-func (p *sub2apiRefreshPromise) wait() sub2apiRefreshResult {
-	<-p.done
-	return p.result
+func (p *sub2apiRefreshPromise) wait(ctx context.Context) sub2apiRefreshResult {
+	select {
+	case <-p.done:
+		return p.result
+	case <-ctx.Done():
+		return sub2apiRefreshResult{err: ctx.Err()}
+	}
 }
 
 func (p *sub2apiRefreshPromise) resolve(result sub2apiRefreshResult) {
@@ -49,11 +53,11 @@ func (p *sub2apiRefreshPromise) resolve(result sub2apiRefreshResult) {
 
 // refreshSub2ApiManagedSessionSingleflight refreshes a Sub2Api managed session token.
 // Uses singleflight pattern: concurrent callers for the same accountID wait on the first call.
-func refreshSub2ApiManagedSessionSingleflight(cfg *config.Config, db *store.DB, accountID int64, account *store.Account, site *store.Site, managedAuth map[string]any) (string, error) {
+func refreshSub2ApiManagedSessionSingleflight(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64, account *store.Account, site *store.Site, managedAuth map[string]any) (string, error) {
 	sub2apiRefreshMu.Lock()
 	if p, ok := sub2apiRefreshInFlight[accountID]; ok {
 		sub2apiRefreshMu.Unlock()
-		result := p.wait()
+		result := p.wait(ctx)
 		return result.accessToken, result.err
 	}
 	p := newSub2APIRefreshPromise()
@@ -66,7 +70,7 @@ func refreshSub2ApiManagedSessionSingleflight(cfg *config.Config, db *store.DB, 
 		sub2apiRefreshMu.Unlock()
 	}()
 
-	token, err := tryAutoReloginBalance(cfg, db, account, site)
+	token, err := tryAutoReloginBalance(ctx, cfg, db, account, site)
 	p.resolve(sub2apiRefreshResult{accessToken: token, err: err})
 	return token, err
 }
@@ -90,7 +94,7 @@ func shouldAttemptAutoReloginBalance(message string) bool {
 }
 
 // tryAutoReloginBalance attempts re-login for balance refresh.
-func tryAutoReloginBalance(cfg *config.Config, db *store.DB, account *store.Account, site *store.Site) (string, error) {
+func tryAutoReloginBalance(ctx context.Context, cfg *config.Config, db *store.DB, account *store.Account, site *store.Site) (string, error) {
 	adp := platform.GetAdapter(site.Platform)
 	if adp == nil {
 		return "", fmt.Errorf("no adapter for platform %s", site.Platform)
@@ -108,7 +112,7 @@ func tryAutoReloginBalance(cfg *config.Config, db *store.DB, account *store.Acco
 
 	proxyConfig := service.BuildPlatformProxyConfig(cfg, account, site)
 
-	result, err := platform.LoginReusingCredential(adp, context.Background(), site.URL, relogin.Username, password, nil, proxyConfig, account.AccessToken)
+	result, err := platform.LoginReusingCredential(adp, ctx, site.URL, relogin.Username, password, nil, proxyConfig, account.AccessToken)
 	if err != nil || !result.Success || result.AccessToken == "" {
 		if err != nil {
 			return "", err
@@ -121,7 +125,7 @@ func tryAutoReloginBalance(cfg *config.Config, db *store.DB, account *store.Acco
 		newStatus = "active"
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err = db.Exec(
+	_, err = db.ExecContext(ctx,
 		"UPDATE accounts SET access_token = ?, status = ?, updated_at = ? WHERE id = ?",
 		result.AccessToken, newStatus, now, account.ID,
 	)

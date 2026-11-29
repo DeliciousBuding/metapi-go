@@ -20,7 +20,7 @@ func setupDailyMetricsSQLite(t *testing.T) *store.DB {
 	return db
 }
 
-func seedDailyMetricsAccount(t *testing.T, db *store.DB, extraConfig *string) int64 {
+func seedDailyMetricsAccount(t testing.TB, db *store.DB, extraConfig *string) int64 {
 	t.Helper()
 	now := "2026-07-31T16:00:00Z"
 	if _, err := db.Exec(`INSERT INTO sites (name, url, platform, status, created_at, updated_at)

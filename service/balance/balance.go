@@ -92,6 +92,13 @@ func ExplainRefreshFailure(err error) string {
 // RefreshBalance refreshes the balance for a single account.
 // Mirrors TS refreshBalance().
 func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
+	return refreshBalance(context.Background(), cfg, db, accountID)
+}
+
+func refreshBalance(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	aws, err := service.GetAccountWithSiteByID(db, accountID)
 	if err != nil {
 		// A missing row is a legitimate "not found" and the caller answers 404.
@@ -161,7 +168,7 @@ func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*Balance
 		managedAuth := service.GetSub2ApiAuthFromExtraConfig(activeExtraConfig)
 		if managedAuth != nil && managedAuth["refreshToken"] != nil {
 			if service.IsManagedSub2ApiTokenDue(managedAuth["tokenExpiresAt"]) {
-				refreshedToken, refErr := refreshSub2ApiManagedSessionSingleflight(cfg, db, account.ID, account, site, managedAuth)
+				refreshedToken, refErr := refreshSub2ApiManagedSessionSingleflight(ctx, cfg, db, account.ID, account, site, managedAuth)
 				if refErr == nil && refreshedToken != "" {
 					activeAccessToken = refreshedToken
 					slog.Info("Sub2Api token refreshed via singleflight", "accountID", accountID)
@@ -174,7 +181,7 @@ func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*Balance
 
 	// Read balance helper
 	readBalance := func(token string) (*platform.BalanceInfo, error) {
-		return adp.GetBalance(context.Background(), site.URL, token, platformUserIDPtr(platformUserID), proxyConfig)
+		return adp.GetBalance(ctx, site.URL, token, platformUserIDPtr(platformUserID), proxyConfig)
 	}
 
 	// First attempt
@@ -186,12 +193,12 @@ func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*Balance
 		isSub2Api := service.IsSub2ApiPlatform(site.Platform)
 		managedAuth := service.GetSub2ApiAuthFromExtraConfig(activeExtraConfig)
 		if isSub2Api && managedAuth != nil && managedAuth["refreshToken"] != nil && shouldAttemptAutoReloginBalance(errMsg) {
-			refreshedToken, refErr := refreshSub2ApiManagedSessionSingleflight(cfg, db, account.ID, account, site, managedAuth)
+			refreshedToken, refErr := refreshSub2ApiManagedSessionSingleflight(ctx, cfg, db, account.ID, account, site, managedAuth)
 			if refErr == nil && refreshedToken != "" {
 				activeAccessToken = refreshedToken
 				balanceInfo, err = readBalance(activeAccessToken)
 				if err != nil {
-					return nil, recordBalanceFailure(db, aws, err)
+					return nil, recordBalanceFailure(ctx, db, aws, err)
 				}
 				// Successfully retried with refreshed token — skip auto-relogin below
 				goto afterRetry
@@ -199,18 +206,18 @@ func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*Balance
 		}
 
 		if shouldAttemptAutoReloginBalance(errMsg) {
-			refreshedToken, reloginErr := tryAutoReloginBalance(cfg, db, account, site)
+			refreshedToken, reloginErr := tryAutoReloginBalance(ctx, cfg, db, account, site)
 			if reloginErr == nil && refreshedToken != "" {
 				activeAccessToken = refreshedToken
 				balanceInfo, err = readBalance(activeAccessToken)
 				if err != nil {
-					return nil, recordBalanceFailure(db, aws, err)
+					return nil, recordBalanceFailure(ctx, db, aws, err)
 				}
 			} else {
-				return nil, recordBalanceFailure(db, aws, err)
+				return nil, recordBalanceFailure(ctx, db, aws, err)
 			}
 		} else {
-			return nil, recordBalanceFailure(db, aws, err)
+			return nil, recordBalanceFailure(ctx, db, aws, err)
 		}
 	}
 
@@ -222,13 +229,16 @@ afterRetry:
 	// Today income fallback from logs
 	if balanceInfo.TodayIncome == nil || math.IsNaN(*balanceInfo.TodayIncome) || math.IsInf(*balanceInfo.TodayIncome, 0) {
 		if supportsTodayIncomeLogFallback(site.Platform) {
-			fallbackIncome, fallbackErr := fetchTodayIncomeFromLogs(site.URL, activeAccessToken, site.Platform, platformUserID, proxyConfig)
+			fallbackIncome, fallbackErr := fetchTodayIncomeFromLogs(ctx, site.URL, activeAccessToken, site.Platform, platformUserID, proxyConfig)
 			if fallbackErr == nil {
 				balanceInfo.TodayIncome = &fallbackIncome
 			}
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := saveRefreshedBalance(db, aws, balanceInfo); err != nil {
 		return nil, err
 	}
@@ -242,52 +252,50 @@ afterRetry:
 	}, nil
 }
 
-// RefreshAllBalances refreshes balances for all active accounts.
-// Mirrors TS refreshAllBalances().
-func RefreshAllBalances(cfg *config.Config, db *store.DB) []struct {
+type accountBalance = struct {
 	AccountID int64
 	Balance   *float64
-} {
-	// Select only IDs: a SELECT * here would scan every column into store.Account,
-	// whose balance/balance_used/quota are non-nullable float64 — a NULL balance
-	// (migrated/never-refreshed account) would abort the whole refresh job.
-	var accountIDs []int64
-	if err := db.Select(&accountIDs, "SELECT id FROM accounts WHERE status = 'active'"); err != nil {
+}
+
+// RefreshAllBalances refreshes balances for all active accounts.
+func RefreshAllBalances(cfg *config.Config, db *store.DB) []accountBalance {
+	return RefreshAllBalancesContext(context.Background(), cfg, db)
+}
+
+// RefreshAllBalancesContext keeps results in selection order. An account whose
+// refresh failed or was canceled has a nil balance in its original slot.
+func RefreshAllBalancesContext(ctx context.Context, cfg *config.Config, db *store.DB) []accountBalance {
+	var ids []int64
+	if err := db.SelectContext(ctx, &ids, "SELECT id FROM accounts WHERE status = 'active'"); err != nil {
 		slog.Error("RefreshAllBalances: failed to query accounts", "error", err)
 		return nil
 	}
-
-	type resultEntry struct {
-		AccountID int64
-		Balance   *float64
+	results := make([]accountBalance, len(ids))
+	for i, id := range ids {
+		results[i].AccountID = id
 	}
-
-	results := make([]resultEntry, len(accountIDs))
+	jobs := make(chan int)
 	var wg sync.WaitGroup
-
-	for i, accountID := range accountIDs {
-		wg.Add(1)
-		go func(idx int, accID int64) {
-			defer wg.Done()
-			balanceResult, err := RefreshBalance(cfg, db, accID)
-			if err != nil || balanceResult == nil {
-				results[idx] = resultEntry{AccountID: accID, Balance: nil}
-			} else {
-				b := balanceResult.Balance
-				results[idx] = resultEntry{AccountID: accID, Balance: &b}
+	for range min(8, len(ids)) {
+		wg.Go(func() {
+			for i := range jobs {
+				result, err := refreshBalance(ctx, cfg, db, ids[i])
+				if err == nil && result != nil {
+					value := result.Balance
+					results[i].Balance = &value
+				}
 			}
-		}(i, accountID)
+		})
 	}
+dispatch:
+	for i := range ids {
+		select {
+		case <-ctx.Done():
+			break dispatch
+		case jobs <- i:
+		}
+	}
+	close(jobs)
 	wg.Wait()
-
-	// Convert to export type
-	out := make([]struct {
-		AccountID int64
-		Balance   *float64
-	}, len(results))
-	for i, r := range results {
-		out[i].AccountID = r.AccountID
-		out[i].Balance = r.Balance
-	}
-	return out
+	return results
 }

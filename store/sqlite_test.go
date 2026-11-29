@@ -58,6 +58,10 @@ func TestSQLiteOpenMemory(t *testing.T) {
 	if fkEnabled != 1 {
 		t.Errorf("expected foreign_keys=1, got %d", fkEnabled)
 	}
+	var tempStore int
+	if err := db.Get(&tempStore, "PRAGMA temp_store"); err != nil || tempStore != 2 {
+		t.Fatalf("temp_store=%d err=%v", tempStore, err)
+	}
 }
 
 // TestSQLitePragmasOnFileDB verifies the full pragma contract applied at open
@@ -97,6 +101,7 @@ func TestSQLitePragmasOnFileDB(t *testing.T) {
 	assertPragmaInt("foreign_keys", 1)
 	assertPragmaInt("busy_timeout", 5000)
 	assertPragmaInt("cache_size", 10000)
+	assertPragmaInt("temp_store", 2)
 }
 
 // TestSQLiteAutoMigrateAllTables verifies every table the schema registry

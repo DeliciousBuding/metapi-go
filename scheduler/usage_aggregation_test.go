@@ -148,7 +148,7 @@ func maxProxyLogID(t *testing.T, db *store.DB) int64 {
 	return id
 }
 
-func seedProjectionCheckpoint(t *testing.T, db *store.DB, watermark int64) {
+func seedProjectionCheckpoint(t testing.TB, db *store.DB, watermark int64) {
 	t.Helper()
 	now := time.Now().UTC().Format(time.RFC3339)
 	switch db.Dialect {
@@ -181,7 +181,7 @@ func seedProjectionCheckpoint(t *testing.T, db *store.DB, watermark int64) {
 	}
 }
 
-func insertProjectionSite(t *testing.T, db *store.DB, suffix, now string) int64 {
+func insertProjectionSite(t testing.TB, db *store.DB, suffix, now string) int64 {
 	t.Helper()
 	query := `INSERT INTO sites (name, url, platform, status, created_at, updated_at)
 		VALUES (?, ?, ?, 'active', ?, ?)`
