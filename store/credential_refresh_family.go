@@ -50,6 +50,11 @@ func NormalizeCredentialRefreshJournalRow(table string, row map[string]any) erro
 	if !ok {
 		return ErrInvalidRefreshJournal
 	}
+	// Before the first publication, the only fingerprint in a family is
+	// its founding identity. Rotated aliases start at generation one.
+	if generation == 0 && row[fingerprints[0]] != row[fingerprints[1]] {
+		return ErrInvalidRefreshJournal
+	}
 	if table == "credential_refresh_aliases" {
 		switch value := row["retired"].(type) {
 		case bool:

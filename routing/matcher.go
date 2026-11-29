@@ -74,7 +74,7 @@ func IsExactRouteModelPattern(pattern string) bool {
 	if normalized == "" {
 		return false
 	}
-	if strings.HasPrefix(strings.ToLower(normalized), "re:") {
+	if isRegexPrefix(normalized) {
 		return false
 	}
 	return !strings.ContainsAny(normalized, "*?")
@@ -91,13 +91,8 @@ func MatchesModelPattern(model, pattern string) bool {
 		return false
 	}
 
-	// Exact match
-	if normalizedPattern == normalizedModel {
-		return true
-	}
-
 	// Regex patterns
-	if IsRegexModelPattern(normalizedPattern) {
+	if isRegexPrefix(normalizedPattern) {
 		re := ParseRegexModelPattern(normalizedPattern)
 		if re != nil {
 			return re.MatchString(normalizedModel)
@@ -106,6 +101,9 @@ func MatchesModelPattern(model, pattern string) bool {
 	}
 
 	// Glob pattern matching (supports * and ? wildcards)
+	if !strings.ContainsAny(normalizedPattern, "*?") {
+		return normalizedPattern == normalizedModel
+	}
 	return globMatch(normalizedPattern, normalizedModel)
 }
 
@@ -121,13 +119,13 @@ func globMatch(pattern, value string) bool {
 	pStar, vStar := -1, 0
 
 	for v < vLen {
-		if p < pLen && (pRunes[p] == '?' || pRunes[p] == vRunes[v]) {
-			p++
-			v++
-		} else if p < pLen && pRunes[p] == '*' {
+		if p < pLen && pRunes[p] == '*' {
 			pStar = p
 			vStar = v
 			p++
+		} else if p < pLen && (pRunes[p] == '?' || pRunes[p] == vRunes[v]) {
+			p++
+			v++
 		} else if pStar != -1 {
 			p = pStar + 1
 			vStar++

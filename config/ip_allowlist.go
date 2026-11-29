@@ -6,24 +6,34 @@ import (
 	"strings"
 )
 
-// NormalizeIP normalizes an IP address string:
-// - "::ffff:x.x.x.x" → "x.x.x.x" (IPv4-mapped IPv6 → pure IPv4)
-// - "::1" → "127.0.0.1" (IPv6 loopback)
-// - Other values are trimmed and returned as-is.
-//
-// Mirrors TS normalizeIp() exactly.
+// NormalizeIP returns a canonical spelling for an unscoped client address.
 func NormalizeIP(raw string) string {
 	ip := strings.TrimSpace(raw)
-	if ip == "" {
-		return ""
-	}
-	if strings.HasPrefix(ip, "::ffff:") {
-		return strings.TrimSpace(ip[len("::ffff:"):])
-	}
-	if ip == "::1" {
-		return "127.0.0.1"
+	if addr, ok := parseClientIP(ip); ok {
+		return addr.String()
 	}
 	return ip
+}
+
+func parseClientIP(ip string) (netip.Addr, bool) {
+	if addr, err := netip.ParseAddr(ip); err == nil && addr.Zone() == "" {
+		return canonicalClientIP(addr), true
+	}
+	// Older clients put whitespace between the mapped prefix and dotted IPv4.
+	if tail, ok := strings.CutPrefix(ip, "::ffff:"); ok {
+		if v4, err := netip.ParseAddr(strings.TrimSpace(tail)); err == nil && v4.Is4() {
+			return v4, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+func canonicalClientIP(addr netip.Addr) netip.Addr {
+	addr = addr.Unmap()
+	if addr.Is6() && addr.IsLoopback() {
+		return netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	}
+	return addr
 }
 
 // IPAllowlist is immutable after compilation. Its zero value denies every IP.
@@ -34,21 +44,22 @@ type IPAllowlist struct {
 
 func CompileIPAllowlist(entries []string) (IPAllowlist, error) {
 	policy := IPAllowlist{unrestricted: len(entries) == 0}
+	seen := make(map[netip.Prefix]struct{}, len(entries))
 	for i, entry := range entries {
 		entry = strings.TrimSpace(entry)
+		var prefix netip.Prefix
 		if addr, err := netip.ParseAddr(entry); err == nil && addr.Zone() == "" {
-			addr = addr.Unmap()
-			if addr.Is6() && addr.IsLoopback() {
-				addr = netip.AddrFrom4([4]byte{127, 0, 0, 1})
-			}
-			policy.prefixes = append(policy.prefixes, netip.PrefixFrom(addr, addr.BitLen()))
-			continue
+			addr = canonicalClientIP(addr)
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		} else if cidr, err := netip.ParsePrefix(entry); err == nil && cidr.Addr().Is4() {
+			prefix = cidr.Masked()
+		} else {
+			return IPAllowlist{}, fmt.Errorf("entry %d must be an exact IP or IPv4 CIDR", i+1)
 		}
-		if prefix, err := netip.ParsePrefix(entry); err == nil && prefix.Addr().Is4() {
+		if _, exists := seen[prefix]; !exists {
+			seen[prefix] = struct{}{}
 			policy.prefixes = append(policy.prefixes, prefix)
-			continue
 		}
-		return IPAllowlist{}, fmt.Errorf("entry %d must be an exact IP or IPv4 CIDR", i+1)
 	}
 	return policy, nil
 }
@@ -57,8 +68,8 @@ func (p IPAllowlist) Allows(ip string) bool {
 	if p.unrestricted {
 		return true
 	}
-	addr, err := netip.ParseAddr(NormalizeIP(ip))
-	if err != nil {
+	addr, ok := parseClientIP(strings.TrimSpace(ip))
+	if !ok {
 		return false
 	}
 	for _, prefix := range p.prefixes {

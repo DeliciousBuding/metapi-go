@@ -220,15 +220,11 @@ func (rl *fixedWindowIPRateLimiter) allow(ip string) fixedWindowRateLimitResult 
 		entry = &fixedWindowEntry{count: 0, resetAt: now.Add(rl.window)}
 		rl.windows[ip] = entry
 	}
+	if entry.count >= rl.limit {
+		return fixedWindowRateLimitResult{Limit: rl.limit, ResetAt: entry.resetAt}
+	}
 	entry.count++
-	remaining := rl.limit - entry.count
-	if remaining < 0 {
-		remaining = 0
-	}
-	if entry.count > rl.limit {
-		return fixedWindowRateLimitResult{Allowed: false, Limit: rl.limit, Remaining: 0, ResetAt: entry.resetAt}
-	}
-	return fixedWindowRateLimitResult{Allowed: true, Limit: rl.limit, Remaining: remaining, ResetAt: entry.resetAt}
+	return fixedWindowRateLimitResult{Allowed: true, Limit: rl.limit, Remaining: rl.limit - entry.count, ResetAt: entry.resetAt}
 }
 
 // writeProxyRateLimitHeaders writes the conventional X-RateLimit-* response
