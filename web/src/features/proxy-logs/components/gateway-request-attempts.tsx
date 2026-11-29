@@ -49,6 +49,11 @@ export function GatewayRequestAttempts({
     ].filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
     return values.length > 0 ? Math.max(...values) : 0
   }, [detail])
+  // The API orders rows by retryCount. A jump is independent of the row count.
+  const hasOrdinalGap = detail.attempts.some(({ retryCount }, i, rows) => {
+    const previous = i === 0 ? -1 : rows[i - 1].retryCount
+    return previous !== null && retryCount !== null && retryCount > previous + 1
+  })
   return (
     <section className='space-y-3 border-t pt-4'>
       <h3 className='text-sm font-semibold'>
@@ -70,6 +75,11 @@ export function GatewayRequestAttempts({
             recorded: detail.attempts.length,
             expected: detail.attemptCount,
           })}
+        </p>
+      )}
+      {hasOrdinalGap && (
+        <p role='status' className='text-warning-soft-fg text-sm'>
+          {t('proxyLogs.detail.attempts.partialOrdinalGap')}
         </p>
       )}
       <ol className='space-y-2'>

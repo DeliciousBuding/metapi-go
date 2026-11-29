@@ -126,6 +126,7 @@ WS turn 无独立 HTTP 响应时 `httpStatus` 为 null，而不是握手的 101 
 在已落库尝试数与该值不同（如异步写入尚未完成、记录失败）时为 true；
 不能把这种空数组显示成「零次派发」。`attempts` 按
 `retryCount`、id 升序，沿用 `proxy-logs` 的完整列表字段、计费投影和可空测量。
+管理界面单独标出已记录的序号空档，即使行数与 `attemptCount` 相同。
 关联到新请求的 `retryCount` 是从 0 开始的实际派发序数，包含同通道的协议 fallback；
 旧记录保留原重试循环序数。fallback 尝试可记录失败，但不因此额外触发通道健康惩罚。
 零次派发返回空数组。内部 ID 不存在返回 404；请求、关联尝试或聚合读取失败
@@ -198,6 +199,7 @@ requestAttempts: {
 }
 ```
 
+`attempts[].latencyMs` 对未观测的耗时返回 `null`，对实测零毫秒返回 `0`。
 `lastAttempt` 是关联结果中序数最高的一行；缺少 `requestId`、关联查询失败或
 无关联行时为 null，未知的 `httpStatus` 保持 null。`terminal` 仅为兼容旧客户端
 保留。尝试状态不等于网关返回给客户端的状态：重试耗尽后网关可能另返 503，

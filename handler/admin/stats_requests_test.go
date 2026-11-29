@@ -23,6 +23,75 @@ func seedGatewayRequest(t *testing.T, db *store.DB, id, status, at string) {
 	}
 }
 
+func TestRequestAndAttemptDetailObservations(t *testing.T) {
+	type observation struct {
+		ordinal int
+		status  string
+		latency any
+	}
+	for _, dialect := range []struct {
+		name  string
+		setup func(*testing.T) (*store.DB, chi.Router)
+	}{{"sqlite", setupStatsSQLiteTest}, {"postgres", setupStatsPostgresTest}} {
+		t.Run(dialect.name, func(t *testing.T) {
+			db, router := dialect.setup(t)
+			for _, tc := range []struct {
+				id   string
+				rows []observation
+				gap  bool
+			}{
+				{"success", []observation{{0, "success", float64(24)}}, false},
+				{"continuous", []observation{{0, "failed", nil}, {1, "success", float64(0)}}, false},
+				{"gap", []observation{{0, "failed", nil}, {2, "success", float64(0)}}, true},
+			} {
+				t.Run(tc.id, func(t *testing.T) {
+					const at = "2026-10-16T00:00:00Z"
+					seedGatewayRequest(t, db, tc.id, "completed", at)
+					if _, err := db.Exec(`UPDATE gateway_requests SET attempt_count = ? WHERE id = ?`, len(tc.rows), tc.id); err != nil {
+						t.Fatal(err)
+					}
+					var lastID int64
+					for _, row := range tc.rows {
+						var err error
+						lastID, err = execInsertID(db, `INSERT INTO proxy_logs
+							(gateway_request_id, retry_count, status, model_requested, latency_ms, created_at)
+							VALUES (?, ?, ?, 'request-model', ?, ?)`, tc.id, row.ordinal, row.status, row.latency, at)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					response := doGet(t, router, "/api/stats/requests/"+tc.id)
+					var request struct {
+						AttemptCount int
+						Partial      *bool
+						Attempts     []map[string]any
+					}
+					if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &request) != nil || request.Partial == nil || *request.Partial || request.AttemptCount != len(tc.rows) || len(request.Attempts) != len(tc.rows) {
+						t.Fatalf("request detail: %d %s", response.Code, response.Body.String())
+					}
+					ra := getRequestAttempts(t, router, lastID)
+					siblings := ra["attempts"].([]any)
+					if len(siblings) != len(tc.rows) || ra["partial"] != tc.gap {
+						t.Fatalf("correlated attempts: %+v", ra)
+					}
+					for i, want := range tc.rows {
+						attempt, sibling := request.Attempts[i], siblings[i].(map[string]any)
+						if attempt["retryCount"] != float64(want.ordinal) || sibling["ordinal"] != attempt["retryCount"] || sibling["id"] != attempt["id"] || attempt["status"] != want.status || sibling["status"] != want.status {
+							t.Fatalf("attempt %d: request=%v sibling=%v", i, attempt, sibling)
+						}
+						for view, row := range map[string]map[string]any{"request": attempt, "sibling": sibling} {
+							got, present := row["latencyMs"]
+							if !present || got != want.latency {
+								t.Errorf("%s attempt %d latencyMs=%v (present=%t), want %v", view, i, got, present, want.latency)
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestGatewayRequestsQueries(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

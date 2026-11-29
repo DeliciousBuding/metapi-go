@@ -4000,7 +4000,7 @@
           "lastAttempt": "最后一次已记录尝试",
           "lastAttemptUnknown": "最后一次已记录尝试未知",
           "partial": "记录不完整",
-          "partialOrdinalGap": "有调度循环未落盘（如站点并发饱和跳过），尝试序数存在空洞",
+          "partialOrdinalGap": "已记录的尝试序号不连续。",
           "partialRequestIdMissing": "该日志无请求 ID（多为旧版本写入），无法关联本次请求的其它尝试",
           "partialAttemptQueryFailed": "尝试列表查询失败，仅显示当前行",
           "current": "当前",

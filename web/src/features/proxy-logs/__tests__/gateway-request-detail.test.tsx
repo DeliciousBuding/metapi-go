@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -159,6 +160,37 @@ describe('gateway request detail', () => {
     expect(screen.queryByText('Attempt 1')).not.toBeInTheDocument()
     expect(screen.getByTestId('attempt-waterfall-unknown')).toBeInTheDocument()
   })
+
+  it.each([1, 2])(
+    'shows recorded ordinals and distinguishes zero latency on retry %i',
+    async (ordinal) => {
+      const attempt = gatewayRequestFixture().attempts[0]
+      vi.mocked(api.getGatewayRequest).mockResolvedValue(
+        gatewayRequestFixture({
+          attemptCount: 2,
+          attempts: [
+            { ...attempt, status: 'failed', httpStatus: 502, latencyMs: null },
+            { ...attempt, id: 18, retryCount: ordinal, latencyMs: 0 },
+          ],
+        })
+      )
+      renderDetail()
+      const first = (await screen.findByText('Attempt 1')).closest('summary')
+      const last = screen.getByText(`Attempt ${ordinal + 1}`).closest('summary')
+      if (!first || !last) throw new Error('Missing attempt summary')
+      expect(
+        within(first).getByText('Total latency unknown')
+      ).toBeInTheDocument()
+      expect(within(last).getByText('0 ms')).toBeInTheDocument()
+      expect
+        .soft(within(last).queryByText('Total latency unknown'))
+        .not.toBeInTheDocument()
+      expect(screen.queryByText(/Only 2 of 2 attempts/)).not.toBeInTheDocument()
+      expect(Boolean(screen.queryByText(/ordinals have gaps/i))).toBe(
+        ordinal === 2
+      )
+    }
+  )
 
   it('renders an honest multi-segment waterfall when boundaries are valid and marks inverted boundaries unknown', async () => {
     vi.mocked(api.getGatewayRequest).mockResolvedValue(
