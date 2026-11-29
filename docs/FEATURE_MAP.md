@@ -1,6 +1,6 @@
 # Metapi Go Feature Map & Verification Entrypoints
 
-**Last updated**: 2026-11-29  
+**Last updated**: 2026-11-29
 **Purpose**: 面向贡献者与 AI 代理的一屏产品功能地图——将核心视图、路由入口、后端 API 归属、确定性验证 CLI 与常见雷区对齐，与 [`visual-regression.md`](visual-regression.md) 形成端到端验证闭环。
 
 ## 1. 核心视图与路由矩阵
