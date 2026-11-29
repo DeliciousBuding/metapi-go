@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
@@ -16,20 +15,8 @@ import (
 var (
 	ErrAccountChangedDuringRefresh = errors.New("OAuth account changed during refresh; retry selection")
 	ErrOAuthAccountDisabled        = errors.New("OAuth account is disabled")
-	refreshInFlight                = make(map[accountRefreshKey]*refreshPromise)
-	refreshInFlightMu              sync.Mutex
+	accountFlights                 refreshFlights[refreshResult]
 )
-
-type accountRefreshKey struct {
-	db        *store.DB
-	accountID int64
-}
-
-type refreshPromise struct {
-	done   chan struct{}
-	once   sync.Once
-	result refreshResult
-}
 
 type refreshResult struct {
 	AccountID   int64
@@ -37,26 +24,6 @@ type refreshResult struct {
 	AccountKey  string
 	ExtraConfig *string
 	Err         error
-}
-
-func newRefreshPromise() *refreshPromise {
-	return &refreshPromise{done: make(chan struct{})}
-}
-
-func (p *refreshPromise) wait(ctx context.Context) refreshResult {
-	select {
-	case <-ctx.Done():
-		return refreshResult{Err: ctx.Err()}
-	case <-p.done:
-		return p.result
-	}
-}
-
-func (p *refreshPromise) resolve(result refreshResult) {
-	p.once.Do(func() {
-		p.result = result
-		close(p.done)
-	})
 }
 
 // RefreshAccessTokenSingleflight refreshes an OAuth access token with singleflight dedup.
@@ -70,30 +37,16 @@ func RefreshAccessTokenSingleflightContext(ctx context.Context, db *store.DB, ac
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	key := accountRefreshKey{db, accountID}
-	refreshInFlightMu.Lock()
-	if p, exists := refreshInFlight[key]; exists {
-		refreshInFlightMu.Unlock()
-		result := p.wait(ctx)
-		return &result, result.Err
+	call, finish := accountFlights.join(refreshRecord{db: db, id: accountID, scope: "account"})
+	if finish == nil {
+		result, err := call.wait(ctx)
+		result.Err = err
+		return &result, err
 	}
-
-	p := newRefreshPromise()
-	refreshInFlight[key] = p
-	refreshInFlightMu.Unlock()
-
-	// If the provider panics, its stack still unwinds normally; waiters get a
-	// credential-free error and later callers can elect a new leader.
+	// Let a synchronous leader's panic unwind, without exposing it to waiters.
 	result := refreshResult{AccountID: accountID, Err: errors.New("OAuth refresh interrupted")}
-	defer func() {
-		refreshInFlightMu.Lock()
-		p.resolve(result)
-		delete(refreshInFlight, key)
-		refreshInFlightMu.Unlock()
-	}()
-
+	defer func() { finish(result, result.Err) }()
 	result = doRefreshAccessToken(ctx, db, accountID)
-
 	if result.Err != nil {
 		return nil, result.Err
 	}
@@ -135,14 +88,12 @@ func refreshManagedAccount(ctx context.Context, db *store.DB, account store.Acco
 	if def.RefreshAccessToken == nil {
 		return refreshResult{AccountID: accountID, Err: fmt.Errorf("oauth provider cannot refresh")}
 	}
-	lease, err := store.AcquireCredentialRefreshLease(ctx, db, "account", accountID)
+	record := refreshRecord{db: db, id: accountID, scope: "account"}
+	lease, err := record.acquireLease(ctx)
 	if err != nil {
 		return refreshResult{AccountID: accountID, Err: err}
 	}
 	defer releaseCredentialRefreshLease(lease)
-	if err := ctx.Err(); err != nil {
-		return refreshResult{AccountID: accountID, Err: err}
-	}
 	var current store.Account
 	if err := db.GetContext(ctx, &current, `SELECT * FROM accounts WHERE id=?`, accountID); err != nil {
 		if ctx.Err() != nil {
@@ -168,7 +119,7 @@ func refreshManagedAccount(ctx context.Context, db *store.DB, account store.Acco
 		}
 		return refreshResult{AccountID: accountID, Err: ErrAccountChangedDuringRefresh}
 	}
-	return refreshLeasedAccount(ctx, db, lease, account, oauth, def)
+	return refreshLeasedAccount(ctx, record, lease, account, oauth, def)
 }
 
 func coalesceStrPtr(value *string) string {

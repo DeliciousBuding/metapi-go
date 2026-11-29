@@ -87,7 +87,7 @@ func exchangeCodexAuthorizationCode(ctx context.Context, input ExchangeCodeInput
 	form.Set("redirect_uri", input.RedirectURI)
 	form.Set("code_verifier", input.CodeVerifier)
 
-	payload, err := exchangeCodexToken(ctx, form, input.ProxyURL, false)
+	payload, err := exchangeCodexToken(ctx, form, input.ProxyURL)
 	if err != nil {
 		return nil, err
 	}

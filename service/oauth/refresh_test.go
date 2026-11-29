@@ -14,138 +14,6 @@ import (
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
-// ---- Singleflight Tests ----
-
-func TestRefreshInFlight_Dedup(t *testing.T) {
-	// Clean up state from other tests.
-	refreshInFlightMu.Lock()
-	refreshInFlight = make(map[accountRefreshKey]*refreshPromise)
-	refreshInFlightMu.Unlock()
-
-	// Verify the map is initially empty.
-	refreshInFlightMu.Lock()
-	if len(refreshInFlight) != 0 {
-		t.Error("refreshInFlight should be empty at test start")
-	}
-	refreshInFlightMu.Unlock()
-
-	p := newRefreshPromise()
-
-	refreshInFlightMu.Lock()
-	refreshInFlight[accountRefreshKey{accountID: 42}] = p
-	refreshInFlightMu.Unlock()
-
-	// Verify it was stored.
-	refreshInFlightMu.Lock()
-	if _, exists := refreshInFlight[accountRefreshKey{accountID: 42}]; !exists {
-		t.Error("promise should exist after insertion")
-	}
-	refreshInFlightMu.Unlock()
-
-	// Clean up.
-	refreshInFlightMu.Lock()
-	delete(refreshInFlight, accountRefreshKey{accountID: 42})
-	refreshInFlightMu.Unlock()
-}
-
-func TestRefreshInFlight_CleanupOnFinish(t *testing.T) {
-	refreshInFlightMu.Lock()
-	refreshInFlight = make(map[accountRefreshKey]*refreshPromise)
-	refreshInFlightMu.Unlock()
-
-	accountID := int64(999)
-
-	// Simulate the singleflight pattern:
-	// 1. Check if inflight — no
-	// 2. Create promise
-	p := newRefreshPromise()
-
-	refreshInFlightMu.Lock()
-	refreshInFlight[accountRefreshKey{accountID: accountID}] = p
-	refreshInFlightMu.Unlock()
-
-	// 3. Simulate done — resolve result and clean up
-	result := refreshResult{
-		AccountID:   accountID,
-		AccessToken: "new-token",
-		AccountKey:  "key-1",
-	}
-	p.resolve(result)
-
-	refreshInFlightMu.Lock()
-	delete(refreshInFlight, accountRefreshKey{accountID: accountID})
-	refreshInFlightMu.Unlock()
-
-	// 4. Verify clean up.
-	refreshInFlightMu.Lock()
-	if _, exists := refreshInFlight[accountRefreshKey{accountID: accountID}]; exists {
-		t.Error("promise should be cleaned up after completion")
-	}
-	refreshInFlightMu.Unlock()
-}
-
-func TestRefreshInFlight_ConcurrentDedup(t *testing.T) {
-	refreshInFlightMu.Lock()
-	refreshInFlight = make(map[accountRefreshKey]*refreshPromise)
-	refreshInFlightMu.Unlock()
-
-	accountID := int64(123)
-
-	// Test that singleflight dedup works:
-	// Insert a promise manually, then verify a second caller finds it.
-	p := newRefreshPromise()
-
-	refreshInFlightMu.Lock()
-	refreshInFlight[accountRefreshKey{accountID: accountID}] = p
-	refreshInFlightMu.Unlock()
-
-	// Second caller should find the existing promise.
-	var found bool
-	func() {
-		refreshInFlightMu.Lock()
-		defer refreshInFlightMu.Unlock()
-		if _, exists := refreshInFlight[accountRefreshKey{accountID: accountID}]; exists {
-			found = true
-		}
-	}()
-
-	if !found {
-		t.Error("second caller should find existing promise")
-	}
-
-	// Cleanup: resolve result to unblock any waiter and remove.
-	p.resolve(refreshResult{AccountID: accountID, AccessToken: "deduped-token"})
-	refreshInFlightMu.Lock()
-	delete(refreshInFlight, accountRefreshKey{accountID: accountID})
-	refreshInFlightMu.Unlock()
-
-	if len(refreshInFlight) != 0 {
-		t.Error("map should be empty after cleanup")
-	}
-}
-
-func TestRefreshPromiseBroadcastsResultToAllWaiters(t *testing.T) {
-	p := newRefreshPromise()
-
-	done := make(chan refreshResult, 2)
-	go func() { done <- p.wait(context.Background()) }()
-	go func() { done <- p.wait(context.Background()) }()
-
-	want := refreshResult{AccountID: 42, AccessToken: "shared-token"}
-	p.resolve(want)
-
-	for i := 0; i < 2; i++ {
-		select {
-		case got := <-done:
-			if got.AccountID != want.AccountID || got.AccessToken != want.AccessToken {
-				t.Fatalf("waiter %d got %+v, want %+v", i, got, want)
-			}
-		case <-time.After(500 * time.Millisecond):
-			t.Fatalf("waiter %d did not receive broadcast result", i)
-		}
-	}
-}
-
 // ---- coalesceStr Tests ----
 
 func TestCoalesceStr_FirstNonEmpty(t *testing.T) {
@@ -156,9 +24,9 @@ func TestCoalesceStr_FirstNonEmpty(t *testing.T) {
 }
 
 func TestCoalesceStr_SkipEmpty(t *testing.T) {
-	result := coalesceStr("", "", "c")
-	if result != "c" {
-		t.Errorf("expected 'c', got %q", result)
+	result := coalesceStr(" \t\r\n", "\u00a0", "c")
+	if result != "\u00a0" {
+		t.Errorf("opaque provider value changed: %q", result)
 	}
 }
 
@@ -243,29 +111,6 @@ func TestMergeProviderData_EmptyResultReturnsNil(t *testing.T) {
 	result := mergeProviderData(map[string]interface{}{}, map[string]interface{}{})
 	if result != nil {
 		t.Errorf("expected nil for empty merge, got %v", result)
-	}
-}
-
-// ---- stringsTrimSpace Tests ----
-
-func TestStringsTrimSpace_NoWhitespace(t *testing.T) {
-	result := stringsTrimSpace("hello")
-	if result != "hello" {
-		t.Errorf("expected 'hello', got %q", result)
-	}
-}
-
-func TestStringsTrimSpace_WithWhitespace(t *testing.T) {
-	result := stringsTrimSpace("  hello world  ")
-	if result != "hello world" {
-		t.Errorf("expected 'hello world', got %q", result)
-	}
-}
-
-func TestStringsTrimSpace_OnlyWhitespace(t *testing.T) {
-	result := stringsTrimSpace("\t  \n")
-	if result != "" {
-		t.Errorf("expected empty, got %q", result)
 	}
 }
 
@@ -491,10 +336,6 @@ func TestDoRefreshAccessToken_UnknownProvider(t *testing.T) {
 // ---- RefreshAccessTokenSingleflight ----
 
 func TestRefreshAccessTokenSingleflight_NoDatabase(t *testing.T) {
-	refreshInFlightMu.Lock()
-	refreshInFlight = make(map[accountRefreshKey]*refreshPromise)
-	refreshInFlightMu.Unlock()
-
 	_, err := RefreshAccessTokenSingleflight(nil, 1)
 	if err == nil {
 		t.Fatal("expected error when database is not initialized")
@@ -563,7 +404,7 @@ func TestRefreshAccessTokenSingleflight_Dedupes(t *testing.T) {
 
 		extraConfig := `{"oauth":{"provider":"codex","accountKey":"acct-dedupe","refreshToken":"old-rt"}}`
 		accountID := insertCodexTestAccount(t, db, "acct-dedupe", extraConfig)
-		results := make(chan refreshResult, 2)
+		results := make(chan refreshResult, 3)
 		call := func() {
 			result, err := RefreshAccessTokenSingleflight(db, accountID)
 			if err != nil {
@@ -575,7 +416,8 @@ func TestRefreshAccessTokenSingleflight_Dedupes(t *testing.T) {
 		go call()
 		<-started
 		go call()
-		// Wait until the second caller is blocked on the in-flight promise
+		go call()
+		// Wait until each caller is blocked on the in-flight promise
 		// while the provider boundary is still explicitly held open.
 		synctest.Wait()
 		select {
@@ -584,7 +426,7 @@ func TestRefreshAccessTokenSingleflight_Dedupes(t *testing.T) {
 		default:
 		}
 		unblock()
-		for i := 0; i < 2; i++ {
+		for i := 0; i < 3; i++ {
 			result := <-results
 			if result.Err != nil || result.AccessToken != "dedupe-access" {
 				t.Errorf("concurrent caller %d got result %+v", i, result)

@@ -27,11 +27,6 @@ type DirectCredentialResult struct {
 
 func (DirectCredentialResult) String() string { return "DirectCredentialResult([REDACTED])" }
 
-type directRefreshKey struct {
-	db *store.DB
-	id int64
-}
-
 func loadDirectCredential(ctx context.Context, db *store.DB, id int64) (*directCredentialRow, error) {
 	if db == nil || db.DB == nil || id <= 0 {
 		return nil, ErrDirectCredentialUnavailable
@@ -76,8 +71,8 @@ func ResolveDirectCredential(ctx context.Context, db *store.DB, id int64, proxyU
 		}
 		return nil, ErrDirectCredentialExpired
 	}
-	key := directRefreshKey{db: db, id: id}
-	return key.run(ctx, func(refreshCtx context.Context) (*DirectCredentialResult, error) {
+	key := refreshRecord{db: db, id: id, scope: "direct"}
+	return key.runDirectRefresh(ctx, func(refreshCtx context.Context) (*DirectCredentialResult, error) {
 		return refreshDirectCredential(refreshCtx, db, id, proxyURL, forceRefresh)
 	})
 }
@@ -87,7 +82,7 @@ func ResolveDirectCredential(ctx context.Context, db *store.DB, id int64, proxyU
 // secret + oauth_state.expiresAt with the same optimistic-concurrency guard
 // as OAuth refresh.
 func resolveGCPCredential(ctx context.Context, db *store.DB, id int64, proxyURL *string) (*DirectCredentialResult, error) {
-	return (directRefreshKey{db: db, id: id}).run(ctx, func(exchangeCtx context.Context) (*DirectCredentialResult, error) {
+	return (refreshRecord{db: db, id: id, scope: "direct"}).runDirectRefresh(ctx, func(exchangeCtx context.Context) (*DirectCredentialResult, error) {
 		return exchangeGCPCredential(exchangeCtx, db, id, proxyURL)
 	})
 }
@@ -160,32 +155,7 @@ func refreshDirectCredentialSnapshot(ctx context.Context, db *store.DB, id int64
 	if row.Kind != store.DirectCredentialOAuth || (!force && row.Secret != "" && row.State.ExpiresAt > time.Now().Add(3*time.Minute).UnixMilli()) {
 		return directCredentialResult(row), nil
 	}
-	return (directRefreshKey{db: db, id: id}).refreshOAuth(ctx, proxyURL, force, row)
-}
-
-func (key directRefreshKey) publishOAuth(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, row *directCredentialRow, fresh *TokenSet, next store.DirectOAuthState, reuse bool) error {
-	db, id := key.db, key.id
-	verify := func(checkCtx context.Context) error {
-		_, err := verifyDirectRefreshPublication(checkCtx, db, id, row, fresh.AccessToken, next)
-		return err
-	}
-	return publishRefreshedCredential(ctx, family, lease, reuse, store.OAuthRefreshFingerprint(family.Provider, next.RefreshToken), "direct", id, ErrDirectCredentialChanged, func(tx *store.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET secret=?,oauth_state=?
-		WHERE id=? AND kind=? AND enabled=? AND secret=? AND oauth_state=? AND channel_id=? AND origin_key=? AND source_id=?
-		AND EXISTS(SELECT 1 FROM upstream_channels c WHERE c.id=upstream_credentials.channel_id AND c.enabled=? AND c.provider=? AND c.endpoint_config=? AND c.origin_key=? AND c.source_id=?)`,
-			fresh.AccessToken, next, id, store.DirectCredentialOAuth, true, row.Secret, row.RawOAuth, row.ChannelID, row.Origin, row.SourceID, true, row.Provider, row.RawEndpoints, row.ChannelOrigin, row.ChannelSource)
-		if err != nil {
-			return err
-		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count != 1 {
-			return ErrDirectCredentialChanged
-		}
-		return nil
-	}, verify)
+	return (refreshRecord{db: db, id: id, scope: "direct"}).refreshOAuth(ctx, proxyURL, force, row)
 }
 
 func verifyDirectRefreshPublication(ctx context.Context, db *store.DB, id int64, row *directCredentialRow, accessToken string, next store.DirectOAuthState) (*directCredentialRow, error) {

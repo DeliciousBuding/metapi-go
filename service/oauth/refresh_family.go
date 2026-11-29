@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -18,20 +19,23 @@ var commitRefreshPublication = func(tx *store.Tx) error { return tx.Commit() }
 // Retry storage with the captured result, never the issuer. Each attempt fences
 // the same record/family owners and CAS. The retained publication nonce lets a
 // lost commit acknowledgement settle without a second update or token exchange.
-func publishRefreshedCredential(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, changed error, apply func(*store.Tx) error, verify func(context.Context) error) error {
+func publishRefreshedCredential[T any](ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, record refreshRecord, reuse bool, next *refreshPublication[T]) error {
+	nextFingerprint := store.OAuthRefreshFingerprint(family.Provider, next.refreshToken)
+	changed := record.changedError()
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		lastErr = publishRefreshTransaction(ctx, family, lease, reuse, nextFingerprint, scope, id, apply)
+		lastErr = publishRefreshTransaction(ctx, family, lease, record, reuse, nextFingerprint, next.update)
 		if lastErr == nil {
 			family.State = "active"
 			return nil
 		}
-		if committed, err := family.PublicationMatches(ctx, nextFingerprint, scope, id, reuse); err == nil && committed {
+		if committed, err := family.PublicationMatches(ctx, nextFingerprint, record.scope, record.id, reuse); err == nil && committed {
 			family.State = "active"
-			return verify(ctx)
+			_, err := next.verify(ctx)
+			return err
 		}
 		if errors.Is(lastErr, changed) {
 			return changed
@@ -46,12 +50,15 @@ func publishRefreshedCredential(ctx context.Context, family *store.CredentialRef
 		return changed
 	}
 	if reuse {
+		if record.scope == "account" {
+			return safeAccountRefreshFailure(ErrDirectCredentialRefresh)
+		}
 		return ErrDirectCredentialRefresh
 	}
 	return ErrOAuthRefreshUncertain
 }
 
-func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, reuse bool, nextFingerprint, scope string, id int64, apply func(*store.Tx) error) error {
+func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefreshFamily, lease *store.CredentialRefreshLease, record refreshRecord, reuse bool, nextFingerprint string, update func(*store.Tx) (sql.Result, error)) error {
 	var tx *store.Tx
 	var err error
 	if reuse {
@@ -66,13 +73,21 @@ func publishRefreshTransaction(ctx context.Context, family *store.CredentialRefr
 	if err := lease.FenceTx(ctx, tx); err != nil {
 		return err
 	}
-	if err := apply(tx); err != nil {
+	result, err := update(tx)
+	if err != nil {
 		return err
 	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return record.changedError()
+	}
 	if reuse {
-		err = family.PointResultTx(ctx, tx, scope, id)
+		err = family.PointResultTx(ctx, tx, record.scope, record.id)
 	} else {
-		err = family.FinishTx(ctx, tx, nextFingerprint, scope, id)
+		err = family.FinishTx(ctx, tx, nextFingerprint, record.scope, record.id)
 	}
 	if err != nil {
 		return err

@@ -1,11 +1,8 @@
 package oauth
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 
@@ -101,43 +98,19 @@ type claudeTokenResponse struct {
 }
 
 func postClaudeToken(ctx context.Context, body map[string]interface{}, proxyURL *string) (*claudeTokenResponse, error) {
-	bodyBytes, err := json.Marshal(body)
+	endpoint := tokenEndpoint{url: claudeTokenURL}
+	respBody, err := endpoint.postJSON(ctx, body, proxyURL)
 	if err != nil {
 		return nil, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", claudeTokenURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
 	refresh := body["grant_type"] == "refresh_token"
-	resp, err := doRefreshHTTP(req, proxyURL, refresh)
-	if err != nil {
+	var payload claudeTokenResponse
+	if err := decodeOAuthToken(respBody, &payload, refresh, "claude"); err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		respBody := readOAuthErrorResponseBody(resp.Body)
-		return nil, refreshHTTPFailure(ctx, refresh, resp.StatusCode, respBody, fmt.Errorf("%s", string(respBody)))
-	}
-
-	respBody, err := readOAuthJSONResponseBody(resp.Body)
-	if err != nil {
-		return nil, successfulRefreshResponseError(body["grant_type"] == "refresh_token", "response read failed", err)
-	}
-
-	var payload claudeTokenResponse
-	if err := json.Unmarshal(respBody, &payload); err != nil {
-		return nil, successfulRefreshResponseError(body["grant_type"] == "refresh_token", "invalid payload", fmt.Errorf("claude token exchange returned invalid payload"))
-	}
-
 	accessToken := strings.TrimSpace(payload.AccessToken)
 	if accessToken == "" {
-		return nil, successfulRefreshResponseError(body["grant_type"] == "refresh_token", "missing access token", fmt.Errorf("claude token exchange response missing access token"))
+		return nil, successfulRefreshResponseError(refresh, "missing access token", fmt.Errorf("claude token exchange response missing access token"))
 	}
 	return &payload, nil
 }
@@ -159,6 +132,10 @@ func exchangeClaudeAuthorizationCode(ctx context.Context, input ExchangeCodeInpu
 		return nil, err
 	}
 
+	return payload.tokenSet(), nil
+}
+
+func (payload *claudeTokenResponse) tokenSet() *TokenSet {
 	accountID := strings.TrimSpace(payload.Account.UUID)
 	email := strings.TrimSpace(payload.Account.EmailAddress)
 	accountKey := accountID
@@ -182,7 +159,7 @@ func exchangeClaudeAuthorizationCode(ctx context.Context, input ExchangeCodeInpu
 		AccountID:      accountID,
 		AccountKey:     accountKey,
 		ProviderData:   providerData,
-	}, nil
+	}
 }
 
 // ---- Token Refresh ----
@@ -206,30 +183,7 @@ func refreshClaudeAccessToken(ctx context.Context, input RefreshTokenInput) (*To
 		return nil, err
 	}
 
-	accountID := strings.TrimSpace(payload.Account.UUID)
-	email := strings.TrimSpace(payload.Account.EmailAddress)
-	accountKey := accountID
-	if accountKey == "" {
-		accountKey = email
-	}
-
-	providerData := make(map[string]interface{})
-	if orgID := strings.TrimSpace(payload.Organization.UUID); orgID != "" {
-		providerData["organizationId"] = orgID
-	}
-	if orgName := strings.TrimSpace(payload.Organization.Name); orgName != "" {
-		providerData["organizationName"] = orgName
-	}
-
-	return &TokenSet{
-		AccessToken:    payload.AccessToken,
-		RefreshToken:   payload.RefreshToken,
-		TokenExpiresAt: parseTokenExpiresAt(payload.ExpiresIn, ""),
-		Email:          email,
-		AccountID:      accountID,
-		AccountKey:     accountKey,
-		ProviderData:   providerData,
-	}, nil
+	return payload.tokenSet(), nil
 }
 
 // ---- Proxy Headers ----

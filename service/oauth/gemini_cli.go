@@ -2,9 +2,7 @@ package oauth
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 
@@ -104,70 +102,6 @@ func buildGeminiCliAuthorizationURL(ctx context.Context, input BuildAuthURLInput
 
 // ---- Token Exchange ----
 
-type geminiOAuthTokenPayload struct {
-	AccessToken  string      `json:"access_token"`
-	RefreshToken string      `json:"refresh_token"`
-	TokenType    string      `json:"token_type"`
-	ExpiresIn    interface{} `json:"expires_in"`
-	Scope        string      `json:"scope"`
-	Expiry       string      `json:"expiry"`
-}
-
-func postGeminiToken(form url.Values, proxyURL *string) (*TokenSet, error) {
-	return postGeminiTokenContext(context.Background(), form, proxyURL)
-}
-
-func postGeminiTokenContext(ctx context.Context, form url.Values, proxyURL *string) (*TokenSet, error) {
-	refresh := form.Get("grant_type") == "refresh_token"
-	req, err := http.NewRequestWithContext(ctx, "POST", geminiCliTokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, refreshPreparationFailure(refresh, err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := doRefreshHTTP(req, proxyURL, refresh)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		respBody := readOAuthErrorResponseBody(resp.Body)
-		return nil, refreshHTTPFailure(ctx, refresh, resp.StatusCode, respBody, fmt.Errorf("%s", string(respBody)))
-	}
-
-	respBody, err := readOAuthJSONResponseBody(resp.Body)
-	if err != nil {
-		return nil, successfulRefreshResponseError(refresh, "response read failed", err)
-	}
-
-	var payload geminiOAuthTokenPayload
-	if err := json.Unmarshal(respBody, &payload); err != nil {
-		return nil, successfulRefreshResponseError(refresh, "invalid payload", fmt.Errorf("gemini token exchange returned invalid payload"))
-	}
-
-	accessToken := strings.TrimSpace(payload.AccessToken)
-	if accessToken == "" {
-		return nil, successfulRefreshResponseError(refresh, "missing access token", fmt.Errorf("gemini token exchange response missing access token"))
-	}
-
-	providerData := make(map[string]interface{})
-	if tt := strings.TrimSpace(payload.TokenType); tt != "" {
-		providerData["tokenType"] = tt
-	}
-	if sc := strings.TrimSpace(payload.Scope); sc != "" {
-		providerData["scope"] = sc
-	}
-
-	return &TokenSet{
-		AccessToken:    accessToken,
-		RefreshToken:   strings.TrimSpace(payload.RefreshToken),
-		TokenExpiresAt: parseTokenExpiresAt(payload.ExpiresIn, payload.Expiry),
-		ProviderData:   providerData,
-	}, nil
-}
-
 func exchangeGeminiCliAuthorizationCode(ctx context.Context, input ExchangeCodeInput) (*TokenSet, error) {
 	clientID, clientSecret, err := requireGeminiCliOAuthConfig()
 	if err != nil {
@@ -180,7 +114,7 @@ func exchangeGeminiCliAuthorizationCode(ctx context.Context, input ExchangeCodeI
 	form.Set("redirect_uri", input.RedirectURI)
 	form.Set("grant_type", "authorization_code")
 
-	token, err := postGeminiToken(form, input.ProxyURL)
+	token, err := exchangeGoogleToken(context.Background(), geminiCliTokenURL, "gemini", form, input.ProxyURL)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +155,7 @@ func refreshGeminiCliAccessToken(ctx context.Context, input RefreshTokenInput) (
 	form.Set("grant_type", "refresh_token")
 	form.Set("refresh_token", input.RefreshToken)
 
-	token, err := postGeminiTokenContext(ctx, form, input.ProxyURL)
+	token, err := exchangeGoogleToken(ctx, geminiCliTokenURL, "gemini", form, input.ProxyURL)
 	if err != nil {
 		return nil, err
 	}
