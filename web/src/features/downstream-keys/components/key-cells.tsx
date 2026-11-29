@@ -62,29 +62,38 @@ export function KeyModelPolicyCell({
 // KeySheetForm). Renders quota usage plus the per-key 24h proxy_logs summary.
 export function KeyUsageCell({ item }: { item: DownstreamApiKeyItem }) {
   const { t, i18n } = useTranslation()
-  const moneyOptions = { fractionDigits: 6, locale: toBcp47(i18n.language) }
+  const locale = toBcp47(i18n.language)
+  const adaptiveMoney = { adaptive: true, locale }
+  const fullMoney = { fractionDigits: 6, locale }
+  const usedCost = item.usedCost ?? 0
+  const cost24h = item.usage24h?.cost ?? 0
+  const costTitle =
+    item.maxCost == null
+      ? `${formatCurrency(usedCost, fullMoney)} / ${t('settings.common.unlimited')}`
+      : `${formatCurrency(usedCost, fullMoney)} / ${formatCurrency(item.maxCost, fullMoney)}`
+  const cost24hTitle = formatCurrency(cost24h, fullMoney)
   return (
-    <div>
+    <div className='tabular-nums'>
       <div>
         {t('settings.downstream.keys.requests', {
           used: item.usedRequests ?? 0,
           max: item.maxRequests ?? t('settings.common.unlimited'),
         })}
       </div>
-      <div>
+      <div title={costTitle}>
         {t('settings.downstream.keys.cost', {
-          used: formatCurrency(item.usedCost ?? 0, moneyOptions),
+          used: formatCurrency(usedCost, adaptiveMoney),
           max:
             item.maxCost == null
               ? t('settings.common.unlimited')
-              : formatCurrency(item.maxCost, moneyOptions),
+              : formatCurrency(item.maxCost, adaptiveMoney),
         })}
       </div>
-      <div className='mt-1 border-t pt-1'>
+      <div className='mt-1 border-t pt-1' title={cost24hTitle}>
         {t('settings.downstream.keys.usage24h', {
           requests: item.usage24h?.requests ?? 0,
           tokens: item.usage24h?.tokens ?? 0,
-          cost: formatCurrency(item.usage24h?.cost ?? 0, moneyOptions),
+          cost: formatCurrency(cost24h, adaptiveMoney),
         })}
       </div>
     </div>

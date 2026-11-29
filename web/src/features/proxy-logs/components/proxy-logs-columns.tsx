@@ -59,7 +59,7 @@ export function useProxyLogsColumns(
               {keyName || (keyId ? `#${keyId}` : '—')}
             </span>
             {groupName && (
-              <span className='text-muted-foreground text-3xs'>
+              <span className='text-muted-foreground text-2xs'>
                 {groupName}
               </span>
             )}

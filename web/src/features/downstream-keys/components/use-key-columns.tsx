@@ -1,11 +1,24 @@
 import { Link } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { Pencil, ScrollText } from 'lucide-react'
+import {
+  MoreHorizontal,
+  Pencil,
+  ScrollText,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
 import { useAccounts, useAllAccountTokens } from '@/features/accounts'
 import { useSites } from '@/features/sites'
@@ -135,8 +148,9 @@ export function useKeyColumns({
       {
         id: 'actions',
         header: t('settings.downstream.keys.columns.actions'),
+        meta: { pinned: 'right', mobileActionsInHeader: true },
         cell: ({ row }) => (
-          <div className='flex justify-end gap-1'>
+          <div className='flex items-center justify-end gap-1'>
             <Button
               type='button'
               variant='ghost'
@@ -145,49 +159,55 @@ export function useKeyColumns({
             >
               {t('settings.downstream.keys.connect')}
             </Button>
-            <Button
-              type='button'
-              variant='ghost'
-              size='sm'
-              onClick={() => setCheckTarget(row.original)}
-            >
-              {t('settings.downstream.keys.check.action')}
-            </Button>
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              aria-label={t('settings.downstream.keys.viewLogsAria', {
-                name: row.original.name,
-              })}
-              title={t('settings.downstream.keys.viewLogs')}
-              render={
-                <Link
-                  to='/proxy-logs'
-                  search={{ downstreamKeyId: row.original.id }}
-                />
-              }
-            >
-              <ScrollText />
-            </Button>
-            <Button
-              type='button'
-              variant='ghost'
-              size='icon-sm'
-              aria-label={t('settings.downstream.keys.columns.editAria', {
-                name: row.original.name,
-              })}
-              onClick={() => openEdit(row.original)}
-            >
-              <Pencil />
-            </Button>
-            <Button
-              type='button'
-              variant='ghost'
-              size='sm'
-              onClick={() => deleteKey(row.original)}
-            >
-              {t('settings.common.delete')}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon-sm'
+                    className='data-popup-open:bg-accent'
+                    aria-label={t(
+                      'settings.downstream.keys.columns.rowActions',
+                      {
+                        name: row.original.name,
+                      }
+                    )}
+                  />
+                }
+              >
+                <MoreHorizontal className='size-4' />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-44'>
+                <DropdownMenuItem onClick={() => setCheckTarget(row.original)}>
+                  <ShieldCheck className='text-muted-foreground/70 size-3.5' />
+                  {t('settings.downstream.keys.check.action')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  render={
+                    <Link
+                      to='/proxy-logs'
+                      search={{ downstreamKeyId: row.original.id }}
+                    />
+                  }
+                >
+                  <ScrollText className='text-muted-foreground/70 size-3.5' />
+                  {t('settings.downstream.keys.viewLogs')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => openEdit(row.original)}>
+                  <Pencil className='text-muted-foreground/70 size-3.5' />
+                  {t('common.edit')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant='destructive'
+                  onClick={() => deleteKey(row.original)}
+                >
+                  <Trash2 className='size-3.5' />
+                  {t('settings.common.delete')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         ),
       },

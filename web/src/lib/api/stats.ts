@@ -27,6 +27,32 @@ function normalizeRefresh(refresh: boolean | number | undefined) {
   return undefined
 }
 
+/**
+ * Convert a datetime-local string (`YYYY-MM-DDTHH:mm`, interpreted in the
+ * browser's local timezone) or RFC3339 timestamp into a UTC RFC3339 string
+ * without fractional seconds (`YYYY-MM-DDTHH:mm:ssZ`). Matches how
+ * `proxy_logs.created_at` is stored so lexicographic `>=` / `<=` filters never
+ * shift by the viewer's UTC offset.
+ *
+ * When `endOfMinute` is true and the input carries only minute precision
+ * (`YYYY-MM-DDTHH:mm`), seconds are pinned to `:59` so the inclusive upper
+ * bound covers the entire selected minute.
+ */
+function normalizeProxyLogTimeBound(
+  value: string | undefined,
+  endOfMinute = false
+): string | undefined {
+  if (!value) return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  const date = new Date(trimmed)
+  if (Number.isNaN(date.getTime())) return trimmed
+  if (endOfMinute && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
+    date.setSeconds(59, 0)
+  }
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
 export const statsApi = {
   getOverviewReport: async (period: OverviewPeriod) => {
     const result = await request<OverviewReport>(
@@ -42,12 +68,17 @@ export const statsApi = {
     request(
       `/api/stats/dashboard${buildQueryString({
         view: options?.view ?? 'summary',
-        ...(options?.refresh ? { refresh: 1 } : {}),
+        ...(options?.refresh ? { force: 1 } : {}),
       })}`
     ),
   getProxyLogsQuery: (params?: ProxyLogsQuery) =>
     request(
-      `/api/stats/proxy-logs${buildQueryString({ ...params, view: 'query' })}`
+      `/api/stats/proxy-logs${buildQueryString({
+        ...params,
+        from: normalizeProxyLogTimeBound(params?.from, false),
+        to: normalizeProxyLogTimeBound(params?.to, true),
+        view: 'query',
+      })}`
     ) as Promise<{
       items: ProxyLogsResponse['items']
       total: number
@@ -61,6 +92,8 @@ export const statsApi = {
   ) => {
     const queryParams = {
       ...params,
+      from: normalizeProxyLogTimeBound(params?.from, false),
+      to: normalizeProxyLogTimeBound(params?.to, true),
       view: 'meta',
       refresh: normalizeRefresh(params?.refresh),
     }

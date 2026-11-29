@@ -4,7 +4,12 @@ import type { Account, AccountToken } from '@/features/accounts'
 import type { Site } from '@/features/sites'
 
 import { accountDisplayName, tokenDisplayName } from '../lib/credential-display'
-import { credentialRefKey, type CredentialRef } from '../lib/credential-refs'
+import {
+  credentialRefKey,
+  isAccountCredentialRef,
+  isAccountTokenCredentialRef,
+  type CredentialRef,
+} from '../lib/credential-refs'
 
 export function matchingAccount(
   site: Site,
@@ -43,7 +48,10 @@ export function matchingAccount(
     (!onlySelected || selectedKeys.has(credentialRefKey(defaultRef))) &&
     accountMatches
   const accountSelectedCount = value.filter(
-    (ref) => ref.siteId === site.id && ref.accountId === account.id
+    (ref) =>
+      isAccountCredentialRef(ref) &&
+      ref.siteId === site.id &&
+      ref.accountId === account.id
   ).length
   if (!showDefault && accountTokens.length === 0) return null
   return {
@@ -70,16 +78,14 @@ export function useCredentialRefExpansion(value: CredentialRef[]) {
   // remounts per sheet open, so a stale expansion set never leaks across
   // keys.
   const [expandedSiteIds, setExpandedSiteIds] = useState<Set<number>>(
-    () => new Set(value.map((ref) => ref.siteId))
+    () => new Set(value.filter(isAccountCredentialRef).map((ref) => ref.siteId))
   )
   const [expandedTokenAccounts, setExpandedTokenAccounts] = useState<
     Set<number>
   >(
     () =>
       new Set(
-        value
-          .filter((ref) => ref.kind === 'account_token')
-          .map((ref) => ref.accountId)
+        value.filter(isAccountTokenCredentialRef).map((ref) => ref.accountId)
       )
   )
 

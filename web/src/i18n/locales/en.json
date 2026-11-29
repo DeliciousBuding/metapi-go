@@ -2166,6 +2166,7 @@
             "enabled": "Enabled",
             "enabledAria": "Toggle enabled for {{name}}",
             "editAria": "Edit {{name}}",
+            "rowActions": "More actions for {{name}}",
             "usage": "Usage",
             "actions": "Actions",
             "models": "Models",
@@ -2215,7 +2216,9 @@
             "updated": "API key updated.",
             "updateFailed": "Failed to update API key.",
             "deleted": "API key deleted.",
-            "deleteFailed": "Failed to delete API key."
+            "deleteFailed": "Failed to delete API key.",
+            "staleRoutesWarning": "This key only references deleted routes ({{ids}}) and currently serves nothing.",
+            "prunedRoutesWarning": "Removed deleted route grants ({{ids}}) while saving."
           },
           "connect": "Connect",
           "viewLogs": "Logs",
@@ -2378,7 +2381,8 @@
               "budget": "budget",
               "quota": "quota",
               "ip": "IP",
-              "rate": "rate"
+              "rate": "rate",
+              "user": "user"
             }
           },
           "presets": {

@@ -85,6 +85,17 @@ export type DownstreamKeysResponse = {
 export type CreateDownstreamKeyResponse = {
   success?: boolean
   item?: Pick<DownstreamApiKeyItem, 'id' | 'name' | 'keyMasked'>
+  staleRouteIds?: number[]
+  prunedRouteIds?: number[]
+  staleRouteGrantNotice?: string
+}
+
+export type UpdateDownstreamKeyResponse = {
+  success?: boolean
+  item?: DownstreamApiKeyItem
+  staleRouteIds?: number[]
+  prunedRouteIds?: number[]
+  staleRouteGrantNotice?: string
 }
 
 export const downstreamKeysQueryKeys = {

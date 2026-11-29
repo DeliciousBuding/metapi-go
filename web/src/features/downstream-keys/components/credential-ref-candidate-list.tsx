@@ -8,7 +8,11 @@ import type { Site } from '@/features/sites'
 import { cn } from '@/lib/utils'
 
 import { tokenDisplayName } from '../lib/credential-display'
-import { credentialRefKey, type CredentialRef } from '../lib/credential-refs'
+import {
+  credentialRefKey,
+  isAccountCredentialRef,
+  type CredentialRef,
+} from '../lib/credential-refs'
 import {
   matchingAccount,
   type useCredentialRefExpansion,
@@ -176,7 +180,9 @@ export function CredentialRefCandidateList({
       )
       .filter((row) => row !== null)
     if (accountRows.length === 0 && (onlySelected || query)) return null
-    const selectedCount = value.filter((ref) => ref.siteId === site.id).length
+    const selectedCount = value.filter(
+      (ref) => isAccountCredentialRef(ref) && ref.siteId === site.id
+    ).length
 
     return (
       <div key={site.id} className='border-border border-b last:border-b-0'>

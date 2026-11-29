@@ -180,14 +180,6 @@ export function SitesPage() {
         toolbarProps={{
           searchPlaceholder: t('sites.toolbar.searchPlaceholder'),
           searchDebounceMs: 400,
-          filters: [
-            {
-              columnId: 'status',
-              title: t('sites.columns.status'),
-              options: statusFilters,
-              singleSelect: true,
-            },
-          ],
         }}
         bulkActions={bulk.toolbar}
       />

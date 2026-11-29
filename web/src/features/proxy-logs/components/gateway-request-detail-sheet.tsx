@@ -80,7 +80,7 @@ export function GatewayRequestDetailSheet({
     >
       <SheetContent className='flex w-full flex-col gap-0 sm:max-w-xl'>
         <SheetHeader>
-          <div className='flex items-center justify-between gap-2'>
+          <div className='flex items-center justify-between gap-2 pr-8'>
             <SheetTitle>{t('requestLogs.detailTitle')}</SheetTitle>
             <DetailNavigationButtons
               hasPrev={hasPrev}

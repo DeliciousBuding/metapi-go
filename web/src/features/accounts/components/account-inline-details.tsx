@@ -55,21 +55,21 @@ function InlineTokenItem({
             {token.name || t('accounts.tokens.unnamed')}
           </span>
           {token.isDefault && (
-            <Badge variant='default' className='text-3xs'>
+            <Badge variant='default' className='text-2xs'>
               {t('accounts.tokens.default')}
             </Badge>
           )}
           {isMaskedPending && (
             <Badge
               variant='warning'
-              className='text-3xs'
+              className='text-2xs'
               title={t('accounts.tokens.pendingCompleteHint')}
             >
               {t('accounts.tokens.pendingComplete')}
             </Badge>
           )}
           {token.enabled === false && (
-            <Badge variant='secondary' className='text-3xs'>
+            <Badge variant='secondary' className='text-2xs'>
               {t('accounts.columns.healthDisabled')}
             </Badge>
           )}

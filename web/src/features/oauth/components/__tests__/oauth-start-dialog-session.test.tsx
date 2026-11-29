@@ -491,4 +491,33 @@ describe('OAuthStartDialog pending session', () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByText(TEST_SSH_TUNNEL_COMMAND)).not.toBeInTheDocument()
   })
+
+  it('opens straight into the waiting/polling panel when given an initialSession (rebind flow)', async () => {
+    const onOpenChange = vi.fn()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OAuthStartDialog
+          open
+          onOpenChange={onOpenChange}
+          initialSession={{
+            state: TEST_STATE,
+            authorizationUrl: TEST_START_RESULT.authorizationUrl,
+            instructions: TEST_INSTRUCTIONS,
+          }}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(await screen.findByText(TEST_STATE)).toBeInTheDocument()
+    expect(screen.getByText(TEST_INSTRUCTIONS.redirectUri)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^start$/i })
+    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(mockState.getSession).toHaveBeenCalledWith(TEST_STATE)
+    )
+  })
 })

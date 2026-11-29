@@ -168,6 +168,39 @@ describe('KeyPermissionCheckDialog', () => {
     ).toBeInTheDocument()
   })
 
+  it('renders user dimension blocker without exposing raw i18n key', async () => {
+    testState.getRouteDecisionKeyContext.mockResolvedValue({
+      ...denyResponse,
+      keyContext: {
+        ...denyResponse.keyContext,
+        admission: {
+          ...denyResponse.keyContext.admission,
+          blockers: [
+            {
+              dimension: 'user',
+              code: 'user_disabled',
+              message: 'Owning user is disabled',
+            },
+          ],
+        },
+      },
+    })
+    renderDialog()
+
+    fireEvent.change(screen.getByLabelText('Model'), {
+      target: { value: 'gpt-4o' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Owning user is disabled')).toBeInTheDocument()
+    })
+    expect(screen.getByText('user')).toBeInTheDocument()
+    expect(
+      screen.queryByText('settings.downstream.keys.check.dimensions.user')
+    ).not.toBeInTheDocument()
+  })
+
   it('keeps the run button disabled without a model', () => {
     renderDialog()
     expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled()

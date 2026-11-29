@@ -187,7 +187,7 @@ export function ProxyLogsAdvancedFilters({
         onChange={(event) => {
           onChange({ channelId: event.target.value })
         }}
-        className='w-32'
+        className='h-8 w-32 text-xs'
       />
       {/* Native datetime controls render in the BROWSER's locale
       (not the page's). Layout is what we own: the pair stacks
@@ -200,7 +200,7 @@ export function ProxyLogsAdvancedFilters({
           onChange={(event) => {
             onChange({ from: event.target.value })
           }}
-          className='w-50 max-sm:w-full'
+          className='h-8 w-50 text-xs max-sm:w-full'
         />
         <Input
           type='datetime-local'
@@ -209,7 +209,7 @@ export function ProxyLogsAdvancedFilters({
           onChange={(event) => {
             onChange({ to: event.target.value })
           }}
-          className='w-50 max-sm:w-full'
+          className='h-8 w-50 text-xs max-sm:w-full'
         />
       </div>
       <DateRangePresets
@@ -230,7 +230,7 @@ export function ProxyLogsAdvancedFilters({
             const value = event.target.value
             onChange({ latencyMin: value })
           }}
-          className='w-25'
+          className='h-8 w-25 text-xs'
         />
       </div>
       <div className='flex items-center gap-1.5'>
@@ -246,7 +246,7 @@ export function ProxyLogsAdvancedFilters({
             const value = event.target.value
             onChange({ latencyMax: value })
           }}
-          className='w-25'
+          className='h-8 w-25 text-xs'
         />
       </div>
       <div className='flex items-center gap-1.5'>

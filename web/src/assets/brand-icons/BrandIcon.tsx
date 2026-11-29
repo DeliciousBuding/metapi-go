@@ -1,5 +1,10 @@
 /* eslint-disable react/only-export-components -- icon component co-located with brand helpers */
-import { useEffect, useState, type CSSProperties } from 'react'
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
 
 import {
   avatarLetters,
@@ -11,32 +16,54 @@ import {
 
 export { getBrand } from './brandRegistry.js'
 
+// Module-level shared observer for `data-theme` so a 100-row table mounts ONE
+// MutationObserver instead of N per-cell observers.
+const themeListeners = new Set<() => void>()
+let sharedThemeObserver: MutationObserver | null = null
+
+function getDarkThemeSnapshot(): boolean {
+  if (typeof document === 'undefined') return false
+  return document.documentElement.getAttribute('data-theme') === 'dark'
+}
+
+function getServerDarkThemeSnapshot(): boolean {
+  return false
+}
+
+function subscribeDarkTheme(listener: () => void): () => void {
+  themeListeners.add(listener)
+  if (
+    sharedThemeObserver === null &&
+    typeof document !== 'undefined' &&
+    typeof MutationObserver !== 'undefined'
+  ) {
+    sharedThemeObserver = new MutationObserver(() => {
+      for (const callback of themeListeners) callback()
+    })
+    sharedThemeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    })
+  }
+  return () => {
+    themeListeners.delete(listener)
+    if (themeListeners.size === 0 && sharedThemeObserver !== null) {
+      sharedThemeObserver.disconnect()
+      sharedThemeObserver = null
+    }
+  }
+}
+
 /**
  * Tracks the active theme so brand glyphs can pick the matching dark/light
  * variant of the vendored icon set (see scripts/fetch-brand-icons.mjs).
  */
-function useIsDarkTheme() {
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof document === 'undefined') return false
-    return document.documentElement.getAttribute('data-theme') === 'dark'
-  })
-  useEffect(() => {
-    if (
-      typeof document === 'undefined' ||
-      typeof MutationObserver === 'undefined'
-    ) {
-      return undefined
-    }
-    const observer = new MutationObserver(() => {
-      setIsDark(document.documentElement.getAttribute('data-theme') === 'dark')
-    })
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    })
-    return () => observer.disconnect()
-  }, [])
-  return isDark
+function useIsDarkTheme(): boolean {
+  return useSyncExternalStore(
+    subscribeDarkTheme,
+    getDarkThemeSnapshot,
+    getServerDarkThemeSnapshot
+  )
 }
 
 /**

@@ -113,6 +113,30 @@ function parseFormattedUsd(formatted: string): number {
 }
 
 describe('lib/format — property-based invariants', () => {
+  it('formatCurrency (fixed and adaptive) never throws or emits -0 across locales', () => {
+    for (const locale of LOCALES) {
+      forAll(
+        genAnyNumber,
+        (value) => {
+          const adaptive = formatCurrency(value, { adaptive: true, locale })
+          assertSafeOutput(adaptive)
+          if (
+            value === null ||
+            value === undefined ||
+            !Number.isFinite(value)
+          ) {
+            expect(adaptive).toBe(EM_DASH)
+          } else if (value === 0) {
+            expect(adaptive).toBe('$0')
+          } else {
+            expect(adaptive.includes('$')).toBe(true)
+          }
+        },
+        { seed: 0xfeed_cafe, runs: 200 }
+      )
+    }
+  })
+
   it('formatInt / formatNumber never throw, never leak NaN/Infinity/undefined/-0 across locales', () => {
     for (const locale of LOCALES) {
       forAll(

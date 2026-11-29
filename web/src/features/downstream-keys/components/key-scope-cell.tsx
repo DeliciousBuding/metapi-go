@@ -21,6 +21,8 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
 import {
+  isAccountCredentialRef,
+  isDirectGrantCredentialRef,
   parseCredentialRefs,
   parseIdArray,
   type CredentialRef,
@@ -64,6 +66,12 @@ export function KeyScopeCell(props: KeyScopeCellProps) {
   }
 
   function describeRef(ref: CredentialRef): string {
+    if (isDirectGrantCredentialRef(ref)) {
+      return `direct_grant #${ref.grantId}`
+    }
+    if (!isAccountCredentialRef(ref)) {
+      return ref.kind
+    }
     const site = resolveName(names.sites, ref.siteId)
     const account = resolveName(names.accounts, ref.accountId)
     if (ref.kind === 'account_token') {

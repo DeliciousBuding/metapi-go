@@ -19,8 +19,9 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ProxyLogsQuery } from '@/lib/api'
+import { statsApi } from '@/lib/api/stats'
 
-import { useProxyLogs } from '../api'
+import { useProxyLogs, useProxyLogsMeta } from '../api'
 
 const { mockApiClientGet } = vi.hoisted(() => ({
   // capture stub for `apiClient.get(url, config)` — the JSON GET path used
@@ -256,5 +257,63 @@ describe('useProxyLogs — channel filter payload', () => {
     expect(requestedUrl).toContain('siteId=3')
     expect(requestedUrl).toContain('status=failed')
     expect(requestedUrl).toContain('latencyMin=2000')
+  })
+})
+
+describe('useProxyLogs / statsApi — UTC RFC3339 time bounds & dashboard force refresh', () => {
+  it('converts datetime-local from/to to UTC RFC3339 (end-of-minute for to) for both query and meta', async () => {
+    const localFrom = '2026-10-16T08:00'
+    const localTo = '2026-10-16T09:30'
+    const expectedFrom = new Date(localFrom)
+      .toISOString()
+      .replace(/\.\d{3}Z$/, 'Z')
+    const toDate = new Date(localTo)
+    toDate.setSeconds(59, 0)
+    const expectedTo = toDate.toISOString().replace(/\.\d{3}Z$/, 'Z')
+
+    const queryClient = createQueryClient()
+    renderHook(
+      () =>
+        useProxyLogs({
+          limit: 20,
+          offset: 0,
+          from: localFrom,
+          to: localTo,
+        }),
+      { wrapper: createWrapper(queryClient) }
+    )
+
+    await waitFor(() => {
+      expect(mockApiClientGet).toHaveBeenCalledTimes(1)
+    })
+
+    const queryUrl = new URL(firstRequestedUrl(), 'http://localhost')
+    expect(queryUrl.searchParams.get('from')).toBe(expectedFrom)
+    expect(queryUrl.searchParams.get('to')).toBe(expectedTo)
+    expect(queryUrl.searchParams.get('from')).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+    )
+    expect(queryUrl.searchParams.get('to')).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+    )
+
+    mockApiClientGet.mockClear()
+    renderHook(() => useProxyLogsMeta({ from: localFrom, to: localTo }), {
+      wrapper: createWrapper(createQueryClient()),
+    })
+    await waitFor(() => {
+      expect(mockApiClientGet).toHaveBeenCalledTimes(1)
+    })
+    const metaUrl = new URL(firstRequestedUrl(), 'http://localhost')
+    expect(metaUrl.searchParams.get('from')).toBe(expectedFrom)
+    expect(metaUrl.searchParams.get('to')).toBe(expectedTo)
+  })
+
+  it('sends force=1 when getDashboardSnapshot({ refresh: true }) is called', async () => {
+    await statsApi.getDashboardSnapshot({ refresh: true })
+    const url = new URL(firstRequestedUrl(), 'http://localhost')
+    expect(url.pathname).toBe('/api/stats/dashboard')
+    expect(url.searchParams.get('force')).toBe('1')
+    expect(url.searchParams.get('refresh')).toBeNull()
   })
 })

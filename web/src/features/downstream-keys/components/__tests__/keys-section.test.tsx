@@ -570,7 +570,7 @@ describe('KeyUsageCell — 24h usage line', () => {
     maxCost: 50,
   } as const
 
-  it('renders the 24h request/token/cost summary when usage24h is present', () => {
+  it('renders the 24h request/token/cost summary with adaptive precision and full 6-decimal tooltip', () => {
     render(
       <KeyUsageCell
         item={{
@@ -580,27 +580,29 @@ describe('KeyUsageCell — 24h usage line', () => {
       />
     )
 
-    expect(
-      screen.getByText('24h: 7 req · 1234 tok · $0.420000')
-    ).toBeInTheDocument()
+    const line24h = screen.getByText('24h: 7 req · 1234 tok · $0.42')
+    expect(line24h).toBeInTheDocument()
+    expect(line24h).toHaveAttribute('title', '$0.420000')
   })
 
-  it('formats fractional costs without exposing floating-point tails', () => {
+  it('formats fractional costs with adaptive precision (4 digits sub-cent, 2 digits >= $0.01) and 6-decimal tooltips', () => {
     render(
       <KeyUsageCell
         item={{
           ...baseItem,
-          usedCost: 0.044216000000000005,
+          usedCost: 0.004216000000000005,
           maxCost: 0.30000000000000004,
-          usage24h: { requests: 1, tokens: 42, cost: 0.044216000000000005 },
+          usage24h: { requests: 1, tokens: 42, cost: 0.004216000000000005 },
         }}
       />
     )
 
-    expect(screen.getByText('Cost: $0.044216 / $0.300000')).toBeInTheDocument()
-    expect(
-      screen.getByText('24h: 1 req · 42 tok · $0.044216')
-    ).toBeInTheDocument()
+    const costLine = screen.getByText('Cost: $0.0042 / $0.30')
+    expect(costLine).toBeInTheDocument()
+    expect(costLine).toHaveAttribute('title', '$0.004216 / $0.300000')
+    const line24h = screen.getByText('24h: 1 req · 42 tok · $0.0042')
+    expect(line24h).toBeInTheDocument()
+    expect(line24h).toHaveAttribute('title', '$0.004216')
   })
 
   it('renders costs for the Chinese interface language code', async () => {
@@ -616,9 +618,9 @@ describe('KeyUsageCell — 24h usage line', () => {
           }}
         />
       )
-      expect(
-        screen.getByText('成本：$0.044216 / $0.300000')
-      ).toBeInTheDocument()
+      const costLine = screen.getByText('成本：$0.04 / $0.30')
+      expect(costLine).toBeInTheDocument()
+      expect(costLine).toHaveAttribute('title', '$0.044216 / $0.300000')
     } finally {
       cleanup()
       await i18n.changeLanguage(previousLanguage)
@@ -629,18 +631,16 @@ describe('KeyUsageCell — 24h usage line', () => {
     const { rerender } = render(
       <KeyUsageCell item={{ ...baseItem, maxCost: 0 }} />
     )
-    expect(screen.getByText('Cost: $2.000000 / $0.000000')).toBeInTheDocument()
+    expect(screen.getByText('Cost: $2.00 / $0')).toBeInTheDocument()
 
     rerender(<KeyUsageCell item={{ ...baseItem, maxCost: null }} />)
-    expect(screen.getByText('Cost: $2.000000 / unlimited')).toBeInTheDocument()
+    expect(screen.getByText('Cost: $2.00 / unlimited')).toBeInTheDocument()
   })
 
   it('falls back to zeros when usage24h is absent', () => {
     render(<KeyUsageCell item={baseItem} />)
 
-    expect(
-      screen.getByText('24h: 0 req · 0 tok · $0.000000')
-    ).toBeInTheDocument()
+    expect(screen.getByText('24h: 0 req · 0 tok · $0')).toBeInTheDocument()
   })
 })
 

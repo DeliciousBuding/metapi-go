@@ -8,11 +8,13 @@
 // boundary for the section's lazy chunk.
 
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { lazy, Suspense } from 'react'
+import { Plus } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PageHeader } from '@/components/common/page-header'
 import { SectionSkeleton } from '@/components/common/section-skeleton'
+import { Button } from '@/components/ui/button'
 import { asStringParam } from '@/lib/helpers/searchParams'
 
 const LazyKeysSection = lazy(() =>
@@ -25,6 +27,7 @@ export function DownstreamKeysPage() {
   const { t } = useTranslation()
   const search = useSearch({ from: '/_authenticated/downstream-keys' })
   const navigate = useNavigate()
+  const [createTrigger, setCreateTrigger] = useState(0)
 
   const consumeEditDrilldown = () => {
     void navigate({
@@ -39,12 +42,22 @@ export function DownstreamKeysPage() {
       <PageHeader
         title={t('downstreamKeys.page.title')}
         description={t('downstreamKeys.page.description')}
+        actions={
+          <Button
+            size='sm'
+            onClick={() => setCreateTrigger((count) => count + 1)}
+          >
+            <Plus className='size-4' aria-hidden='true' />
+            {t('settings.downstream.keys.create')}
+          </Button>
+        }
       />
       <Suspense fallback={<SectionSkeleton />}>
         <LazyKeysSection
           editId={search.edit}
           initialLocateField={asStringParam(search.locateField)}
           onEditDrilldownConsumed={consumeEditDrilldown}
+          createTrigger={createTrigger}
         />
       </Suspense>
     </div>

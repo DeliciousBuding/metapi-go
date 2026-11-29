@@ -73,12 +73,21 @@ export const USD_SYMBOL = '$'
  * Format a USD amount (balance / cost / spend / quota): "$" + locale
  * grouping + fixed fraction digits (default 2). Returns "—" for
  * null/undefined/NaN so missing money is never rendered as $0.
+ *
+ * When `adaptive` is true (compact list cells):
+ *   - `0` renders as `"$0"`
+ *   - `|value| >= 0.01` renders with 2 fraction digits (`"$1.25"`)
+ *   - `0 < |value| < 0.01` renders with 4 fraction digits (`"$0.0042"`)
+ * Callers that want full 6-decimal precision on hover pass `formatCurrency(v,
+ * { fractionDigits: 6, locale })` to `title`.
  */
 export function formatCurrency(
   value: number | null | undefined,
   options?: {
-    /** Fraction digits (default 2; proxy-log costs use 4). */
+    /** Fraction digits (default 2; proxy-log costs use 4/6). Ignored when `adaptive` is true. */
     fractionDigits?: number
+    /** Adaptive precision for dense tables ($0, 2 decimals >= $0.01, 4 decimals sub-cent). */
+    adaptive?: boolean
     /** BCP-47 locale for grouping/decimal separators (default: browser). */
     locale?: string
   }
@@ -86,8 +95,21 @@ export function formatCurrency(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return EM_DASH
   }
-  const fractionDigits = options?.fractionDigits ?? 2
   const normalized = normalizeZero(value)
+  if (options?.adaptive) {
+    if (normalized === 0) return `${USD_SYMBOL}0`
+    const abs = Math.abs(normalized)
+    const adaptiveDigits = abs < 0.01 ? 4 : 2
+    const isRoundedZero =
+      normalized < 0 && abs < 0.5 * 10 ** -adaptiveDigits && abs !== 0
+    const displayAbs = isRoundedZero ? 0 : abs
+    const sign = normalized < 0 && !isRoundedZero ? '-' : ''
+    return `${sign}${USD_SYMBOL}${displayAbs.toLocaleString(options?.locale, {
+      minimumFractionDigits: adaptiveDigits,
+      maximumFractionDigits: adaptiveDigits,
+    })}`
+  }
+  const fractionDigits = options?.fractionDigits ?? 2
   const abs = Math.abs(normalized)
   const isRoundedZero =
     normalized < 0 && abs < 0.5 * 10 ** -fractionDigits && abs !== 0
@@ -161,6 +183,18 @@ export function formatPrice(
   const sign = normalized < 0 && Number(formatted) !== 0 ? '-' : ''
   return `${sign}${USD_SYMBOL}${formatted}`
 }
+
+/**
+ * Shared latency preset for tables and detail drawers: ms below 1 s, seconds
+ * with 2 decimals from 1 s to 99.99 s, whole seconds at 100 s+. Eliminates
+ * unit jumps between list rows and detail sheets.
+ */
+export const LATENCY_AUTO_SECONDS_OPTIONS = {
+  autoSeconds: true,
+  spaced: true,
+  secondsDigits: 2,
+  wholeSecondsThreshold: 100,
+} as const
 
 /** Format latency in milliseconds. */
 export function formatLatency(

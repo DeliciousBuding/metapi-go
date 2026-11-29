@@ -48,7 +48,7 @@ export function AccountTokenRow({
             {token.name || t('accounts.tokens.unnamed')}
           </span>
           {token.isDefault && (
-            <Badge variant='default' className='text-3xs'>
+            <Badge variant='default' className='text-2xs'>
               {t('accounts.tokens.default')}
             </Badge>
           )}
@@ -59,7 +59,7 @@ export function AccountTokenRow({
             // that already sits on this account, not time.
             <Badge
               variant='warning'
-              className='text-3xs'
+              className='text-2xs'
               title={t('accounts.tokens.pendingCompleteHint')}
             >
               {t('accounts.tokens.pendingComplete')}

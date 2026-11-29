@@ -317,27 +317,8 @@ export function AccountsPage() {
               {t('accounts.page.toolbarImport')}
             </Button>
           ),
-          filters: [
-            {
-              columnId: 'status',
-              title: t('accounts.page.filterStatusTitle'),
-              singleSelect: true,
-              options: [
-                {
-                  label: t('accounts.page.filterStatusActive'),
-                  value: 'active',
-                },
-                {
-                  label: t('accounts.page.filterStatusDisabled'),
-                  value: 'disabled',
-                },
-                {
-                  label: t('accounts.page.filterStatusExpired'),
-                  value: 'expired',
-                },
-              ],
-            },
-            ...(sites.length > 0
+          filters:
+            sites.length > 0
               ? [
                   {
                     columnId: 'site',
@@ -348,8 +329,7 @@ export function AccountsPage() {
                     })),
                   },
                 ]
-              : []),
-          ],
+              : [],
         }}
         bulkActions={<AccountsBulkActions table={table} />}
       />

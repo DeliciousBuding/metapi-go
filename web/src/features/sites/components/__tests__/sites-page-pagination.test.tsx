@@ -149,18 +149,24 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('SitesPage URL-controlled pagination', () => {
-  it('restores a status shortcut as one named filter, not string characters', async () => {
+  it('restores a status shortcut as one named filter without duplicating a toolbar dropdown', async () => {
     testState.sites[0].status = 'disabled'
     render(<SitesPage />)
-    fireEvent.click(screen.getByRole('button', { name: /Disabled\s*1/ }))
+    const disabledChip = screen.getByRole('button', { name: /Disabled\s*1/ })
+    fireEvent.click(disabledChip)
     await act(async () => {})
     expect(new URLSearchParams(window.location.search).get('status')).toBe(
       'disabled'
     )
-    expect(
-      screen.getByRole('button', { name: /Status.*Disabled/ })
-    ).toBeInTheDocument()
-    expect(screen.queryByText('7 selected')).not.toBeInTheDocument()
+    expect(disabledChip).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Site 01')).toBeInTheDocument()
+    expect(screen.queryByText('Site 02')).not.toBeInTheDocument()
+    // Reset button appears for the active status filter and clears it cleanly.
+    const reset = screen.getByRole('button', { name: /Reset/i })
+    fireEvent.click(reset)
+    await act(async () => {})
+    expect(new URLSearchParams(window.location.search).get('status')).toBeNull()
+    expect(screen.getByText('Site 02')).toBeInTheDocument()
   })
 
   it('keeps page 2 selected and renders rows 11-20', async () => {

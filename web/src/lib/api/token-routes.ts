@@ -2,7 +2,15 @@ import type { RouteDecision } from '@/lib/helpers/token-route-contract'
 
 /** Admission blocker with the live chain's reason code. */
 type KeyAdmissionBlocker = {
-  dimension: 'policy' | 'state' | 'expiry' | 'budget' | 'quota' | 'ip' | 'rate'
+  dimension:
+    | 'policy'
+    | 'state'
+    | 'expiry'
+    | 'budget'
+    | 'quota'
+    | 'ip'
+    | 'rate'
+    | 'user'
   code: string
   message: string
 }

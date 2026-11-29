@@ -155,7 +155,8 @@ describe('KeysSection — mobile (375px) rendering', () => {
     expect(screen.queryByRole('columnheader')).toBeNull()
 
     // Card content: name (mobileTitle), masked key, enable switch
-    // (mobileBadge), and the Connect/Edit/Delete actions all reachable.
+    // (mobileBadge), Connect button, and row-actions menu (holding Check
+    // access / Logs / Edit / Delete).
     expect(screen.getByText('sk-…abc')).toBeInTheDocument()
     expect(screen.getByText('dev key')).toBeInTheDocument()
     expect(
@@ -165,12 +166,14 @@ describe('KeysSection — mobile (375px) rendering', () => {
       screen.getByRole('switch', { name: 'Toggle enabled for dev key' })
     ).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Connect' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(2)
+    expect(
+      screen.getByRole('button', { name: 'More actions for prod key' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'More actions for dev key' })
+    ).toBeInTheDocument()
     expect(screen.getByText('No models authorized')).toBeInTheDocument()
     expect(screen.getByText('All models')).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Edit prod key' })
-    ).toBeInTheDocument()
   })
 })
 

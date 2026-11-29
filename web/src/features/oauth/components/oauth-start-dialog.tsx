@@ -30,30 +30,48 @@ import { useManualCallback } from './oauth-manual-callback'
 import { OAuthSessionPanel, useInstructionCopy } from './oauth-session-panel'
 import { OAuthStartForm, useOAuthStartForm } from './oauth-start-form'
 
+export type OAuthPendingSession = {
+  state: string
+  authorizationUrl: string | null
+  instructions: OAuthStartInstructions | null
+}
+
 type OAuthStartDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Pre-seeded OAuth session (e.g. returned by Rebind) to immediately open
+   *  the waiting/polling/manual-callback panel without re-submitting the start
+   *  form. */
+  initialSession?: OAuthPendingSession | null
 }
 
 export function OAuthStartDialog({
   open,
   onOpenChange,
+  initialSession = null,
 }: OAuthStartDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  // Pending-session state — set after `useStartOAuth` returns a `state`. While
-  // set, the dialog swaps the form for a pending panel that polls the
-  // session and offers a manual-callback fallback.
-  const [pendingState, setPendingState] = useState<string | null>(null)
+  // Pending-session state — set after `useStartOAuth` returns a `state`, or
+  // seeded from an external rebind response via `initialSession`. While set,
+  // the dialog swaps the form for a pending panel that polls the session and
+  // offers a manual-callback fallback.
+  const [pendingState, setPendingState] = useState<string | null>(
+    () => initialSession?.state ?? null
+  )
   const [instructions, setInstructions] =
-    useState<OAuthStartInstructions | null>(null)
+    useState<OAuthStartInstructions | null>(
+      () => initialSession?.instructions ?? null
+    )
   // The authorization URL returned by the backend. It is opened in a new tab
   // on submit, but that window.open fires AFTER the startOAuth network
   // round-trip — outside the browser's transient-activation window — so a
   // popup blocker can silently swallow it. The URL is therefore kept in
   // state and rendered as a link in the pending panel so the user can always
   // open it manually.
-  const [authorizationUrl, setAuthorizationUrl] = useState<string | null>(null)
+  const [authorizationUrl, setAuthorizationUrl] = useState<string | null>(
+    () => initialSession?.authorizationUrl ?? null
+  )
   // Closing while a session is pending would silently abandon the OAuth wait,
   // so every close affordance (X / Escape / overlay / Cancel) first routes
   // through the abandon confirmation.
@@ -80,13 +98,23 @@ export function OAuthStartDialog({
   )
   const copy = useInstructionCopy()
   const callback = useManualCallback(pendingState, polling.kick)
-  const { reset: resetCallback } = callback
+  const { reset: resetCallback, clearError: clearCallbackError } = callback
   const clearSession = useCallback(() => {
     setPendingState(null)
     setInstructions(null)
     setAuthorizationUrl(null)
     resetCallback()
   }, [resetCallback])
+
+  // Sync externally-started sessions (rebind) into the pending panel whenever
+  // the dialog opens with a new `initialSession`.
+  useEffect(() => {
+    if (!open || !initialSession) return
+    setPendingState(initialSession.state)
+    setInstructions(initialSession.instructions)
+    setAuthorizationUrl(initialSession.authorizationUrl)
+    clearCallbackError()
+  }, [open, initialSession, clearCallbackError])
   const start = useOAuthStartForm(open, (result) => {
     if (result.authorizationUrl) {
       setAuthorizationUrl(result.authorizationUrl)
