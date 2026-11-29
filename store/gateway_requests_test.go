@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/deliciousbuding/metapi-go/internal/pgtest"
@@ -203,8 +205,37 @@ func TestGatewayRequestRetentionWindow(t *testing.T) {
 			if _, err := db.Exec("INSERT INTO proxy_logs (created_at) VALUES ('2026-10-14T00:00:00Z'),('2026-10-16T00:00:00Z')"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := PruneProxyRequestLogs(db, "2026-10-15T00:00:00Z"); err != nil {
+			// Force multiple request, orphan, and linked-attempt batches. New
+			// attempts of an expired parent still expire; old attempts of a live
+			// parent and fresh dangling links must survive.
+			const series = `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < ?)`
+			for _, seed := range []struct {
+				sql string
+				n   int
+			}{
+				{` INSERT INTO gateway_requests (id,transport,terminal_status,attempt_count,output_started,latency_ms,started_at,ended_at) SELECT 'batch-' || CAST(n AS TEXT),'http','completed',0,false,0,'2020','2020' FROM seq`, pruneIDPage + 1},
+				{` INSERT INTO proxy_logs(gateway_request_id,created_at) SELECT 'expired','2027' FROM seq`, pruneLinkedAttemptLimit + 1},
+				{` INSERT INTO proxy_logs(gateway_request_id,created_at) SELECT 'missing','2020' FROM seq`, pruneIDPage + 1},
+			} {
+				if _, err := db.Exec(series+seed.sql, seed.n); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := db.Exec(`INSERT INTO proxy_logs (gateway_request_id,created_at) VALUES ('missing','2027')`); err != nil {
 				t.Fatal(err)
+			}
+			const cutoff = "2026-10-15T00:00:00Z"
+			canceled, cancel := context.WithCancel(t.Context())
+			cancel()
+			if n, err := PruneProxyRequestLogsContext(canceled, db, cutoff); n != 0 || !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled: n=%d err=%v", n, err)
+			}
+			want := int64(3 + 2*(pruneIDPage+1) + pruneLinkedAttemptLimit + 1)
+			if n, err := PruneProxyRequestLogs(db, cutoff); err != nil || n != want {
+				t.Fatalf("deleted=%d want=%d err=%v", n, want, err)
+			}
+			if n, err := PruneProxyRequestLogs(db, cutoff); err != nil || n != 0 {
+				t.Fatalf("second prune=%d err=%v", n, err)
 			}
 			var requests, attempts, linked int
 			if err := db.Get(&requests, "SELECT COUNT(*) FROM gateway_requests"); err != nil {
@@ -216,9 +247,87 @@ func TestGatewayRequestRetentionWindow(t *testing.T) {
 			if err := db.Get(&linked, "SELECT COUNT(*) FROM proxy_logs WHERE gateway_request_id = 'long-retained'"); err != nil {
 				t.Fatal(err)
 			}
-			if requests != 1 || attempts != 2 || linked != 1 {
+			if requests != 1 || attempts != 3 || linked != 1 {
 				t.Fatalf("partial retention: requests=%d attempts=%d retained-linked=%d", requests, attempts, linked)
 			}
 		})
+	}
+}
+
+func TestRequestIndexUpgradeAndPortalPlan(t *testing.T) {
+	db := openTestSQLite(t)
+	where, args, err := (UserRequestFilter{}).where(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := userRequestSelect + where + ` ORDER BY r.started_at DESC,r.id DESC LIMIT ? OFFSET ?`
+	explain := func(query string, params ...any) string {
+		t.Helper()
+		var rows []struct {
+			ID, Parent, Notused int
+			Detail              string
+		}
+		if err := db.Select(&rows, `EXPLAIN QUERY PLAN `+query, params...); err != nil {
+			t.Fatal(err)
+		}
+		var details []string
+		for _, r := range rows {
+			details = append(details, r.Detail)
+		}
+		return strings.Join(details, "\n")
+	}
+	for _, q := range []string{`DROP INDEX gateway_requests_owner_started_at_idx`, `CREATE INDEX proxy_logs_created_at_idx ON proxy_logs(created_at)`, `CREATE INDEX proxy_logs_client_app_id_created_at_idx ON proxy_logs(client_app_id,created_at)`, `DELETE FROM schema_migrations WHERE version='request_retention_indexes_v1'`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args = append(args, 25, 0)
+	t.Log("before:", explain(page, args...))
+	for range 2 {
+		if err := AutoMigrate(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := db.Get(&count, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('proxy_logs_created_at_idx','proxy_logs_client_app_id_created_at_idx')`); err != nil || count != 0 {
+		t.Fatalf("old indexes=%d err=%v", count, err)
+	}
+	plan := explain(page, args...)
+	t.Log("after:", plan)
+	if !strings.Contains(plan, "gateway_requests_owner_started_at_idx (owner_user_id=?)") || strings.Contains(plan, "TEMP B-TREE") {
+		t.Fatal(plan)
+	}
+	plan = explain(`SELECT COUNT(*) FROM proxy_logs WHERE created_at < ?`, "2026")
+	t.Log(plan)
+	if !strings.Contains(plan, "proxy_logs_created_at_covering_summary_idx (created_at<?)") {
+		t.Fatal(plan)
+	}
+}
+
+func TestPruneRequestBatchResumesAfterFailure(t *testing.T) {
+	db := openTestSQLite(t)
+	const seed = `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < ?) INSERT INTO gateway_requests(id,transport,terminal_status,attempt_count,output_started,latency_ms,started_at,ended_at) SELECT printf('r%05d',n),'http','completed',0,false,0,'2020','2020' FROM seq`
+	if _, err := db.Exec(seed, pruneIDPage+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO proxy_logs(gateway_request_id,created_at) SELECT id,'2027' FROM gateway_requests`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER deny_last BEFORE DELETE ON gateway_requests WHEN OLD.id=(SELECT MAX(id) FROM gateway_requests) BEGIN SELECT RAISE(ABORT,'stop'); END`); err != nil {
+		t.Fatal(err)
+	}
+	const cutoff = "2026-10-15T00:00:00Z"
+	if n, err := PruneProxyRequestLogs(db, cutoff); err == nil || n != 2*pruneIDPage {
+		t.Fatalf("committed=%d err=%v", n, err)
+	}
+	var linked int
+	if err := db.Get(&linked, `SELECT COUNT(*) FROM proxy_logs p JOIN gateway_requests g ON g.id=p.gateway_request_id`); err != nil || linked != 1 {
+		t.Fatalf("surviving pairs=%d err=%v", linked, err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER deny_last`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := PruneProxyRequestLogs(db, cutoff); err != nil || n != 2 {
+		t.Fatalf("retry=%d err=%v", n, err)
 	}
 }

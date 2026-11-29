@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,7 +191,7 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 
 	// Build dialect-aware INSERT queries once before loop.
 	siteDaySQL := `INSERT INTO site_day_usage (local_day, site_id, total_calls, success_calls, failed_calls, total_tokens, total_summary_spend, total_site_spend, total_latency_ms, latency_count, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES %s
 		ON CONFLICT (local_day, site_id) DO UPDATE SET
 			total_calls = site_day_usage.total_calls + excluded.total_calls,
 			success_calls = site_day_usage.success_calls + excluded.success_calls,
@@ -202,7 +203,7 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 			latency_count = site_day_usage.latency_count + excluded.latency_count,
 			updated_at = excluded.updated_at`
 	siteHourSQL := `INSERT INTO site_hour_usage (bucket_start_utc, site_id, total_calls, success_calls, failed_calls, total_tokens, total_summary_spend, total_site_spend, total_latency_ms, latency_count, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES %s
 		ON CONFLICT (bucket_start_utc, site_id) DO UPDATE SET
 			total_calls = site_hour_usage.total_calls + excluded.total_calls,
 			success_calls = site_hour_usage.success_calls + excluded.success_calls,
@@ -214,7 +215,7 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 			latency_count = site_hour_usage.latency_count + excluded.latency_count,
 			updated_at = excluded.updated_at`
 	modelDaySQL := `INSERT INTO model_day_usage (local_day, site_id, model, total_calls, success_calls, failed_calls, total_tokens, total_spend, total_latency_ms, latency_count, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES %s
 		ON CONFLICT (local_day, site_id, model) DO UPDATE SET
 			total_calls = model_day_usage.total_calls + excluded.total_calls,
 			success_calls = model_day_usage.success_calls + excluded.success_calls,
@@ -225,23 +226,26 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 			latency_count = model_day_usage.latency_count + excluded.latency_count,
 			updated_at = excluded.updated_at`
 
+	args := make([]any, 0, max(len(dayDeltas), len(hourDeltas), len(modelDeltas))*usageBucketColumns)
 	for k, d := range dayDeltas {
-		if _, err := tx.Exec(siteDaySQL,
-			k.day, k.siteID, d.calls, d.successes, d.failures, d.tokens, d.summarySpend, d.siteSpend, d.latencyMs, d.latencyCount, now, now); err != nil {
-			return 0, fmt.Errorf("failed to upsert site_day_usage: %w", err)
-		}
+		args = append(args, k.day, k.siteID, d.calls, d.successes, d.failures, d.tokens, d.summarySpend, d.siteSpend, d.latencyMs, d.latencyCount, now, now)
 	}
+	if err := upsertUsageBuckets(tx, siteDaySQL, args); err != nil {
+		return 0, fmt.Errorf("failed to upsert site_day_usage: %w", err)
+	}
+	args = args[:0]
 	for k, d := range hourDeltas {
-		if _, err := tx.Exec(siteHourSQL,
-			k.hour, k.siteID, d.calls, d.successes, d.failures, d.tokens, d.summarySpend, d.siteSpend, d.latencyMs, d.latencyCount, now, now); err != nil {
-			return 0, fmt.Errorf("failed to upsert site_hour_usage: %w", err)
-		}
+		args = append(args, k.hour, k.siteID, d.calls, d.successes, d.failures, d.tokens, d.summarySpend, d.siteSpend, d.latencyMs, d.latencyCount, now, now)
 	}
+	if err := upsertUsageBuckets(tx, siteHourSQL, args); err != nil {
+		return 0, fmt.Errorf("failed to upsert site_hour_usage: %w", err)
+	}
+	args = args[:0]
 	for k, d := range modelDeltas {
-		if _, err := tx.Exec(modelDaySQL,
-			k.day, k.siteID, k.model, d.calls, d.successes, d.failures, d.tokens, d.modelSpend, d.latencyMs, d.latencyCount, now, now); err != nil {
-			return 0, fmt.Errorf("failed to upsert model_day_usage: %w", err)
-		}
+		args = append(args, k.day, k.siteID, k.model, d.calls, d.successes, d.failures, d.tokens, d.modelSpend, d.latencyMs, d.latencyCount, now, now)
+	}
+	if err := upsertUsageBuckets(tx, modelDaySQL, args); err != nil {
+		return 0, fmt.Errorf("failed to upsert model_day_usage: %w", err)
 	}
 
 	// Write checkpoint for every fetched row (including orphans) so the
@@ -269,6 +273,22 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 	}
 
 	return orphanCount, tx.Commit()
+}
+
+const usageBucketColumns = 12
+const usageUpsertRows = 1000
+
+// 12,000 binds fit modernc SQLite's 32,766 and PostgreSQL's 65,535 limit.
+// Tx.Exec rebinds the completed statement inside the checkpoint transaction.
+func upsertUsageBuckets(tx *store.Tx, query string, args []any) error {
+	const tuple = "(?,?,?,?,?,?,?,?,?,?,?,?),"
+	for chunk := range slices.Chunk(args, usageUpsertRows*usageBucketColumns) {
+		values := strings.TrimSuffix(strings.Repeat(tuple, len(chunk)/usageBucketColumns), ",")
+		if _, err := tx.Exec(fmt.Sprintf(query, values), chunk...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // effectiveTokenCount prefers total_tokens when present and positive; otherwise

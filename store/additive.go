@@ -726,6 +726,19 @@ var enterpriseAdditiveSteps = []AdditiveStep{
 			return EnsureColumn(db, "proxy_logs", "stream_timing", "TEXT", "TEXT", "")
 		},
 	},
+	{
+		Version:     "request_retention_indexes_v1",
+		Description: "remove redundant and unused proxy log indexes",
+		Apply: func(db *DB) error {
+			// sc2_027 already indexes created_at as the leading summary key.
+			for _, ddl := range []string{`DROP INDEX IF EXISTS proxy_logs_created_at_idx`, `DROP INDEX IF EXISTS proxy_logs_client_app_id_created_at_idx`} {
+				if _, err := db.Exec(ddl); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
 }
 
 // schemaMigrationsDDL creates the version bookkeeping table.

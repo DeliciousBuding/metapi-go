@@ -2,6 +2,7 @@ package daily
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/service"
@@ -26,13 +27,21 @@ type AccountTodayMetrics struct {
 	ProxyUnknown int
 }
 
-// legacyCreatedAtExpr normalizes legacy TEXT timestamps ('YYYY-MM-DD HH:MM:SS')
-// to ISO 8601 so they compare consistently with RFC 3339 writes. Supported by
-// both SQLite and PostgreSQL.
-func legacyCreatedAtExpr(alias string) string {
-	return "(CASE WHEN SUBSTR(" + alias + ".created_at, 11, 1) = ' ' " +
-		"THEN REPLACE(SUBSTR(" + alias + ".created_at, 1, 19), ' ', 'T') || 'Z' " +
-		"ELSE " + alias + ".created_at END)"
+// Split the two stored formats before joining. On a window crossing UTC
+// midnight the raw ranges overlap, so each arm must check its separator.
+// Both arms can seek on created_at (or account_id, created_at).
+const activeDayCheckins = ` FROM (
+ SELECT * FROM checkin_logs WHERE created_at >= ? AND created_at < ? AND substr(created_at,11,1) <> ' '
+ UNION ALL
+ SELECT * FROM checkin_logs WHERE created_at >= ? AND created_at < ? AND substr(created_at,11,1) = ' '
+) cl JOIN accounts a ON a.id = cl.account_id
+ JOIN sites s ON s.id = a.site_id WHERE s.status = 'active'`
+
+func checkinWindowArgs(r service.LocalDayRange) []any {
+	// The legacy expression truncated at whole seconds, including timestamps
+	// with a fractional suffix. A bare SQL second is the matching prefix bound.
+	sqlTime := func(utc string) string { return strings.Replace(strings.TrimSuffix(utc, "Z"), "T", " ", 1) }
+	return []any{r.StartUTC, r.EndUTC, sqlTime(r.StartUTC), sqlTime(r.EndUTC)}
 }
 
 // CollectPerAccountTodayMetrics aggregates today's checkin reward and proxy
@@ -50,14 +59,7 @@ func CollectPerAccountTodayMetrics(db *store.DB, now time.Time) (map[int64]*Acco
 		AccountID   int64   `db:"account_id"`
 		ExtraConfig *string `db:"extra_config"`
 	}
-	err := db.Select(&checkinRows, `
-		SELECT cl.*, a.extra_config FROM checkin_logs cl
-		INNER JOIN accounts a ON cl.account_id = a.id
-		INNER JOIN sites s ON a.site_id = s.id
-		WHERE `+legacyCreatedAtExpr("cl")+` >= ?
-		AND `+legacyCreatedAtExpr("cl")+` < ?
-		AND s.status = 'active'
-	`, dayRange.StartUTC, dayRange.EndUTC)
+	err := db.Select(&checkinRows, `SELECT cl.*, a.extra_config`+activeDayCheckins, checkinWindowArgs(dayRange)...)
 	if err != nil {
 		return nil, fmt.Errorf("load per-account checkin logs: %w", err)
 	}

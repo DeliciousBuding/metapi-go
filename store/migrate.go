@@ -44,6 +44,11 @@ func AutoMigrate(db *DB) error {
 	if err != nil {
 		return err
 	}
+	// Partial legacy schemas can run the additive registry before gateway_requests
+	// exists. Create its owner index after bootstrap and the owner column upgrade.
+	if err := EnsureIndex(db, "gateway_requests_owner_started_at_idx", `CREATE INDEX IF NOT EXISTS gateway_requests_owner_started_at_idx ON gateway_requests (owner_user_id, started_at, id)`); err != nil {
+		return err
+	}
 	if appliedAdditive > 0 {
 		slog.Info("store: converged legacy schema",
 			"additive_migrations", appliedAdditive,

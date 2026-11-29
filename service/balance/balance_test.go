@@ -1,6 +1,7 @@
 package balance
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -309,8 +311,8 @@ func TestSub2APIRefreshPromiseBroadcastsResultToAllWaiters(t *testing.T) {
 	p := newSub2APIRefreshPromise()
 
 	done := make(chan sub2apiRefreshResult, 2)
-	go func() { done <- p.wait() }()
-	go func() { done <- p.wait() }()
+	go func() { done <- p.wait(t.Context()) }()
+	go func() { done <- p.wait(t.Context()) }()
 
 	want := sub2apiRefreshResult{accessToken: "shared-sub2api-token"}
 	p.resolve(want)
@@ -707,7 +709,7 @@ func TestFetchTodayIncomeFromLogs_Success(t *testing.T) {
 
 	// Platform "veloera" → resolveQuotaConversionFactor = 1_000_000.
 	// 1_000_000/1_000_000 = 1.0 (quota) + 10.5 (content) = 11.5.
-	income, err := fetchTodayIncomeFromLogs(server.URL, "test-token", "veloera", 0, nil)
+	income, err := fetchTodayIncomeFromLogs(t.Context(), server.URL, "test-token", "veloera", 0, nil)
 	if err != nil {
 		t.Fatalf("fetchTodayIncomeFromLogs: %v", err)
 	}
@@ -722,7 +724,7 @@ func TestFetchTodayIncomeFromLogs_Non2xxResponseSurfacesError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	income, err := fetchTodayIncomeFromLogs(server.URL, "test-token", "veloera", 0, nil)
+	income, err := fetchTodayIncomeFromLogs(t.Context(), server.URL, "test-token", "veloera", 0, nil)
 	if err == nil {
 		t.Fatal("expected error for non-2xx response, got nil")
 	}
@@ -742,7 +744,7 @@ func TestFetchTodayIncomeFromLogs_MalformedJSONSurfacesError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	income, err := fetchTodayIncomeFromLogs(server.URL, "test-token", "veloera", 0, nil)
+	income, err := fetchTodayIncomeFromLogs(t.Context(), server.URL, "test-token", "veloera", 0, nil)
 	if err == nil {
 		t.Fatal("expected error for malformed JSON, got nil")
 	}
@@ -764,7 +766,7 @@ func TestFetchTodayIncomeFromLogs_OversizedBodyHandledGracefully(t *testing.T) {
 	}))
 	defer server.Close()
 
-	income, err := fetchTodayIncomeFromLogs(server.URL, "test-token", "veloera", 0, nil)
+	income, err := fetchTodayIncomeFromLogs(t.Context(), server.URL, "test-token", "veloera", 0, nil)
 	if err == nil {
 		t.Fatal("expected error for oversized body, got nil")
 	}
@@ -778,7 +780,7 @@ func TestFetchTodayIncomeFromLogs_OversizedBodyHandledGracefully(t *testing.T) {
 }
 
 func TestFetchTodayIncomeFromLogs_EmptyBaseURL(t *testing.T) {
-	_, err := fetchTodayIncomeFromLogs("", "token", "veloera", 0, nil)
+	_, err := fetchTodayIncomeFromLogs(t.Context(), "", "token", "veloera", 0, nil)
 	if err == nil {
 		t.Fatal("expected error for empty baseURL")
 	}
@@ -788,7 +790,7 @@ func TestFetchTodayIncomeFromLogs_EmptyBaseURL(t *testing.T) {
 }
 
 func TestFetchTodayIncomeFromLogs_EmptyAccessToken(t *testing.T) {
-	_, err := fetchTodayIncomeFromLogs("http://example.com", "", "veloera", 0, nil)
+	_, err := fetchTodayIncomeFromLogs(t.Context(), "http://example.com", "", "veloera", 0, nil)
 	if err == nil {
 		t.Fatal("expected error for empty accessToken")
 	}
@@ -820,7 +822,7 @@ func TestFetchTodayIncomeFromLogs_VeloeraConversionFactor(t *testing.T) {
 	defer server.Close()
 
 	// 1_000_000 / 1_000_000 = 1.0.
-	income, err := fetchTodayIncomeFromLogs(server.URL, "tok", "veloera", 0, nil)
+	income, err := fetchTodayIncomeFromLogs(t.Context(), server.URL, "tok", "veloera", 0, nil)
 	if err != nil {
 		t.Fatalf("fetchTodayIncomeFromLogs: %v", err)
 	}
@@ -1262,5 +1264,58 @@ func TestRefreshBalanceReadFailureIsNotReportedAsMissing(t *testing.T) {
 	}
 	if got := ExplainRefreshFailure(err); got != "the account could not be read from the database" {
 		t.Fatalf("ExplainRefreshFailure(%v) = %q, want the local read reason", err, got)
+	}
+}
+
+func TestRefreshAllBalancesBoundedAndCancelable(t *testing.T) {
+	db := sqlitetest.Open(t)
+	started := make(chan struct{}, 32)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	if _, err := db.Exec(`INSERT INTO sites (id,name,url,platform,created_at,updated_at) VALUES (1,'balance',?,'new-api','2026-08-01','2026-08-01')`, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 24; i++ {
+		if _, err := db.Exec(`INSERT INTO accounts (id,site_id,username,access_token,status,created_at,updated_at) VALUES (?,1,?,'synthetic','active','2026-08-01','2026-08-01')`, i, fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan []accountBalance, 1)
+	go func() { done <- RefreshAllBalancesContext(ctx, &config.Config{}, db) }()
+	for range 8 {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("eight workers did not reach upstream")
+		}
+	}
+	select {
+	case <-started:
+		t.Fatal("ninth upstream call while eight are blocked")
+	case <-time.After(100 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case results := <-done:
+		if len(results) != 24 {
+			t.Fatalf("results=%d", len(results))
+		}
+		for i, r := range results {
+			if r.AccountID != int64(i+1) || r.Balance != nil {
+				t.Fatalf("slot %d: %+v", i, r)
+			}
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not stop in-flight and queued calls")
 	}
 }

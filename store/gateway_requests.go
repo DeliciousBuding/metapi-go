@@ -112,42 +112,150 @@ func gatewayRequestArgs(entry GatewayRequest) ([]any, error) {
 // fractional-second boundaries and across client time-zone offsets.
 const GatewayRequestTimeLayout = "2006-01-02T15:04:05.000000000Z"
 
-// PruneProxyRequestLogs shares the existing usage-log retention window. Remove
-// linked attempts with their expired request in one transaction; legacy attempts
-// retain their original created_at policy. No foreign key is used because attempt
-// writes precede terminal request persistence, which is intentionally best-effort.
+// PruneProxyRequestLogs shares the usage-log retention window. The return count
+// includes only committed deletes, including when a later batch fails.
 func PruneProxyRequestLogs(db *DB, cutoff string) (int64, error) {
+	return PruneProxyRequestLogsContext(context.Background(), db, cutoff)
+}
+
+const pruneIDPage = 400
+const pruneLinkedAttemptLimit = 4000
+
+// PruneProxyRequestLogsContext keeps each write transaction at most 4,400 rows,
+// even if a single expired request owns many thousands of attempts.
+func PruneProxyRequestLogsContext(ctx context.Context, db *DB, cutoff string) (int64, error) {
 	parsed, err := time.Parse(time.RFC3339Nano, cutoff)
 	if err != nil {
 		return 0, err
 	}
 	requestCutoff := parsed.UTC().Format(GatewayRequestTimeLayout)
-	tx, err := db.Beginx()
-	if err != nil {
+	var highID int64
+	if err := db.GetContext(ctx, &highID, `SELECT COALESCE(MAX(id),0) FROM proxy_logs`); err != nil {
 		return 0, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.Exec(`DELETE FROM proxy_logs WHERE
-		(created_at < ? AND NOT EXISTS (SELECT 1 FROM gateway_requests gr WHERE gr.id = proxy_logs.gateway_request_id))
-		OR gateway_request_id IN
-		(SELECT id FROM gateway_requests WHERE ended_at < ?)`, cutoff, requestCutoff)
-	if err != nil {
+	// Bound the pass even when writers keep backfilling expired requests. The
+	// next scheduled pass handles later arrivals behind either cursor.
+	var remaining int64
+	if err := db.GetContext(ctx, &remaining, `SELECT COUNT(*) FROM gateway_requests WHERE ended_at < ?`, requestCutoff); err != nil {
 		return 0, err
 	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, err
+	var deleted int64
+	var endedAt, lastID string
+	for first := true; remaining > 0; first = false {
+		query := `SELECT id,ended_at FROM gateway_requests WHERE ended_at < ?`
+		args := []any{requestCutoff}
+		if !first {
+			query += ` AND (ended_at,id) > (?,?)`
+			args = append(args, endedAt, lastID)
+		}
+		var page []struct {
+			ID      string
+			EndedAt string `db:"ended_at"`
+		}
+		err := db.SelectContext(ctx, &page, query+` ORDER BY ended_at,id LIMIT ?`, append(args, min(remaining, pruneIDPage))...)
+		if err != nil {
+			return deleted, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		ids := make([]string, len(page))
+		for i, row := range page {
+			ids[i] = row.ID
+		}
+		for {
+			n, full, err := pruneRequestBatch(ctx, db, ids, requestCutoff, highID)
+			deleted += n
+			if err != nil {
+				return deleted, err
+			}
+			if !full {
+				break
+			}
+		}
+		last := page[len(page)-1]
+		endedAt, lastID = last.EndedAt, last.ID
+		remaining -= int64(len(page))
 	}
-	result, err = tx.Exec(`DELETE FROM gateway_requests WHERE ended_at < ?`, requestCutoff)
+	n, err := pruneOrphanAttempts(ctx, db, cutoff, highID)
+	return deleted + n, err
+}
+
+// A missing terminal observation (including a NULL link) follows the raw
+// attempt cutoff. Seek past prior pages even when retained requests own many
+// older attempts. Keep the original caller-supplied text cutoff here.
+func pruneOrphanAttempts(ctx context.Context, db *DB, cutoff string, highID int64) (int64, error) {
+	var deleted int64
+	var at string
+	var id int64
+	for first := true; ; first = false {
+		query := `SELECT id,created_at FROM proxy_logs WHERE created_at < ? AND id <= ? AND ` + orphanAttempt
+		args := []any{cutoff, highID}
+		if !first {
+			query += ` AND (created_at,id) > (?,?)`
+			args = append(args, at, id)
+		}
+		var page []struct {
+			ID        int64
+			CreatedAt string `db:"created_at"`
+		}
+		if err := db.SelectContext(ctx, &page, query+` ORDER BY created_at,id LIMIT ?`, append(args, pruneIDPage)...); err != nil {
+			return deleted, err
+		}
+		if len(page) == 0 {
+			return deleted, nil
+		}
+		ids := make([]int64, len(page))
+		for i, row := range page {
+			ids[i] = row.ID
+		}
+		result, err := db.ExecContextIn(ctx, `DELETE FROM proxy_logs WHERE id IN (?) AND created_at < ? AND `+orphanAttempt, ids, cutoff)
+		if err != nil {
+			return deleted, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return deleted, err
+		}
+		deleted += n
+		last := page[len(page)-1]
+		at, id = last.CreatedAt, last.ID
+	}
+}
+
+const orphanAttempt = `NOT EXISTS (SELECT 1 FROM gateway_requests gr WHERE gr.id = proxy_logs.gateway_request_id)`
+
+func pruneRequestBatch(ctx context.Context, db *DB, ids []string, cutoff string, highID int64) (int64, bool, error) {
+	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
+	}
+	defer tx.Rollback()
+	// Recheck eligibility at deletion time. Requests are immutable on insert,
+	// but another pruner may already have finished some of this page.
+	result, err := tx.ExecContextIn(ctx, `DELETE FROM proxy_logs WHERE id IN (
+  SELECT id FROM proxy_logs WHERE gateway_request_id IN (
+   SELECT id FROM gateway_requests WHERE id IN (?) AND ended_at < ?
+  ) AND id <= ? LIMIT ?
+ )`, ids, cutoff, highID, pruneLinkedAttemptLimit)
+	if err != nil {
+		return 0, false, err
+	}
+	attempts, err := result.RowsAffected()
+	if err != nil {
+		return 0, false, err
+	}
+	result, err = tx.ExecContextIn(ctx, `DELETE FROM gateway_requests WHERE id IN (?) AND ended_at < ?
+ AND NOT EXISTS (SELECT 1 FROM proxy_logs WHERE gateway_request_id = gateway_requests.id)`, ids, cutoff)
+	if err != nil {
+		return 0, false, err
 	}
 	requests, err := result.RowsAffected()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return deleted + requests, nil
+	return attempts + requests, attempts == pruneLinkedAttemptLimit, nil
 }

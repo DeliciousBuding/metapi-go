@@ -78,6 +78,7 @@ func decodeURIPath(path string) (string, error) {
 //   - synchronous=NORMAL: crash-safe in WAL mode, skips fsync per commit to
 //     cut write amplification (dev/test databases; Postgres is production)
 //   - busy_timeout=5000: wait instead of failing on concurrent writers
+//   - temp_store=MEMORY: use memory for transient sort/group tables
 //   - cache_size=10000: ~40MB page cache for faster reads on single-file DBs
 func applySQLitePragmas(db *DB) error {
 	if _, err := db.Exec("PRAGMA journal_mode = WAL"); err != nil {
@@ -94,6 +95,9 @@ func applySQLitePragmas(db *DB) error {
 	}
 	if _, err := db.Exec("PRAGMA cache_size = 10000"); err != nil {
 		slog.Warn("store: failed to set SQLite cache_size", "error", err)
+	}
+	if _, err := db.Exec("PRAGMA temp_store = MEMORY"); err != nil {
+		slog.Warn("store: failed to set SQLite temp_store=MEMORY", "error", err)
 	}
 	return nil
 }

@@ -201,7 +201,7 @@ func TestPostgresIndexesCreated(t *testing.T) {
 	sampleIndexes := []string{
 		"sites_status_idx",
 		"accounts_site_id_idx",
-		"proxy_logs_created_at_idx",
+		"gateway_requests_owner_started_at_idx",
 		"events_created_at_idx",
 		// Admin read-path indexes (additive step sc2_027): asserting
 		// them here proves the step's plain CREATE INDEX form applies on the
