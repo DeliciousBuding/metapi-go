@@ -13,9 +13,8 @@ import (
 
 // POST /api/downstream-keys
 func (h *downstreamKeysHandler) createKey(w http.ResponseWriter, r *http.Request) {
-	// maxCost/maxRequests use any so clients can send number|string|null (TS parity).
-	// Explicit null/0/"" clears to unlimited (NULL); omitted also stores NULL on create.
 	var body struct {
+		downstreamQuotaFields
 		OwnerUserID            *int64          `json:"ownerUserId"`
 		AccessPolicy           json.RawMessage `json:"accessPolicy"`
 		Name                   string          `json:"name"`
@@ -25,10 +24,6 @@ func (h *downstreamKeysHandler) createKey(w http.ResponseWriter, r *http.Request
 		Tags                   []string        `json:"tags"`
 		Enabled                *bool           `json:"enabled"`
 		ExpiresAt              *string         `json:"expiresAt"`
-		MaxCost                any             `json:"maxCost"`
-		MaxRequests            any             `json:"maxRequests"`
-		MaxRpm                 any             `json:"maxRpm"`
-		MaxTpm                 any             `json:"maxTpm"`
 		SupportedModels        []string        `json:"supportedModels"`
 		AllowedRouteIds        []int64         `json:"allowedRouteIds"`
 		SiteWeightMultipliers  any             `json:"siteWeightMultipliers"`
@@ -95,7 +90,7 @@ func (h *downstreamKeysHandler) createKey(w http.ResponseWriter, r *http.Request
 	// Normalize policy fields.
 	normalizedTags := normalizeTagsInput(body.Tags)
 	normalizedModels := normalizeSupportedModelsInput(body.SupportedModels)
-	normalizedRouteIds := normalizeAllowedRouteIdsInput(body.AllowedRouteIds)
+	normalizedRouteIds := normalizePolicyIDs(body.AllowedRouteIds)
 	normalizedSWM := normalizeSiteWeightMultipliersInput(body.SiteWeightMultipliers)
 	normalizedExcludedSites := normalizeInt64Set(body.ExcludedSiteIds)
 	normalizedCredRefs, credRefsErr := normalizeExcludedCredentialRefsInput(body.ExcludedCredentialRefs)
@@ -109,10 +104,6 @@ func (h *downstreamKeysHandler) createKey(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "allowedCredentialRefs: "+allowedCredRefsErr)
 		return
 	}
-	maxCost := normalizeQuotaFloatOrNull(body.MaxCost)
-	maxRequests := normalizeQuotaIntOrNull(body.MaxRequests)
-	maxRpm := normalizeQuotaIntOrNull(body.MaxRpm)
-	maxTpm := normalizeQuotaIntOrNull(body.MaxTpm)
 	keyWeight := normalizeKeyWeightInput(body.KeyWeight)
 
 	// Policy reference validation.
@@ -174,10 +165,10 @@ func (h *downstreamKeysHandler) createKey(w http.ResponseWriter, r *http.Request
 		 proxy_url, max_rpm, max_tpm, ip_allowlist, ip_blocklist, access_policy, created_at, updated_at, key_owner_type, owner_user_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		body.Name, body.Key, desc, normalizedGroupName, tagsJSON, enabled, body.ExpiresAt,
-		maxCost, maxRequests,
+		body.MaxCost.value, body.MaxRequests.value,
 		modelsJSON, routeIdsJSON, swmJSON, keyWeight, excludedSitesJSON, credRefsJSON,
 		allowedSitesJSON, allowedCredRefsJSON,
-		proxyURL, maxRpm, maxTpm, ipAllowlist, ipBlocklist, accessPolicy, now, now, ownerType, body.OwnerUserID,
+		proxyURL, body.MaxRPM.value, body.MaxTPM.value, ipAllowlist, ipBlocklist, accessPolicy, now, now, ownerType, body.OwnerUserID,
 	)
 	if err != nil {
 		if isUniqueConstraintError(err) {
@@ -241,7 +232,7 @@ func (h *downstreamKeysHandler) updateKey(w http.ResponseWriter, r *http.Request
 				allowed_site_ids = ?, allowed_credential_refs = ?, proxy_url = ?, ip_allowlist = ?, ip_blocklist = ?, access_policy = ?, updated_at = ?
 		WHERE id = ?`,
 		update.name, update.key, update.description, update.groupName, tagsJSON,
-		update.enabled, update.expiresAt, update.maxCost, update.maxRequests, update.maxRPM, update.maxTPM,
+		update.enabled, update.expiresAt, update.MaxCost.value, update.MaxRequests.value, update.MaxRPM.value, update.MaxTPM.value,
 		modelsJSON, routeIdsJSON, swmJSON, update.keyWeight,
 		excludedSitesJSON, credRefsJSON,
 		allowedSitesJSON, allowedCredRefsJSON, update.proxyURL, update.ipAllowlist, update.ipBlocklist, update.accessPolicy, now, id,

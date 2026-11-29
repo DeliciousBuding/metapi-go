@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
 )
 
 // POST /api/settings/backup/webdav/export
@@ -34,7 +36,7 @@ func (h *backupHandler) exportToWebdav(w http.ResponseWriter, r *http.Request) {
 		exportType = body.Type
 	}
 
-	backup, err := buildBackupPayload(h.db, exportType)
+	backup, err := backupsvc.BuildPayload(h.db, exportType)
 	if err != nil {
 		status := backupExportErrorStatus(err)
 		writeError(w, status, err.Error())
@@ -131,10 +133,8 @@ func (h *backupHandler) importFromWebdav(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var backup struct {
-		Tables map[string]json.RawMessage `json:"tables"`
-	}
-	if err := decodeBackupPayload(body, &backup); err != nil || backup.Tables == nil {
+	backup, err := decodeBackupTables(body, false)
+	if err != nil || backup.Tables == nil {
 		errMsg := "invalid WebDAV backup data: expected a JSON object with a tables field"
 		if err != nil {
 			errMsg = fmt.Sprintf("%s：%v", errMsg, err)
@@ -147,7 +147,7 @@ func (h *backupHandler) importFromWebdav(w http.ResponseWriter, r *http.Request)
 	// A WebDAV restore reads a backup file, so it gets the same provenance
 	// rule as a pasted payload: tables this build no longer has are skipped
 	// and reported rather than failing the whole restore.
-	result, err := importBackupTables(h.db, backup.Tables, backupPayloadHasProvenance(body))
+	result, err := importBackupTables(h.db, backup.Tables, backup.hasProvenance())
 	if err != nil {
 		status, message := backupImportFailure(err, "webdav")
 		state := updateWebdavBackupState(h.db, errors.New(sanitizeWebdavError(message, cfg)))

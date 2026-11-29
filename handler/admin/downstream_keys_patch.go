@@ -15,9 +15,7 @@ type downstreamKeyUpdate struct {
 	tags                   []string
 	enabled                bool
 	expiresAt              *string
-	maxCost                *float64
-	maxRequests            *int64
-	maxRPM, maxTPM         *int64
+	downstreamQuotaFields
 
 	supportedModels        []string
 	routeGrants            routeGrantHeal
@@ -118,23 +116,17 @@ func (h *downstreamKeysHandler) prepareKeyUpdate(w http.ResponseWriter, r *http.
 		update.expiresAt = normalizeExpiresAt(body.ExpiresAt)
 	}
 
-	update.maxCost = existingFloat64Ptr(existing, "max_cost")
-	if value, present := rawBody["maxCost"]; present {
-		// Explicit clear (null/0/"") → NULL unlimited; positive → set.
-		update.maxCost = normalizeQuotaFloatOrNull(value)
-	}
-
-	update.maxRequests = existingInt64Ptr(existing, "max_requests")
-	update.maxRPM = existingInt64Ptr(existing, "max_rpm")
-	update.maxTPM = existingInt64Ptr(existing, "max_tpm")
-	if value, present := rawBody["maxRequests"]; present {
-		update.maxRequests = normalizeQuotaIntOrNull(value)
-	}
-	if value, present := rawBody["maxRpm"]; present {
-		update.maxRPM = normalizeQuotaIntOrNull(value)
-	}
-	if value, present := rawBody["maxTpm"]; present {
-		update.maxTPM = normalizeQuotaIntOrNull(value)
+	update.MaxCost.value = existingFloat64Ptr(existing, "max_cost")
+	update.MaxRequests.value = existingInt64Ptr(existing, "max_requests")
+	update.MaxRPM.value = existingInt64Ptr(existing, "max_rpm")
+	update.MaxTPM.value = existingInt64Ptr(existing, "max_tpm")
+	// Struct decoding folds case. Patch the stored limits from the exact wire keys
+	// so that an unknown case variant cannot replace an operator's intended value.
+	for key, set := range map[string]func(any) error{"maxCost": update.MaxCost.set, "maxRequests": update.MaxRequests.set, "maxRpm": update.MaxRPM.set, "maxTpm": update.MaxTPM.set} {
+		if v, ok := rawBody[key]; ok && set(v) != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return nil
+		}
 	}
 
 	update.supportedModels = parseStringArrayFromDB(existing, "supported_models")
@@ -145,7 +137,7 @@ func (h *downstreamKeysHandler) prepareKeyUpdate(w http.ResponseWriter, r *http.
 	existingAllowedRouteIds := parseIntArrayFromDB(existing, "allowed_route_ids")
 	allowedRouteIds := existingAllowedRouteIds
 	if _, present := rawBody["allowedRouteIds"]; present {
-		allowedRouteIds = normalizeAllowedRouteIdsInput(body.AllowedRouteIds)
+		allowedRouteIds = normalizePolicyIDs(body.AllowedRouteIds)
 	}
 	// Heal an allowlist this request did not choose. A route deleted before
 	// transactional route-grant pruning existed left its id behind here, and

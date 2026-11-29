@@ -3,7 +3,6 @@ package admin
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	backupsvc "github.com/deliciousbuding/metapi-go/service/backup"
@@ -52,11 +51,7 @@ type webdavBackupConfig struct {
 
 // GET /api/settings/backup/export?type=
 func (h *backupHandler) exportBackup(w http.ResponseWriter, r *http.Request) {
-	exportType := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("type")))
-	if exportType == "" {
-		exportType = "all"
-	}
-	backup, err := buildBackupPayload(h.db, exportType)
+	backup, err := backupsvc.BuildPayload(h.db, r.URL.Query().Get("type"))
 	if err != nil {
 		status := backupExportErrorStatus(err)
 		writeError(w, status, err.Error())
@@ -66,10 +61,8 @@ func (h *backupHandler) exportBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, backup)
 }
 
-var errInvalidBackupExportType = backupsvc.ErrInvalidExportType
-
 func backupExportErrorStatus(err error) int {
-	if errors.Is(err, errInvalidBackupExportType) {
+	if errors.Is(err, backupsvc.ErrInvalidExportType) {
 		return http.StatusBadRequest
 	}
 	var limitErr backupsvc.ExportLimitError
@@ -77,8 +70,4 @@ func backupExportErrorStatus(err error) int {
 		return http.StatusRequestEntityTooLarge
 	}
 	return http.StatusInternalServerError
-}
-
-func buildBackupPayload(db *store.DB, exportType string) (map[string]any, error) {
-	return backupsvc.BuildPayload(db, exportType)
 }

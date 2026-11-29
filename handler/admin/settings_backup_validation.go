@@ -55,7 +55,36 @@ func validateBackupImportRow(table string, row map[string]any) error {
 		if err := store.NormalizeCredentialRefreshJournalRow(table, row); err != nil {
 			return backupImportClientError{message: "invalid credential refresh journal"}
 		}
+	case "upstream_group_items":
+		if raw, present := row["association_conditions"]; present {
+			var rules store.DirectAssociationConditions
+			if raw == nil || rules.Scan(raw) != nil {
+				return backupImportClientError{message: "invalid upstream association conditions"}
+			}
+		}
+	case "downstream_api_keys":
+		if raw := row["access_policy"]; raw != nil {
+			text, ok := raw.(string)
+			if !ok {
+				return backupImportClientError{message: "invalid downstream access policy"}
+			}
+			if _, err := store.ParseDownstreamAccessPolicy(text); err != nil {
+				return backupImportClientError{message: "invalid downstream access policy"}
+			}
+		}
 	case "upstream_channels":
+		if raw, present := row["rate_limit"]; present {
+			var limits store.DirectRateLimit
+			if limits.Scan(raw) != nil {
+				return backupImportClientError{message: "invalid upstream rate limits"}
+			}
+		}
+		if raw, present := row["stream_policy"]; present {
+			policy, ok := raw.(string)
+			if !ok || !store.ValidDirectStreamPolicy(policy) {
+				return backupImportClientError{message: "invalid upstream stream policy"}
+			}
+		}
 		if raw, present := row["request_config"]; present {
 			config := store.DirectRequestConfig{}
 			if err := config.Scan(raw); err != nil {
@@ -126,33 +155,13 @@ func shouldSkipBackupImportRow(table string, row map[string]any) bool {
 // into native Go bool values when importing into a target BOOLEAN column
 // (required for PostgreSQL pgx binary encoding of OID 16).
 func coerceBackupBoolCellValue(column string, value any) (any, error) {
-	switch v := value.(type) {
-	case nil, bool:
-		return v, nil
-	case float64:
-		if v == 0 {
-			return false, nil
-		}
-		if v == 1 {
-			return true, nil
-		}
-		return nil, backupImportClientError{message: fmt.Sprintf("column %q expects a boolean value", column)}
-	case int:
-		if v == 0 {
-			return false, nil
-		}
-		if v == 1 {
-			return true, nil
-		}
-		return nil, backupImportClientError{message: fmt.Sprintf("column %q expects a boolean value", column)}
-	case int64:
-		if v == 0 {
-			return false, nil
-		}
-		if v == 1 {
-			return true, nil
-		}
-		return nil, backupImportClientError{message: fmt.Sprintf("column %q expects a boolean value", column)}
+	switch value {
+	case nil, true, false:
+		return value, nil
+	case float64(0), int(0), int64(0):
+		return false, nil
+	case float64(1), int(1), int64(1):
+		return true, nil
 	default:
 		return nil, backupImportClientError{message: fmt.Sprintf("column %q expects a boolean value", column)}
 	}

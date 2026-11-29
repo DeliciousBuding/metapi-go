@@ -10,6 +10,9 @@ import (
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
+// TablesFormatVersion identifies the native portable tables envelope.
+const TablesFormatVersion = "1.0"
+
 func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
 	exportType, tables, err := TablesForExportType(exportType)
 	if err != nil {
@@ -48,7 +51,7 @@ func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
 	metadata := map[string]any{
 		"excluded_rows":   "User-owned downstream Keys, quota usage, files/video tasks and user-attributed request/attempt records are local-only; use a consistent full database snapshot to preserve users and their ownership.",
 		"exported_at":     time.Now().UTC().Format(time.RFC3339Nano),
-		"version":         "1.0",
+		"version":         TablesFormatVersion,
 		"excluded_tables": excludedTablesFor(exportType, tables),
 	}
 	if len(warnings) > 0 {

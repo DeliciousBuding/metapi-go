@@ -23,6 +23,11 @@ import (
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
+func decodeBackupImportBodyFrom(raw []byte) (map[string]json.RawMessage, error) {
+	env, err := decodeBackupTables(raw, true)
+	return env.Tables, err
+}
+
 func setupBackupTestDB(t *testing.T) *store.DB {
 	t.Helper()
 

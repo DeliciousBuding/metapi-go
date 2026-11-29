@@ -30,6 +30,11 @@ func decodeJSONRequestRaw(r *http.Request, dst any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// encoding/json accepts a null root into a struct or map as a no-op.
+	// Required write payloads must contain a value, even for partial updates.
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, errors.New("request body cannot be null")
+	}
 	if err := rejectDuplicateJSONKeys(raw); err != nil {
 		return nil, err
 	}

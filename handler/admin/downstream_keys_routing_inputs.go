@@ -26,7 +26,7 @@ func normalizeSupportedModelsInput(input []string) []string {
 	return result
 }
 
-func normalizeAllowedRouteIdsInput(input []int64) []int64 {
+func normalizePolicyIDs(input []int64) []int64 {
 	seen := make(map[int64]bool)
 	result := make([]int64, 0, len(input))
 	for _, raw := range input {
@@ -100,21 +100,7 @@ func normalizeSiteWeightMultipliersInput(input any) map[string]float64 {
 }
 
 func normalizeInt64Set(input []int64) []int64 {
-	seen := make(map[int64]bool)
-	result := make([]int64, 0, len(input))
-	for _, raw := range input {
-		if raw <= 0 {
-			continue
-		}
-		if seen[raw] {
-			continue
-		}
-		seen[raw] = true
-		result = append(result, raw)
-		if len(result) >= 500 {
-			break
-		}
-	}
+	result := normalizePolicyIDs(input)
 	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
 	return result
 }
