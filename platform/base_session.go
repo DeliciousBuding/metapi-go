@@ -76,23 +76,21 @@ func parseUserInfo(data map[string]interface{}) *UserInfo {
 
 // VerifyToken provides default token verification (session + apikey paths).
 func (b *BaseAdapter) VerifyToken(ctx context.Context, url, token string, platformUserId *int, proxy *ProxyConfig) (*TokenVerifyResult, error) {
+	return verifySessionOrAPIKey(ctx, b, url, token, platformUserId, proxy)
+}
+
+func verifySessionOrAPIKey(ctx context.Context, adapter PlatformAdapter, url, token string, platformUserId *int, proxy *ProxyConfig) (*TokenVerifyResult, error) {
 	// 1. Try as session/access token
-	userInfo, err := b.GetUserInfo(ctx, url, token, platformUserId, proxy)
+	userInfo, err := adapter.GetUserInfo(ctx, url, token, platformUserId, proxy)
 	if err == nil && userInfo != nil {
 		var balance *BalanceInfo
-		balanceInfo, err := b.GetBalance(ctx, url, token, platformUserId, proxy)
+		balanceInfo, err := adapter.GetBalance(ctx, url, token, platformUserId, proxy)
 		if err == nil {
 			balance = balanceInfo
 		}
 
-		var apiToken *string
-		apiT, err := b.GetAPIToken(ctx, url, token, platformUserId, proxy)
-		if err == nil && apiT != nil {
-			apiToken = apiT
-		}
-
 		apiTokenStr := ""
-		if apiToken != nil {
+		if apiToken, err := adapter.GetAPIToken(ctx, url, token, platformUserId, proxy); err == nil && apiToken != nil {
 			apiTokenStr = *apiToken
 		}
 		return &TokenVerifyResult{
@@ -104,7 +102,7 @@ func (b *BaseAdapter) VerifyToken(ctx context.Context, url, token string, platfo
 	}
 
 	// 2. Try as API key (via /v1/models)
-	models, err := b.GetModels(ctx, url, token, platformUserId, proxy)
+	models, err := adapter.GetModels(ctx, url, token, platformUserId, proxy)
 	if err == nil && len(models) > 0 {
 		return &TokenVerifyResult{
 			TokenType: "apikey",

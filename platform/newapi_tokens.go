@@ -58,52 +58,22 @@ func (n *NewApiAdapter) getAPITokenWithUser(ctx context.Context, baseURL, access
 }
 
 func (n *NewApiAdapter) getAPITokensWithUserComplete(ctx context.Context, baseURL, accessToken string, userID *int, proxy *ProxyConfig) ([]ApiTokenInfo, bool, error) {
-	// Try Bearer auth. A successful first page is authoritative: later-page or
-	// ownership-hydration failures must surface, not fall through to another
-	// credential shape and return a partial list.
-	headers := n.authHeaders(accessToken, userID)
-	tokens, started, complete, err := n.fetchNewAPITokens(ctx, baseURL, headers, proxy)
-	if err == nil || errors.Is(err, ErrNewAPITokenListingCompletenessUnproven) {
-		return tokens, complete, err
-	}
-	if started {
-		return nil, false, err
-	}
-
-	// Cookie fallback is a transport-shape compatibility path for the same
-	// stored credential. Do not probe a different user identity after failure.
-	cookieTokens, cookieStarted, cookieComplete, cookieErr := n.getAPITokensByCookie(ctx, baseURL, accessToken, userID, proxy)
-	if cookieErr == nil || errors.Is(cookieErr, ErrNewAPITokenListingCompletenessUnproven) {
-		return cookieTokens, cookieComplete, cookieErr
-	}
-	if cookieStarted {
-		return nil, false, cookieErr
-	}
-
-	if cookieErr != nil {
-		err = cookieErr
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("%w: %v", errNewAPITokenListingUnavailable, err)
-	}
-	return []ApiTokenInfo{}, false, nil
-}
-
-func (n *NewApiAdapter) getAPITokensByCookie(ctx context.Context, baseURL, token string, userID *int, proxy *ProxyConfig) ([]ApiTokenInfo, bool, bool, error) {
-	var lastErr error
-	for _, cookie := range buildCookieCandidates(token) {
-		headers := n.cookieHeaders(cookie, userID)
-
+	var lastCookieErr error
+	for headers := range n.authThenCookies(accessToken, userID, nil) {
 		tokens, started, complete, err := n.fetchNewAPITokens(ctx, baseURL, headers, proxy)
-		if err == nil || errors.Is(err, ErrNewAPITokenListingCompletenessUnproven) {
-			return tokens, started, complete, err
+		// Once a page answers, the snapshot and any later error belong to this identity.
+		if started || err == nil {
+			return tokens, complete, err
 		}
-		if started {
-			return nil, true, false, err
+		if headers["Cookie"] != "" {
+			lastCookieErr = err
 		}
-		lastErr = err
 	}
-	return nil, false, false, lastErr
+	if lastCookieErr != nil {
+		return nil, false, fmt.Errorf("%w: %v", errNewAPITokenListingUnavailable, lastCookieErr)
+	}
+	// An empty credential has no cookie candidates. Preserve its incomplete, nil snapshot.
+	return nil, false, nil
 }
 
 func (n *NewApiAdapter) fetchNewAPITokens(ctx context.Context, baseURL string, headers map[string]string, proxy *ProxyConfig) ([]ApiTokenInfo, bool, bool, error) {

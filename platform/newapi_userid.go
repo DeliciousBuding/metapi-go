@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"iter"
 )
 
 func (n *NewApiAdapter) userIDHeaders(userID *int) map[string]string {
@@ -32,21 +33,43 @@ func (n *NewApiAdapter) cookieHeaders(cookie string, userID *int) map[string]str
 	return headers
 }
 
+// authThenCookies yields each credential shape on demand. The operation decides
+// which responses are final, including refusals and partially read listings.
+// Only endpoints that historically probe a missing ID on cookie fallback supply probeCookieID.
+func (n *NewApiAdapter) authThenCookies(token string, userID *int, probeCookieID func() *int) iter.Seq[map[string]string] {
+	return func(yield func(map[string]string) bool) {
+		if !yield(n.authHeaders(token, userID)) {
+			return
+		}
+		cookieID := userID
+		if cookieID == nil && probeCookieID != nil {
+			cookieID = probeCookieID()
+		}
+		n.cookieHeaderCandidates(token, cookieID)(yield)
+	}
+}
+
+func (n *NewApiAdapter) cookieHeaderCandidates(token string, userID *int) iter.Seq[map[string]string] {
+	return func(yield func(map[string]string) bool) {
+		for _, cookie := range buildCookieCandidates(token) {
+			if !yield(n.cookieHeaders(cookie, userID)) {
+				return
+			}
+		}
+	}
+}
+
 func (n *NewApiAdapter) fetchUserSelfByCookie(ctx context.Context, baseURL, token string, userID *int, proxy *ProxyConfig) (map[string]interface{}, error) {
-	for _, cookie := range buildCookieCandidates(token) {
+	for headers := range n.cookieHeaderCandidates(token, userID) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		headers := n.cookieHeaders(cookie, userID)
-
 		resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, headers, proxy)
 		if err != nil {
 			continue
 		}
-		if success, _ := getBool(resp, "success"); success {
-			if _, ok := getMap(resp, "data"); ok {
-				return resp, nil
-			}
+		if successfulData(resp) != nil {
+			return resp, nil
 		}
 	}
 	return nil, fmt.Errorf("cookie fetch failed")
@@ -66,11 +89,8 @@ func (n *NewApiAdapter) probeUserIDByCookie(ctx context.Context, baseURL, token 
 			if err != nil {
 				continue
 			}
-			if success, _ := getBool(resp, "success"); success {
-				if _, ok := getMap(resp, "data"); ok {
-					result := id
-					return &result
-				}
+			if successfulData(resp) != nil {
+				return &id
 			}
 		}
 	}
@@ -88,21 +108,19 @@ func (n *NewApiAdapter) probeAlternateUserIDByCookie(ctx context.Context, baseUR
 	return probed
 }
 
-// discoverUserID tries JWT, Bearer direct, cookie direct, then cookie probe.
-func (n *NewApiAdapter) discoverUserID(ctx context.Context, baseURL, accessToken string, proxy *ProxyConfig) *int {
+// resolveUserID preserves a supplied ID, otherwise tries JWT, Bearer direct, cookie direct, then cookie probe.
+func (n *NewApiAdapter) resolveUserID(ctx context.Context, baseURL, accessToken string, supplied *int, proxy *ProxyConfig) *int {
+	if supplied != nil {
+		return supplied
+	}
 	if err := ctx.Err(); err != nil {
 		return nil
 	}
 	// 1. JWT decode
 	if jwtID := n.tryDecodeUserID(accessToken); jwtID != nil {
-		idCopy := *jwtID
-		resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, n.authHeaders(accessToken, &idCopy), proxy)
-		if err == nil {
-			if success, _ := getBool(resp, "success"); success {
-				if _, ok := getMap(resp, "data"); ok {
-					return &idCopy
-				}
-			}
+		resp, _ := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, n.authHeaders(accessToken, jwtID), proxy)
+		if successfulData(resp) != nil {
+			return jwtID
 		}
 	}
 
@@ -110,15 +128,9 @@ func (n *NewApiAdapter) discoverUserID(ctx context.Context, baseURL, accessToken
 		return nil
 	}
 	// 2. Bearer direct (no userID)
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, authBearerHeaders(accessToken), proxy)
-	if err == nil {
-		if success, _ := getBool(resp, "success"); success {
-			if data, ok := getMap(resp, "data"); ok {
-				if id := getIntPtr(data, "id"); id != nil {
-					return id
-				}
-			}
-		}
+	resp, _ := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, authBearerHeaders(accessToken), proxy)
+	if id := getIntPtr(successfulData(resp), "id"); id != nil {
+		return id
 	}
 
 	if err := ctx.Err(); err != nil {

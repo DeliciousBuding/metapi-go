@@ -14,6 +14,29 @@ import (
 
 // --- NewApiAdapter ---
 
+func TestNewAPIGroupFallbackUsesCookieGroupMap(t *testing.T) {
+	var attempts []string
+	srv := newTokenTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		attempts = append(attempts, r.Header.Get("Authorization")+r.Header.Get("Cookie")+r.URL.Path)
+		// Some forks return the group map with a failed envelope under cookie auth.
+		if r.URL.Path == "/api/user_group_map" {
+			tokenJSONResponse(w, `{"success":false,"data":{"members":1}}`)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	uid := 42
+	groups, err := newApiTokenAdapter().GetUserGroups(t.Context(), srv.URL, "fixture", &uid, nil)
+	if err != nil || !reflect.DeepEqual(groups, []string{"members"}) {
+		t.Fatalf("GetUserGroups = %v, %v", groups, err)
+	}
+	want := []string{"Bearer fixture/api/user/self/groups", "Bearer fixture/api/user_group_map",
+		"session=fixture/api/user/self/groups", "session=fixture/api/user_group_map"}
+	if !reflect.DeepEqual(attempts, want) {
+		t.Fatalf("attempts = %v, want %v", attempts, want)
+	}
+}
+
 func TestNewApiAdapter_Detect(t *testing.T) {
 	n := &NewApiAdapter{BaseAdapter: NewBaseAdapter("new-api")}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -20,20 +20,7 @@ type OneApiAdapter struct {
 // one-api. Operators who rename SYSTEM_NAME to something unrelated degrade to
 // manual platform selection — acceptable for an auto-detect heuristic.
 func (o *OneApiAdapter) Detect(ctx context.Context, url string) (bool, error) {
-	ctx, cancel := withProbeTimeout(ctx)
-	defer cancel()
-	resp, err := fetchJSON(ctx, url+"/api/status", "GET", nil, nil, nil)
-	if err != nil {
-		return false, nil
-	}
-	success, _ := getBool(resp, "success")
-	if !success {
-		return false, nil
-	}
-	data, ok := getMap(resp, "data")
-	if !ok {
-		return false, nil
-	}
+	data := probeOneAPIStatus(ctx, url)
 	if _, hasVersion := data["version"]; !hasVersion {
 		return false, nil
 	}
@@ -49,11 +36,5 @@ func (o *OneApiAdapter) Detect(ctx context.Context, url string) (bool, error) {
 
 // GetModels: GET /v1/models (Bearer auth).
 func (o *OneApiAdapter) GetModels(ctx context.Context, baseURL string, apiToken string, platformUserId *int, proxy *ProxyConfig) ([]string, error) {
-	headers := authBearerHeaders(apiToken)
-	resp, err := fetchJSON(ctx, baseURL+"/v1/models", "GET", nil, headers, proxy)
-	if err != nil {
-		return nil, err
-	}
-
-	return extractModelIDsFromData(resp), nil
+	return fetchOneAPIModels(ctx, baseURL, apiToken, proxy)
 }

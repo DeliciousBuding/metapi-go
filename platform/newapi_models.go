@@ -19,32 +19,25 @@ func (n *NewApiAdapter) GetModels(ctx context.Context, baseURL, token string, pl
 		return openAIModels, nil
 	}
 
-	userID := platformUserId
-	if userID == nil {
-		userID = n.discoverUserID(ctx, baseURL, token, proxy)
-	}
+	userID := n.resolveUserID(ctx, baseURL, token, platformUserId, proxy)
 
 	// New API's /api/user/models route is UserAuth, which authenticates the
 	// Authorization bearer directly and does not require New-Api-User. Try it
 	// even when user-ID discovery did not answer; older forks that do require
 	// the header still get it when platformUserId/discovery supplied one.
-	userModels := fetchUserModels(ctx, baseURL, n.authHeaders(token, userID), proxy, lad)
-	if len(userModels) > 0 {
-		return userModels, nil
-	}
-
-	// Cookie model fallback
-	cookieModels := n.getSessionModelsByCookie(ctx, baseURL, token, userID, proxy, lad)
-	if len(cookieModels) > 0 {
-		return cookieModels, nil
+	for headers := range n.authThenCookies(token, userID, nil) {
+		if models := fetchUserModels(ctx, baseURL, headers, proxy, lad); len(models) > 0 {
+			return models, nil
+		}
 	}
 
 	// Alternate userID cookie fallback
 	altID := n.probeAlternateUserIDByCookie(ctx, baseURL, token, userID, proxy)
 	if altID != nil {
-		fallbackModels := n.getSessionModelsByCookie(ctx, baseURL, token, altID, proxy, lad)
-		if len(fallbackModels) > 0 {
-			return fallbackModels, nil
+		for headers := range n.cookieHeaderCandidates(token, altID) {
+			if models := fetchUserModels(ctx, baseURL, headers, proxy, lad); len(models) > 0 {
+				return models, nil
+			}
 		}
 	}
 
@@ -82,16 +75,6 @@ func fetchUserModels(ctx context.Context, baseURL string, headers map[string]str
 	}
 	lad.answer()
 	return models
-}
-
-func (n *NewApiAdapter) getSessionModelsByCookie(ctx context.Context, baseURL, token string, userID *int, proxy *ProxyConfig, lad *modelFetchLadder) []string {
-	for _, cookie := range buildCookieCandidates(token) {
-		models := fetchUserModels(ctx, baseURL, n.cookieHeaders(cookie, userID), proxy, lad)
-		if len(models) > 0 {
-			return models
-		}
-	}
-	return nil
 }
 
 func parseOpenAIModelsResponse(resp map[string]interface{}) ([]string, bool, string) {
@@ -174,48 +157,19 @@ func safeModelDiscoveryReason(reason string) string {
 // --- GetUserGroups ---
 
 func (n *NewApiAdapter) GetUserGroups(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) ([]string, error) {
-	resolvedUserID := platformUserId
-	if resolvedUserID == nil {
-		resolvedUserID = n.discoverUserID(ctx, baseURL, accessToken, proxy)
-	}
+	resolvedUserID := n.resolveUserID(ctx, baseURL, accessToken, platformUserId, proxy)
 
 	var terminalError string
 
 	endpoints := []string{"/api/user/self/groups", "/api/user_group_map"}
-	for _, endpoint := range endpoints {
-		groups, err := fetchUserGroups(ctx, baseURL+endpoint, n.authHeaders(accessToken, resolvedUserID), proxy)
-		if err != nil && terminalError == "" {
-			terminalError = err.Error()
-		}
+	probeCookieID := func() *int { return n.probeUserIDByCookie(ctx, baseURL, accessToken, proxy) }
+	for headers := range n.authThenCookies(accessToken, resolvedUserID, probeCookieID) {
+		groups, failure := fetchGroupEndpoints(ctx, baseURL, endpoints, headers, proxy)
 		if len(groups) > 0 {
-			return dedupeStrings(groups), nil
+			return groups, nil
 		}
-	}
-
-	// Cookie fallback
-	cookieUserID := resolvedUserID
-	if cookieUserID == nil {
-		cookieUserID = n.probeUserIDByCookie(ctx, baseURL, accessToken, proxy)
-	}
-
-	for _, cookie := range buildCookieCandidates(accessToken) {
-		headers := n.cookieHeaders(cookie, cookieUserID)
-
-		for _, endpoint := range endpoints {
-			resp, err := fetchJSON(ctx, baseURL+endpoint, "GET", nil, headers, proxy)
-			if err != nil {
-				continue
-			}
-			if success, _ := getBool(resp, "success"); !success {
-				msg := resolveGroupFetchErrorMessage(resp)
-				if terminalError == "" {
-					terminalError = msg
-				}
-			}
-			parsed := extractGroupKeys(resp)
-			if len(parsed) > 0 {
-				return dedupeStrings(parsed), nil
-			}
+		if terminalError == "" {
+			terminalError = failure
 		}
 	}
 
