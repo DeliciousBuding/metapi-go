@@ -25,6 +25,7 @@ documents never deep-link into `internal/` — they state the fact directly.
 | Package architecture & request path | [`architecture.md`](architecture.md)                                                     |
 | TS→Go migration (SQLite / PG / MySQL) | [`migration.md`](migration.md)                                                           |
 | Test layers / real-platform testbed | [`testing.md`](testing.md) |
+| Feature map, entrypoints & verification CLI | [`FEATURE_MAP.md`](FEATURE_MAP.md) |
 | UI screenshot evidence & golden visual regression | [`visual-regression.md`](visual-regression.md) |
 | Version history                     | root [`CHANGELOG.md`](../CHANGELOG.md)                                                   |
 | Contribute / report                 | root [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`SECURITY.md`](../SECURITY.md)           |
@@ -56,6 +57,7 @@ docs/
   migration.md              ← TS→Go takeover paths (SQLite / PG / MySQL) + version pinning
   security-model.md         ← trust boundaries, controls and deliberate limits
   testing.md                ← test layers + public real-platform testbed SOP
+  FEATURE_MAP.md            ← core views, routes, verification CLI & pitfalls
   visual-regression.md      ← screenshot evidence + golden visual regression SOP
   assets/                   ← public images (hero, screenshots)
   internal/                 ← contributor design notes & residual caveats (never linked from README)

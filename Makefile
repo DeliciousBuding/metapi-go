@@ -1,4 +1,4 @@
-.PHONY: build build-check test web-test web-check race race-integration vet lint vuln mod-verify docs-hygiene bench-routing coverage verify verify-race docker-verify run docker-build clean web-install web-build migrate-build
+.PHONY: build build-check test web-test web-check race race-shards race-integration vet lint vuln mod-verify docs-hygiene bench-routing coverage verify verify-race docker-verify run docker-build clean web-install web-build migrate-build
 
 GO ?= go
 BUN ?= bun
@@ -30,6 +30,10 @@ test:
 # Run tests with the Go race detector
 race:
 	bash ./scripts/go-race.sh
+
+# Run one large Go package with -race across N interleaved OS processes (usage: make race-shards PKG=./handler/proxy SHARDS=4)
+race-shards:
+	bash ./scripts/go-race-shards.sh "$(or $(PKG),./handler/proxy)" "$(or $(SHARDS),4)"
 
 web-test:
 	cd web && $(BUN) run test
