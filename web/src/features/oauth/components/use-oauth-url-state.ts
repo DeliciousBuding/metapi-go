@@ -47,8 +47,11 @@ function readSearch(searchString?: string): UrlTableState<OAuthUrlFilters> {
   }
 }
 
-function buildHref(next: UrlTableStateUpdate<OAuthUrlFilters>): string {
-  const current = readSearch()
+function buildHref(
+  next: UrlTableStateUpdate<OAuthUrlFilters>,
+  currentSearch?: string
+): string {
+  const current = readSearch(currentSearch)
   const merged: UrlTableState<OAuthUrlFilters> = {
     ...current,
     ...next,

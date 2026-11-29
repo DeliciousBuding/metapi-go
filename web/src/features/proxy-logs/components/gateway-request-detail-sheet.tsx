@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, ChevronUp, FlaskConical } from 'lucide-react'
+import { FlaskConical } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
   SheetContent,
@@ -23,6 +23,7 @@ import { useGatewayRequest } from '../lib/gateway-requests'
 import { GatewayRequestAttempts } from './gateway-request-attempts'
 import { GatewayRequestSummary } from './gateway-request-summary'
 import { CurrentRouteDiagnosis } from './proxy-log-detail-sheet'
+import { DetailNavigationButtons } from './proxy-log-detail-summary'
 
 export function GatewayRequestDetailSheet({
   id,
@@ -81,30 +82,12 @@ export function GatewayRequestDetailSheet({
         <SheetHeader>
           <div className='flex items-center justify-between gap-2'>
             <SheetTitle>{t('requestLogs.detailTitle')}</SheetTitle>
-            {(onNavigatePrev || onNavigateNext) && (
-              <div className='flex items-center gap-1'>
-                <Button
-                  type='button'
-                  size='icon-xs'
-                  variant='outline'
-                  aria-label={t('requestLogs.prevRecord')}
-                  disabled={!hasPrev}
-                  onClick={onNavigatePrev}
-                >
-                  <ChevronUp className='size-3.5' />
-                </Button>
-                <Button
-                  type='button'
-                  size='icon-xs'
-                  variant='outline'
-                  aria-label={t('requestLogs.nextRecord')}
-                  disabled={!hasNext}
-                  onClick={onNavigateNext}
-                >
-                  <ChevronDown className='size-3.5' />
-                </Button>
-              </div>
-            )}
+            <DetailNavigationButtons
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              onNavigatePrev={onNavigatePrev}
+              onNavigateNext={onNavigateNext}
+            />
           </div>
           <SheetDescription>{t('requestLogs.observedHint')}</SheetDescription>
           {reproSearch && (

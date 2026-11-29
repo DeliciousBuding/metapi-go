@@ -6,32 +6,23 @@
 
 import { useNavigate } from '@tanstack/react-router'
 import { ExternalLink, RefreshCw, Route } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
-import { useReauth } from '@/components/common/reauth-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SecretField } from '@/components/ui/secret-field'
 import { Spinner } from '@/components/ui/spinner'
 import { toBcp47 } from '@/i18n/languages'
-import { api } from '@/lib/api'
-import { copyText } from '@/lib/clipboard'
 import {
   EM_DASH,
   formatAbsoluteDateTime,
   formatCurrency,
   formatRelativeTime,
 } from '@/lib/format'
-import {
-  extractApiErrorBody,
-  isReauthRequired,
-  resolveResponseMessage,
-} from '@/lib/http-client'
-import { toast } from '@/lib/toast'
 
 import { useAccountTokens } from '../tokens/api'
+import { useAccountTokenReveal } from '../tokens/use-account-token-reveal'
 import type { Account, AccountToken } from '../types'
 
 interface AccountInlineDetailsProps {
@@ -48,47 +39,13 @@ function InlineTokenItem({
   onConfigureRoutes?: () => void
 }) {
   const { t } = useTranslation()
-  const { requestReauth } = useReauth()
-  const isMaskedPending = token.valueStatus === 'masked_pending'
-  const [revealedValue, setRevealedValue] = useState<string | null>(null)
-  const [revealPending, setRevealPending] = useState(false)
-  const canReveal = !isMaskedPending
-
-  function copyValue(value: string) {
-    void copyText(value).then((ok) => {
-      if (!ok) {
-        toast.error(t('common.copyFailed'))
-      }
-    })
-  }
-
-  function requestValue(options: { onReady?: (value: string) => void } = {}) {
-    requestReauth({
-      description: t('reauth.operations.accountTokenReveal'),
-      replay: async (confirmToken) => {
-        setRevealPending(true)
-        try {
-          const data = await api.getAccountTokenValue(token.id, confirmToken)
-          const value = typeof data?.token === 'string' ? data.token : ''
-          if (!value) {
-            throw new Error('Empty token value')
-          }
-          setRevealedValue(value)
-          options.onReady?.(value)
-        } catch (error) {
-          if (!isReauthRequired(error)) {
-            toast.error(
-              resolveResponseMessage(extractApiErrorBody(error)) ??
-                t('accounts.tokens.toast.revealFailed')
-            )
-          }
-          throw error
-        } finally {
-          setRevealPending(false)
-        }
-      },
-    })
-  }
+  const {
+    isMaskedPending,
+    revealedValue,
+    revealPending,
+    onRevealRequest,
+    onCopyRequest,
+  } = useAccountTokenReveal(token)
 
   return (
     <li className='flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2'>
@@ -121,14 +78,8 @@ function InlineTokenItem({
           value={revealedValue}
           masked={token.tokenMasked}
           busy={revealPending}
-          onRevealRequest={
-            canReveal && !revealedValue ? () => requestValue() : undefined
-          }
-          onCopyRequest={
-            canReveal && !revealedValue
-              ? () => requestValue({ onReady: copyValue })
-              : undefined
-          }
+          onRevealRequest={onRevealRequest}
+          onCopyRequest={onCopyRequest}
         />
       </div>
       {onConfigureRoutes && (

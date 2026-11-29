@@ -7,6 +7,24 @@
 
 export const EM_DASH = '—'
 
+/** Normalize IEEE-754 `-0` to `+0` so formatters never emit `"-0"`. */
+function normalizeZero(value: number): number {
+  return Object.is(value, -0) || value === 0 ? 0 : value
+}
+
+/** Strip a leading minus sign from a formatted zero (`"-0"`, `"-0.00"`, `"-0,00"`). */
+function stripNegativeZero(formatted: string): string {
+  return /^[-−]0(?:[.,]0+)?$/.test(formatted) ? formatted.slice(1) : formatted
+}
+
+/**
+ * Format a fixed-precision decimal without negative zero (`(-0.001).toFixed(2)`
+ * otherwise returns `"-0.00"`).
+ */
+function formatFixedNoNegZero(value: number, fractionDigits: number): string {
+  return stripNegativeZero(normalizeZero(value).toFixed(fractionDigits))
+}
+
 /**
  * Format an integer with locale grouping; returns "—" for null/NaN. Pass a
  * BCP-47 `locale` for explicit grouping (e.g. the active i18n language);
@@ -19,7 +37,7 @@ export function formatInt(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return EM_DASH
   }
-  return value.toLocaleString(locale)
+  return stripNegativeZero(normalizeZero(value).toLocaleString(locale))
 }
 
 /**
@@ -35,7 +53,9 @@ export function formatNumber(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return EM_DASH
   }
-  return new Intl.NumberFormat(locale, options).format(value)
+  return stripNegativeZero(
+    new Intl.NumberFormat(locale, options).format(normalizeZero(value))
+  )
 }
 
 /**
@@ -67,14 +87,16 @@ export function formatCurrency(
     return EM_DASH
   }
   const fractionDigits = options?.fractionDigits ?? 2
-  const sign = value < 0 ? '-' : ''
-  return `${sign}${USD_SYMBOL}${Math.abs(value).toLocaleString(
-    options?.locale,
-    {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }
-  )}`
+  const normalized = normalizeZero(value)
+  const abs = Math.abs(normalized)
+  const isRoundedZero =
+    normalized < 0 && abs < 0.5 * 10 ** -fractionDigits && abs !== 0
+  const displayAbs = isRoundedZero ? 0 : abs
+  const sign = normalized < 0 && !isRoundedZero ? '-' : ''
+  return `${sign}${USD_SYMBOL}${displayAbs.toLocaleString(options?.locale, {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  })}`
 }
 
 /** Format a 0..1 ratio as a percentage: 0.853 → "85.3%". */
@@ -85,7 +107,9 @@ function formatPercent(
   if (rate === null || rate === undefined || !Number.isFinite(rate)) {
     return EM_DASH
   }
-  return `${(rate * 100).toFixed(fractionDigits)}%`
+  const scaled = rate * 100
+  if (!Number.isFinite(scaled)) return EM_DASH
+  return `${formatFixedNoNegZero(scaled, fractionDigits)}%`
 }
 
 /** Format a numerator/denominator pair as a percentage: 85, 100 → "85.0%". */
@@ -94,7 +118,13 @@ export function formatRatio(
   denominator: number,
   fractionDigits = 1
 ): string {
-  if (!denominator) return EM_DASH
+  if (
+    !Number.isFinite(numerator) ||
+    !Number.isFinite(denominator) ||
+    denominator === 0
+  ) {
+    return EM_DASH
+  }
   return formatPercent(numerator / denominator, fractionDigits)
 }
 
@@ -116,20 +146,20 @@ export function formatPrice(
   if (price === null || price === undefined || !Number.isFinite(price)) {
     return EM_DASH
   }
+  const normalized = normalizeZero(price)
   const digits = options?.fractionDigits
   if (digits !== undefined) {
-    const sign = price < 0 ? '-' : ''
-    return `${sign}${USD_SYMBOL}${Math.abs(price).toLocaleString(
-      options?.locale,
-      {
-        minimumFractionDigits: digits,
-        maximumFractionDigits: digits,
-      }
-    )}`
+    return formatCurrency(normalized, {
+      fractionDigits: digits,
+      locale: options?.locale,
+    })
   }
-  if (price === 0) return `${USD_SYMBOL}0`
-  if (price < 0.01) return `${USD_SYMBOL}${price.toFixed(4)}`
-  return `${USD_SYMBOL}${price.toFixed(2)}`
+  if (normalized === 0) return `${USD_SYMBOL}0`
+  const abs = Math.abs(normalized)
+  const adaptiveDigits = abs < 0.01 ? 4 : 2
+  const formatted = formatFixedNoNegZero(abs, adaptiveDigits)
+  const sign = normalized < 0 && Number(formatted) !== 0 ? '-' : ''
+  return `${sign}${USD_SYMBOL}${formatted}`
 }
 
 /** Format latency in milliseconds. */
@@ -157,9 +187,9 @@ export function formatLatency(
       seconds >= options.wholeSecondsThreshold
         ? 0
         : (options?.secondsDigits ?? 1)
-    return `${seconds.toFixed(digits)}${separator}s`
+    return `${formatFixedNoNegZero(seconds, digits)}${separator}s`
   }
-  return `${Math.round(latency)}${separator}ms`
+  return `${normalizeZero(Math.round(latency))}${separator}ms`
 }
 
 /** Format an already-percentage (0-100) value with one decimal: 99.95 → "100.0%". */
@@ -167,7 +197,7 @@ export function formatSuccessRate(rate: number | null | undefined): string {
   if (rate === null || rate === undefined || !Number.isFinite(rate)) {
     return EM_DASH
   }
-  return `${rate.toFixed(1)}%`
+  return `${formatFixedNoNegZero(rate, 1)}%`
 }
 
 const SECONDS_PER_MINUTE = 60
@@ -190,22 +220,33 @@ const ABSOLUTE_THRESHOLD_SECONDS = 7 * SECONDS_PER_DAY
  * (features/checkin) was retired, and knip gates unused exports, so the
  * `export` keyword and the claim above went with it.
  */
+// ECMAScript Date valid range is ±8.64e15 ms; Intl.DateTimeFormat throws
+// RangeError outside this bound even for finite numbers.
+const MAX_DATE_MS = 8_640_000_000_000_000
+
 function toTimestamp(
   value: string | number | Date | null | undefined
 ): number | null {
   if (value === null || value === undefined || value === '') return null
   if (value instanceof Date) {
     const dateMs = value.getTime()
-    return Number.isFinite(dateMs) ? dateMs : null
+    return Number.isFinite(dateMs) && Math.abs(dateMs) <= MAX_DATE_MS
+      ? dateMs
+      : null
   }
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null
+    return Number.isFinite(value) && Math.abs(value) <= MAX_DATE_MS
+      ? normalizeZero(value)
+      : null
   }
   const raw = String(value).trim()
   if (!raw) return null
   if (/^\d{10,13}$/.test(raw)) {
     const asNumber = Number(raw)
-    return raw.length === 13 ? asNumber : asNumber * 1000
+    const epochMs = raw.length === 13 ? asNumber : asNumber * 1000
+    return Number.isFinite(epochMs) && Math.abs(epochMs) <= MAX_DATE_MS
+      ? epochMs
+      : null
   }
   let normalized = raw
   if (!normalized.includes('T') && normalized.includes(' ')) {
@@ -218,7 +259,9 @@ function toTimestamp(
     normalized = `${normalized}Z`
   }
   const timestamp = new Date(normalized).getTime()
-  return Number.isFinite(timestamp) ? timestamp : null
+  return Number.isFinite(timestamp) && Math.abs(timestamp) <= MAX_DATE_MS
+    ? timestamp
+    : null
 }
 
 /**

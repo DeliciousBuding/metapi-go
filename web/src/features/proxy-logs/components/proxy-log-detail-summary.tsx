@@ -27,6 +27,40 @@ export type DetailNavigation = {
   onNavigateNext?: () => void
 }
 
+export function DetailNavigationButtons({
+  hasPrev,
+  hasNext,
+  onNavigatePrev,
+  onNavigateNext,
+}: DetailNavigation) {
+  const { t } = useTranslation()
+  if (!onNavigatePrev && !onNavigateNext) return null
+  return (
+    <div className='flex shrink-0 items-center gap-1'>
+      <Button
+        type='button'
+        size='icon-xs'
+        variant='outline'
+        aria-label={t('requestLogs.prevRecord')}
+        disabled={!hasPrev}
+        onClick={onNavigatePrev}
+      >
+        <ChevronUp className='size-3.5' />
+      </Button>
+      <Button
+        type='button'
+        size='icon-xs'
+        variant='outline'
+        aria-label={t('requestLogs.nextRecord')}
+        disabled={!hasNext}
+        onClick={onNavigateNext}
+      >
+        <ChevronDown className='size-3.5' />
+      </Button>
+    </div>
+  )
+}
+
 export function DetailHeader({
   log,
   detail,
@@ -59,30 +93,12 @@ export function DetailHeader({
             httpStatus={detail?.httpStatus ?? null}
           />
         </SheetTitle>
-        {(onNavigatePrev || onNavigateNext) && (
-          <div className='flex shrink-0 items-center gap-1'>
-            <Button
-              type='button'
-              size='icon-xs'
-              variant='outline'
-              aria-label={t('requestLogs.prevRecord')}
-              disabled={!hasPrev}
-              onClick={onNavigatePrev}
-            >
-              <ChevronUp className='size-3.5' />
-            </Button>
-            <Button
-              type='button'
-              size='icon-xs'
-              variant='outline'
-              aria-label={t('requestLogs.nextRecord')}
-              disabled={!hasNext}
-              onClick={onNavigateNext}
-            >
-              <ChevronDown className='size-3.5' />
-            </Button>
-          </div>
-        )}
+        <DetailNavigationButtons
+          hasPrev={hasPrev}
+          hasNext={hasNext}
+          onNavigatePrev={onNavigatePrev}
+          onNavigateNext={onNavigateNext}
+        />
       </div>
       <SheetDescription className='truncate'>
         {t('proxyLogs.detail.description', {

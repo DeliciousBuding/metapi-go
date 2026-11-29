@@ -15,11 +15,10 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toBcp47 } from '@/i18n/languages'
-import { api } from '@/lib/api'
 import {
+  acknowledgeAttentionItem,
   attentionLabel,
   attentionQuery,
-  attentionQueryKey,
   attentionTone,
   keyedAttentionItems,
   type AttentionItem,
@@ -127,40 +126,7 @@ export function AttentionBell() {
 
   const handleSelect = (item: AttentionItem) => {
     setOpen(false)
-
-    let idKey: 'announcementId' | 'eventId' | null = null
-    if (item.category === 'site_announcement') idKey = 'announcementId'
-    else if (item.category === 'event') idKey = 'eventId'
-    const rawID = idKey ? item.params?.[idKey] : undefined
-    const itemID = typeof rawID === 'number' ? rawID : Number(rawID)
-    const hasValidID = Number.isInteger(itemID) && itemID > 0
-    let acknowledge: (() => Promise<unknown>) | null = null
-    if (idKey === 'announcementId' && hasValidID) {
-      acknowledge = () => api.markSiteAnnouncementRead(itemID)
-    } else if (idKey === 'eventId' && hasValidID) {
-      acknowledge = () => api.markEventRead(itemID)
-    }
-
-    if (acknowledge) {
-      // The read owner lives in the announcement/event table. Remove the row
-      // optimistically so the header count reacts to the click, then refetch
-      // to restore it if the write fails. Computed account/site conditions
-      // intentionally stay until their underlying condition is resolved.
-      queryClient.setQueryData(attentionQuery().queryKey, (current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.filter((candidate) => candidate !== item),
-              total: Math.max(0, current.total - 1),
-            }
-          : current
-      )
-      void acknowledge().finally(() => {
-        void queryClient.invalidateQueries({
-          queryKey: attentionQueryKey,
-        })
-      })
-    }
+    acknowledgeAttentionItem(queryClient, item)
 
     // `target` is a plain SPA path (possibly with a query string), so it goes
     // through the router's `href` option instead of window.location.

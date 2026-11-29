@@ -33,7 +33,7 @@ export type ProxyLogsUrlFilters = {
  * `proxyLogsSearchSchema` so the derived query payload matches the prefetched
  * cache key (no double fetch). Returns schema defaults on a malformed string.
  */
-function readProxyLogsSearch(
+export function readProxyLogsSearch(
   searchString: string
 ): UrlTableState<ProxyLogsUrlFilters> {
   const entries = Object.fromEntries(
@@ -71,7 +71,7 @@ function readProxyLogsSearch(
 
 /** Serialize a partial state update back to the proxy-logs href, merging over
  *  the CURRENT url state so a single filter change preserves all others. */
-function buildProxyLogsHref(
+export function buildProxyLogsHref(
   next: UrlTableStateUpdate<ProxyLogsUrlFilters>,
   currentSearch?: string
 ): string {

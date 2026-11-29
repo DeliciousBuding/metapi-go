@@ -32,7 +32,7 @@ type TokenRoutesUrlFilters = {
  * `routesSearchSchema` so the derived state matches the loader's validated
  * search. The page uses a 1-based `page` param.
  */
-function readTokenRoutesSearch(
+export function readTokenRoutesSearch(
   searchString: string
 ): UrlTableState<TokenRoutesUrlFilters> {
   const entries = Object.fromEntries(
@@ -67,10 +67,12 @@ function readTokenRoutesSearch(
 
 /** Serialize a partial state update back to the token-routes href, merging
  *  over the CURRENT url state (preserves chain context accountId/siteId). */
-function buildTokenRoutesHref(
-  next: UrlTableStateUpdate<TokenRoutesUrlFilters>
+export function buildTokenRoutesHref(
+  next: UrlTableStateUpdate<TokenRoutesUrlFilters>,
+  currentSearch?: string
 ): string {
-  const current = readTokenRoutesSearch(window.location.search)
+  const baseSearch = currentSearch ?? window.location.search
+  const current = readTokenRoutesSearch(baseSearch)
   const merged: UrlTableState<TokenRoutesUrlFilters> = {
     ...current,
     ...next,
@@ -104,7 +106,7 @@ function buildTokenRoutesHref(
   // navigations (page-clamp / sort / filter) until the page's consumption
   // effect strips it — mirrors the sites page's buildHref guard for its
   // guided `create`/`edit` params.
-  const guidedEdit = new URLSearchParams(window.location.search).get('edit')
+  const guidedEdit = new URLSearchParams(baseSearch).get('edit')
   if (guidedEdit) params.set('edit', guidedEdit)
   const queryString = params.toString()
   return queryString ? `/token-routes?${queryString}` : '/token-routes'

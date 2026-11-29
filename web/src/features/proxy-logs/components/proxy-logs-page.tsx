@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { formatCurrency, formatInt } from '@/lib/format'
 
 import { useProxyLogs, useProxyLogsMeta } from '../api'
+import { resolveDetailNavigation } from '../lib/detail-navigation'
 import {
   handleProxyLogRowClick,
   handleProxyLogRowKeyDown,
@@ -189,6 +190,7 @@ export function ProxyLogsPage() {
   const detailIndex = detailLog
     ? items.findIndex((item) => item.id === detailLog.id)
     : -1
+  const detailNav = resolveDetailNavigation(detailIndex, items.length)
   const updatedAt = Math.max(
     logsQuery.dataUpdatedAt ?? 0,
     metaQuery.dataUpdatedAt ?? 0
@@ -315,14 +317,16 @@ export function ProxyLogsPage() {
         log={detailLog}
         open={detailOpen}
         onOpenChange={setDetailOpen}
-        hasPrev={detailIndex > 0}
-        hasNext={detailIndex >= 0 && detailIndex < items.length - 1}
+        hasPrev={detailNav.hasPrev}
+        hasNext={detailNav.hasNext}
         onNavigatePrev={() => {
-          if (detailIndex > 0) setDetailLog(items[detailIndex - 1])
+          if (detailNav.prevIndex !== null) {
+            setDetailLog(items[detailNav.prevIndex])
+          }
         }}
         onNavigateNext={() => {
-          if (detailIndex >= 0 && detailIndex < items.length - 1) {
-            setDetailLog(items[detailIndex + 1])
+          if (detailNav.nextIndex !== null) {
+            setDetailLog(items[detailNav.nextIndex])
           }
         }}
         onViewAttempt={(attempt) =>
