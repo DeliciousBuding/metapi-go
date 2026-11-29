@@ -66,20 +66,32 @@ func (h *eventsHandler) markRead(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_ = events.MarkRead(h.db, &id)
+	if err := events.MarkRead(h.db, &id); err != nil {
+		writeErrorCode(w, 500, ErrorCodeResourceLoadFailed, "Failed to update events")
+		return
+	}
+	attentionRevision.Add(1)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 // ---- Mark All Read ----
 // POST /api/events/read-all
 func (h *eventsHandler) markAllRead(w http.ResponseWriter, r *http.Request) {
-	_ = events.MarkRead(h.db, nil)
+	if err := events.MarkRead(h.db, nil); err != nil {
+		writeErrorCode(w, 500, ErrorCodeResourceLoadFailed, "Failed to update events")
+		return
+	}
+	attentionRevision.Add(1)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 // ---- Delete All ----
 // DELETE /api/events
 func (h *eventsHandler) deleteAll(w http.ResponseWriter, r *http.Request) {
-	_ = events.DeleteAll(h.db)
+	if err := events.DeleteAll(h.db); err != nil {
+		writeErrorCode(w, 500, ErrorCodeResourceLoadFailed, "Failed to update events")
+		return
+	}
+	attentionRevision.Add(1)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }

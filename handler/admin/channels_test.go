@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/deliciousbuding/metapi-go/store"
+	"github.com/go-chi/chi/v5"
 )
 
 func TestChannels_ListProjection(t *testing.T) {
@@ -168,4 +171,26 @@ func TestChannels_List_UnboundedReturnsAllRows(t *testing.T) {
 	if pagedResp["total"] != float64(fleetSize) {
 		t.Fatalf("paged total = %v, want %d", pagedResp["total"], fleetSize)
 	}
+}
+
+func TestChannelsSearchBeforePagination(t *testing.T) {
+	bothStatsDatabases(t, func(t *testing.T, db *store.DB, r chi.Router) {
+		globalChannelsCache.clear()
+		RegisterTokenRoutesWithDeps(r, db, TokenRoutesDeps{})
+		route, account, token := seedRouteChannelRefs(t, db)
+		for _, model := range []string{"default", "Alpha_One", "Alpha_Two"} {
+			mustExec(t, db, `INSERT INTO route_channels(route_id,account_id,token_id,source_model,enabled) VALUES(?,?,?,?,TRUE)`, route, account, token, model)
+		}
+		for _, tc := range []struct {
+			query string
+			total int
+			model string
+		}{{"q=alpha_&page=2", 2, "Alpha_Two"}, {"q=alpha_&page=3", 2, ""}, {"q=Alpha_Two&status=enabled", 1, "Alpha_Two"}, {"q=ROUTE+SITE&page=1", 3, "default"}, {"q=route-token&page=1", 3, "default"}, {"q=GpT-%2A&page=1", 3, "default"}, {"q=%25", 0, ""}} {
+			v := catalogCall(t, r, "GET", "/api/channels?pageSize=1&"+tc.query, nil, 200)
+			rows := v["items"].([]any)
+			if v["total"] != float64(tc.total) || (len(rows) == 0) != (tc.model == "") || (len(rows) > 0 && rows[0].(map[string]any)["models"] != tc.model) {
+				t.Fatalf("%s: %v", tc.query, v)
+			}
+		}
+	})
 }

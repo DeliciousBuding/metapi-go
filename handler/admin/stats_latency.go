@@ -2,7 +2,6 @@ package admin
 
 import (
 	"fmt"
-	"math"
 	"net/http"
 	"time"
 
@@ -195,37 +194,35 @@ func (h *statsHandler) latencyHistogram(w http.ResponseWriter, r *http.Request) 
 // ---- Latency Trend ----
 // GET /api/stats/latency-trend?days=7
 
-// Per-day latency profile from proxy_logs: request volume, average / max
-// latency, average first-byte latency, success rate and p95. p95 is computed
-// from a bounded descending sample per day (ORDER BY latency_ms DESC LIMIT);
-// days exceeding the sample cap are flagged honestly via truncatedDays
-// instead of silently under-reporting.
+// Compute the nearest-rank p95 over positive latencies. Days with no such
+// observations still contribute requests and have a null p95.
 func (h *statsHandler) latencyTrend(w http.ResponseWriter, r *http.Request) {
 	days := config.ClampInt(getQueryInt(r, "days", 7), 1, 90)
-	fromDay := time.Now().UTC().AddDate(0, 0, -(days - 1)).Format("2006-01-02")
-
-	dayExpr := dayBucketSQLExpr(h.db, "pl.created_at")
-	rows, err := queryRowsErr(h.db, `
-		SELECT `+dayExpr+` AS day,
-			COUNT(*) AS requests,
-			AVG(CASE WHEN COALESCE(pl.latency_ms, 0) > 0 THEN pl.latency_ms END) AS avg_latency,
-			MAX(pl.latency_ms) AS max_latency,
-			AVG(CASE WHEN COALESCE(pl.first_byte_latency_ms, 0) > 0 THEN pl.first_byte_latency_ms END) AS avg_first_byte,
-			COALESCE(SUM(CASE WHEN pl.status = 'success' THEN 1 ELSE 0 END), 0) AS success_count
-		FROM proxy_logs pl
-		WHERE pl.created_at >= ?
-		GROUP BY `+dayExpr+`
-		ORDER BY day ASC
-	`, fromDay)
+	today := time.Now().UTC()
+	from := today.AddDate(0, 0, 1-days).Format(time.DateOnly)
+	until := today.AddDate(0, 0, 1).Format(time.DateOnly)
+	const profile = `SELECT substr(created_at,1,10) AS day, COUNT(*) AS requests,
+  AVG(CASE WHEN latency_ms > 0 THEN latency_ms END) AS avg_latency, MAX(latency_ms) AS max_latency,
+  AVG(CASE WHEN first_byte_latency_ms > 0 THEN first_byte_latency_ms END) AS avg_first_byte,
+  COUNT(*) FILTER (WHERE status = 'success') AS success_count, `
+	const window = ` FROM proxy_logs WHERE created_at >= ? AND created_at < ? GROUP BY day`
+	query := profile + `PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE latency_ms > 0) AS p95` + window + ` ORDER BY day`
+	if h.db.Dialect == store.DialectSQLite {
+		// Rank positive samples inside each day's indexed range. Stop once the
+		// descending rank reaches floor(n/20)+1 (ascending rank ceil(0.95*n)).
+		query = `WITH daily AS (` + profile + `COUNT(*) FILTER (WHERE latency_ms > 0) AS positive_count` + window + `)
+   SELECT daily.*, (WITH samples AS (
+     SELECT latency_ms, ROW_NUMBER() OVER (ORDER BY latency_ms DESC) AS rank FROM proxy_logs
+     WHERE created_at >= daily.day AND created_at < date(daily.day,'+1 day') AND latency_ms > 0
+   ) SELECT latency_ms FROM samples WHERE rank = 1 + daily.positive_count/20 LIMIT 1) AS p95
+   FROM daily ORDER BY day`
+	}
+	rows, err := queryRowsErr(h.db, query, from, until)
 	if err != nil {
 		writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load latency trend")
 		return
 	}
 
-	// p95 per day from a bounded descending sample. With LIMIT cap, the p95
-	// index (floor(0.05*n)) stays inside the sample while n < 20*cap.
-	const p95SampleCap = 10000
-	truncatedDays := make([]string, 0)
 	points := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		day := coerceString(row["day"])
@@ -238,54 +235,20 @@ func (h *statsHandler) latencyTrend(w http.ResponseWriter, r *http.Request) {
 			"avgLatencyMs":   round1(coerceFloat(row["avgLatency"])),
 			"maxLatencyMs":   coerceInt64(row["maxLatency"]),
 			"avgFirstByteMs": round1(coerceFloat(row["avgFirstByte"])),
-			"p95LatencyMs":   nil,
+			"p95LatencyMs":   row["p95"],
 			"successRate":    0.0,
 		}
 		if requests > 0 {
 			point["successRate"] = round4(float64(successCount) / float64(requests))
 		}
 
-		dayStart := day + "T00:00:00Z"
-		dayEnd := dayStart
-		if next, err := time.Parse("2006-01-02", day); err == nil {
-			dayEnd = next.AddDate(0, 0, 1).Format("2006-01-02") + "T00:00:00Z"
-		}
-		// COUNT(*) OVER () gives the true row count before LIMIT truncates,
-		// so p95 sampling stays honest when a day exceeds the sample cap.
-		samples, err := queryRowsErr(h.db, `
-			SELECT pl.latency_ms AS latency_ms, COUNT(*) OVER () AS total
-			FROM proxy_logs pl
-			WHERE pl.created_at >= ? AND pl.created_at < ?
-				AND COALESCE(pl.latency_ms, 0) > 0
-			ORDER BY pl.latency_ms DESC
-			LIMIT ?
-		`, dayStart, dayEnd, p95SampleCap)
-		if err != nil {
-			writeErrorCode(w, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load latency trend samples")
-			return
-		}
-		n := len(samples)
-		if n > 0 {
-			total := coerceInt64(samples[0]["total"])
-			// Descending sample; p95 (ascending 0-based index ceil(0.95n)-1)
-			// lands at descending 0-based index floor(0.05*n).
-			p95Idx := int(math.Floor(float64(total) * 0.05))
-			if p95Idx < n {
-				point["p95LatencyMs"] = coerceInt64(samples[p95Idx]["latencyMs"])
-			} else {
-				truncatedDays = append(truncatedDays, day)
-			}
-		}
 		points = append(points, point)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"days":          days,
 		"points":        points,
-		"p95SampleCap":  p95SampleCap,
-		"truncatedDays": truncatedDays,
+		"p95SampleCap":  10000, // Legacy wire field.
+		"truncatedDays": []string{},
 	})
 }
-
-// dayBucketSQLExpr returns a dual-dialect SQL expression that truncates a
-// TEXT RFC3339 timestamp column to a date bucket string (YYYY-MM-DD).

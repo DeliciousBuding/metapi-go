@@ -123,7 +123,7 @@ func TestRetentionScheduler_runCleanupLocked_EmptyDB(t *testing.T) {
 
 	// Direct call — without a lease. The DELETE on an empty proxy_logs
 	// table affects 0 rows and the method returns without error.
-	s.runCleanupLocked(db, 90)
+	s.runCleanupLocked(t.Context(), db, 90)
 }
 
 // TestAdminBackgroundTaskRetention_StartStop_Lifecycle verifies the
@@ -150,7 +150,7 @@ func TestAdminBackgroundTaskRetention_runCleanupLocked_EmptyDB(t *testing.T) {
 	cfg := testConfig()
 	s := NewAdminBackgroundTaskRetentionScheduler(db, cfg)
 
-	s.runCleanupLocked(db, adminBackgroundTaskRetentionDays)
+	s.runCleanupLocked(t.Context(), db, adminBackgroundTaskRetentionDays)
 }
 
 // TestProxyVideoTaskRetention_StartStop_Lifecycle verifies the
@@ -194,7 +194,7 @@ func TestProxyVideoTaskRetention_runCleanupLocked_EmptyDB(t *testing.T) {
 	}
 	s := NewProxyVideoTaskRetentionScheduler(db, cfg)
 
-	s.runCleanupLocked(db, 90)
+	s.runCleanupLocked(t.Context(), db, 90)
 }
 
 // TestProxyVideoTaskRetention_StartDisabled verifies that Start returns nil

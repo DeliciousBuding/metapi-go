@@ -42,6 +42,7 @@ func (h *tokenRoutesHandler) listChannels(w http.ResponseWriter, r *http.Request
 		writeErrorWithRequest(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+	search := strings.ToLower(strings.TrimSpace(queryParams.Get("q")))
 	var cacheKey string
 	if unbounded {
 		cacheKey = "unbounded"
@@ -50,6 +51,10 @@ func (h *tokenRoutesHandler) listChannels(w http.ResponseWriter, r *http.Request
 		}
 	} else {
 		cacheKey = fmt.Sprintf("%d:%d:%s", page, pageSize, strings.Join(statusFilter, ","))
+	}
+
+	if search != "" {
+		cacheKey += "|q=" + search
 	}
 
 	// Snapshot cache: a hit short-circuits; on a miss the single-flight group
@@ -61,7 +66,7 @@ func (h *tokenRoutesHandler) listChannels(w http.ResponseWriter, r *http.Request
 		globalChannelsCache.clear()
 	}
 	data, cacheHit, err := globalChannelsCache.getOrCompute(cacheKey, func() ([]byte, error) {
-		return h.computeChannelsPage(r, page, pageSize, unbounded, statusFilter)
+		return h.computeChannelsPage(r, page, pageSize, unbounded, statusFilter, search)
 	})
 	if err != nil {
 		slog.Error("channels list failed", "error", err)
@@ -92,20 +97,15 @@ const channelListBaseQuery = `
 	       COALESCE(tr.model_pattern, '') AS route_model_pattern,
 	       COALESCE(oru.name, '') AS oauth_unit_name,
 	       COALESCE(at.name, '') AS token_name,
-	       COUNT(*) OVER () AS total_count
+	       COUNT(*) OVER () AS total_count`
+
+const channelListFrom = `
 	FROM route_channels rc
 	LEFT JOIN accounts a ON rc.account_id = a.id
 	LEFT JOIN sites s ON a.site_id = s.id
 	LEFT JOIN token_routes tr ON rc.route_id = tr.id
 	LEFT JOIN oauth_route_units oru ON rc.oauth_route_unit_id = oru.id
-	LEFT JOIN account_tokens at ON rc.token_id = at.id
-	ORDER BY rc.id ASC`
-
-func (h *tokenRoutesHandler) loadAllChannelRows(r *http.Request) ([]channelListRow, error) {
-	var rows []channelListRow
-	err := h.db.SelectContext(r.Context(), &rows, channelListBaseQuery)
-	return rows, err
-}
+	LEFT JOIN account_tokens at ON rc.token_id = at.id`
 
 // computeChannelsPage runs the 5-way JOIN channel list query (the cache-miss
 // path). Extracted from listChannels so the single-flight group can
@@ -118,90 +118,57 @@ func (h *tokenRoutesHandler) loadAllChannelRows(r *http.Request) ([]channelListR
 // health, so the complete row set is loaded first and pagination happens in
 // memory after the filter. Returns the marshaled JSON bytes; the caller
 // (getOrCompute) stores them in the cache.
-func (h *tokenRoutesHandler) computeChannelsPage(r *http.Request, page, pageSize int, unbounded bool, statusFilter []string) ([]byte, error) {
-	if len(statusFilter) > 0 {
-		allRows, err := h.loadAllChannelRows(r)
-		if err != nil {
-			return nil, err
-		}
-		var enabledChannels int64
-		filtered := make([]channelListRow, 0, len(allRows))
-		for _, row := range allRows {
-			if row.Enabled {
-				enabledChannels++
+func (h *tokenRoutesHandler) computeChannelsPage(r *http.Request, page, pageSize int, unbounded bool, statusFilter []string, search string) ([]byte, error) {
+	from := channelListFrom
+	var args []any
+	if search != "" {
+		pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search) + "%"
+		from += ` WHERE LOWER(rc.source_model) LIKE ? ESCAPE '\' OR LOWER(s.name) LIKE ? ESCAPE '\'
+ OR LOWER(tr.model_pattern) LIKE ? ESCAPE '\' OR LOWER(a.username) LIKE ? ESCAPE '\'
+ OR LOWER(oru.name) LIKE ? ESCAPE '\' OR LOWER(at.name) LIKE ? ESCAPE '\'`
+		args = []any{pattern, pattern, pattern, pattern, pattern, pattern}
+	}
+	query := channelListBaseQuery + from + " ORDER BY rc.id ASC"
+	pageArgs := args
+	if !unbounded && len(statusFilter) == 0 {
+		query += " LIMIT ? OFFSET ?"
+		pageArgs = append(pageArgs, pageSize, (page-1)*pageSize)
+	}
+	var rows []channelListRow
+	if err := h.db.SelectContext(r.Context(), &rows, query, pageArgs...); err != nil {
+		return nil, err
+	}
+	if search == "" {
+		var enabled int64
+		for _, row := range rows {
+			if channelEffectivelyEnabled(row.Enabled, row.SiteStatus, row.AccountStatus) {
+				enabled++
 			}
+		}
+		shared.SetActiveChannels(enabled)
+	}
+	var total int64
+	if len(statusFilter) > 0 {
+		filtered := rows[:0]
+		for _, row := range rows {
 			if channelStatusMatches(row, statusFilter) {
 				filtered = append(filtered, row)
 			}
 		}
-		shared.SetActiveChannels(enabledChannels)
-
-		total := int64(len(filtered))
-		start := (page - 1) * pageSize
-		if start < 0 {
-			start = 0
+		rows = filtered
+		total = int64(len(rows))
+		if !unbounded {
+			start := min((page-1)*pageSize, len(rows))
+			rows = rows[start:min(start+pageSize, len(rows))]
 		}
-		if start > len(filtered) {
-			start = len(filtered)
-		}
-		end := start + pageSize
-		if end > len(filtered) {
-			end = len(filtered)
-		}
-		items := make([]map[string]any, 0, end-start)
-		for _, row := range filtered[start:end] {
-			items = append(items, channelListItem(row))
-		}
-		respPageSize := pageSize
-		if unbounded {
-			// A single full filtered page: report the real row count instead
-			// of the paginated default so the envelope never lies about
-			// truncation.
-			respPageSize = int(total)
-		}
-		return json.Marshal(map[string]any{
-			"items":    normalizeSlice(items),
-			"total":    total,
-			"page":     page,
-			"pageSize": respPageSize,
-		})
-	}
-
-	var rows []channelListRow
-	var err error
-	if unbounded {
-		rows, err = h.loadAllChannelRows(r)
-	} else {
-		offset := (page - 1) * pageSize
-		err = h.db.SelectContext(r.Context(), &rows, channelListBaseQuery+`
-		LIMIT ? OFFSET ?`, pageSize, offset)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	// Refresh the metapi_active_channels gauge so /metrics reflects the real
-	// proxy channel count instead of a constant 0. Counted from the same rows
-	// we already load for the list (enabled channels = active candidates).
-	var enabledChannels int64
-	for _, row := range rows {
-		if channelEffectivelyEnabled(row.Enabled, row.SiteStatus, row.AccountStatus) {
-			enabledChannels++
-		}
-	}
-	shared.SetActiveChannels(enabledChannels)
-
-	items := make([]map[string]any, 0, len(rows))
-	var total int64
-	if len(rows) > 0 {
+	} else if len(rows) > 0 {
 		total = rows[0].TotalCount
-	} else if unbounded {
-		total = 0
-	} else {
-		// COUNT(*) OVER () is absent from an empty page; fall back to a plain
-		// COUNT(*) so a pager past the last row still reports the true total.
-		_ = h.db.Get(&total, "SELECT COUNT(*) FROM route_channels")
+	} else if !unbounded && page > 1 {
+		if err := h.db.GetContext(r.Context(), &total, "SELECT COUNT(*) "+from, args...); err != nil {
+			return nil, err
+		}
 	}
+	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, channelListItem(row))
 	}

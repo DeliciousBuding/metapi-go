@@ -33,8 +33,7 @@ func (h *statsHandler) proxyLogs(w http.ResponseWriter, r *http.Request) {
 	// client speaks `refresh`, the dashboard convention is `force`; both are
 	// honored): invalidate every cached summary fingerprint so this request
 	// recomputes from the DB.
-	if parseDashboardForceRefresh(r.URL.Query().Get("force")) ||
-		parseDashboardForceRefresh(r.URL.Query().Get("refresh")) {
+	if statsRefreshRequested(r) {
 		globalProxyLogsSummaryCache.clear()
 	}
 
@@ -82,19 +81,12 @@ func (h *statsHandler) proxyLogs(w http.ResponseWriter, r *http.Request) {
 			omitProxyAttemptDetail(row)
 		}
 		queryPayload["items"] = normalizeSlice(items)
-
-		var total int
-		// The aggregate COUNT runs off the conditional FROM (no accounts/sites
-		// join unless the site filter needs s.id) — at 500k rows the join
-		// roughly doubled the count time on the audit fixture.
-		countQuery := "SELECT COUNT(*) " + filter.aggregateFrom + filter.where
-		h.db.Get(&total, countQuery, filter.args...)
-		queryPayload["total"] = total
 	}
 
 	// summaryCacheHit is reported via the x-proxy-logs-summary-cache response
 	// header for meta/full views (the views that compute the summary).
 	summaryCacheHit := false
+	var countKnown bool
 	if view == "meta" || view == "full" {
 		// The five-way summary aggregate is the expensive part of this
 		// endpoint (~0.6-1.0s at 500k rows): it is cached per filter
@@ -118,6 +110,9 @@ func (h *statsHandler) proxyLogs(w http.ResponseWriter, r *http.Request) {
 			// page. Errors are never cached, so the next request retries the DB.
 			slog.Error("proxy logs summary query failed; degrading to zero summary", "error", summaryErr)
 			summary = proxyLogsSummary{}
+		} else {
+			queryPayload["total"] = summary.TotalCount
+			countKnown = true
 		}
 		summaryCacheHit = cacheHit
 		metaPayload["summary"] = map[string]any{
@@ -134,6 +129,25 @@ func (h *statsHandler) proxyLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		metaPayload["sites"] = normalizeSlice(sites)
+		options, err := queryRowsErr(h.db, `SELECT DISTINCT client_family AS value, client_family AS label FROM proxy_logs WHERE TRIM(client_family) <> '' ORDER BY client_family`)
+		if err != nil {
+			writeErrorCode(w, 500, ErrorCodeResourceLoadFailed, "failed to load client options")
+			return
+		}
+		metaPayload["clientOptions"] = normalizeSlice(options)
+	}
+
+	if view != "meta" && !countKnown {
+		if summary, hit := globalProxyLogsSummaryCache.get(filter.fingerprint); hit {
+			queryPayload["total"] = summary.TotalCount
+		} else {
+			var total int
+			if err := h.db.GetContext(r.Context(), &total, "SELECT COUNT(*) "+filter.aggregateFrom+filter.where, filter.args...); err != nil {
+				writeErrorCode(w, 500, ErrorCodeResourceLoadFailed, "failed to count proxy logs")
+				return
+			}
+			queryPayload["total"] = total
+		}
 	}
 
 	if view == "query" {

@@ -154,3 +154,69 @@ func TestSchedulerJobContextFallsBackBeforeStart(t *testing.T) {
 		t.Fatal("job ctx derived from default ctx should be alive")
 	}
 }
+
+// Occupy SQLite's single connection after Start. Each actual scheduled job
+// must abandon its pending database operation while that connection is held.
+func TestStopInterruptsBlockedStatsJobs(t *testing.T) {
+	for _, name := range []string{"balance", "log-cleanup", "legacy"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				db := openBalanceTestDB(t)
+				cfg := testConfig()
+				cfg.ProxyLogRetentionDays = 1
+				config.SetRuntime(&config.RuntimeSettings{BalanceRefreshCron: "0 0 0 * * *", LogCleanupUsageLogsEnabled: true, LogCleanupRetentionDays: 1})
+				t.Cleanup(func() { config.SetRuntime(nil) })
+				var job func()
+				var stop func() error
+				switch name {
+				case "balance":
+					s := NewBalanceScheduler(db, cfg)
+					if err := s.Start(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					job = s.cronRunner.cron.Entries()[0].Job.Run
+					stop = s.Stop
+				case "log-cleanup":
+					cfg.LogCleanupConfigured = true
+					s := NewLogCleanupScheduler(db, cfg)
+					if err := s.Start(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					job = s.cronRunner.cron.Entries()[0].Job.Run
+					stop = s.Stop
+				case "legacy":
+					cfg.LogCleanupConfigured = false
+					s := NewProxyLogRetentionScheduler(db, cfg)
+					s.runner.jitter = func(time.Duration) time.Duration { return time.Hour }
+					if err := s.Start(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					job = s.runCleanup
+					stop = s.Stop
+				}
+				defer stop()
+				conn, err := db.Conn(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close()
+				before := db.Stats().WaitCount
+				done := make(chan struct{})
+				go func() { defer close(done); job() }()
+				synctest.Wait()
+				if db.Stats().WaitCount <= before {
+					t.Fatal("job did not reach the database")
+				}
+				if err := stop(); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				select {
+				case <-done:
+				default:
+					t.Fatal("job still waiting for the connection after Stop")
+				}
+			})
+		})
+	}
+}

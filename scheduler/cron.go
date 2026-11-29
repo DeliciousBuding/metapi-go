@@ -115,7 +115,8 @@ func safeJob(name string, fn func()) {
 
 // cronRunner wraps a robfig/cron scheduler with panic-safe job execution.
 type cronRunner struct {
-	cron *cron.Cron
+	cron   *cron.Cron
+	cancel context.CancelFunc
 }
 
 // newCronRunner creates a new cron runner with seconds field support.
@@ -140,6 +141,20 @@ func (cr *cronRunner) addJob(spec string, fn func()) (cron.EntryID, error) {
 	})
 }
 
+// startContextCron binds a job to both the application and this cron
+// generation: replacing the schedule cancels and drains in-flight work.
+func startContextCron(parent context.Context, spec string, fn func(context.Context)) (*cronRunner, error) {
+	cr := newCronRunner()
+	ctx, cancel := context.WithCancel(parent)
+	if _, err := cr.addJob(spec, func() { fn(ctx) }); err != nil {
+		cancel()
+		return nil, err
+	}
+	cr.cancel = cancel
+	cr.start()
+	return cr, nil
+}
+
 // start begins executing scheduled jobs.
 func (cr *cronRunner) start() {
 	cr.cron.Start()
@@ -151,6 +166,9 @@ func (cr *cronRunner) start() {
 // graceful shutdown actually observe a drained scheduler. Waits are capped
 // by stopDrainBudget so a stuck job cannot block shutdown forever.
 func (cr *cronRunner) stop() {
+	if cr.cancel != nil {
+		cr.cancel()
+	}
 	drained := cr.cron.Stop()
 	select {
 	case <-drained.Done():

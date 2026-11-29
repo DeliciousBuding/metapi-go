@@ -51,7 +51,7 @@ func TestLogCleanupScheduler_runJob_NotConfigured(t *testing.T) {
 	s := NewLogCleanupScheduler(nil, cfg)
 
 	// Should return without touching the DB.
-	s.runJob()
+	s.runJob(t.Context())
 }
 
 // TestLogCleanupScheduler_runJob_NoLogTargetEnabled verifies that runJob
@@ -65,7 +65,7 @@ func TestLogCleanupScheduler_runJob_NoLogTargetEnabled(t *testing.T) {
 	s := NewLogCleanupScheduler(nil, cfg)
 
 	// Should return without touching the DB.
-	s.runJob()
+	s.runJob(t.Context())
 }
 
 // TestLogCleanupScheduler_runJob_Configured exercises the full runJob flow
@@ -84,7 +84,7 @@ func TestLogCleanupScheduler_runJob_Configured(t *testing.T) {
 
 	// runJob acquires a local lease, then runJobLocked
 	// which DELETEs from proxy_logs and events. On an empty DB, 0 rows deleted.
-	s.runJob()
+	s.runJob(t.Context())
 }
 
 // TestLogCleanupScheduler_runJob_NilDB verifies that runJob handles a nil DB
@@ -96,7 +96,7 @@ func TestLogCleanupScheduler_runJob_NilDB(t *testing.T) {
 	cfg.LogCleanupConfigured = true
 	s := NewLogCleanupScheduler(nil, cfg)
 
-	s.runJob()
+	s.runJob(t.Context())
 }
 
 // TestLogCleanupScheduler_runJobLocked_EmptyDB verifies that runJobLocked
@@ -110,7 +110,7 @@ func TestLogCleanupScheduler_runJobLocked_EmptyDB(t *testing.T) {
 	config.UpdateRuntime(func(r *config.RuntimeSettings) { r.LogCleanupRetentionDays = 90 })
 	s := NewLogCleanupScheduler(db, cfg)
 
-	s.runJobLocked(db, config.Runtime())
+	s.runJobLocked(t.Context(), db, config.Runtime())
 }
 
 // Note: TestLogCleanupScheduler_UpdateSettings is already tested in

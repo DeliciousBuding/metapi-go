@@ -364,3 +364,21 @@ func TestGatewayRequestsSeparateUsageAndAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestGatewayRequestDetailKeyOwner(t *testing.T) {
+	bothStatsDatabases(t, func(t *testing.T, db *store.DB, r chi.Router) {
+		seedGatewayRequest(t, db, "historic", "completed", time.Now().UTC().Format(time.RFC3339))
+		get := func() map[string]any { return catalogCall(t, r, "GET", "/api/stats/requests/historic", nil, 200) }
+		if v := get(); v["downstreamKeyName"] != nil || v["ownerUserId"] != nil {
+			t.Fatal(v)
+		}
+		mustExec(t, db, `INSERT INTO downstream_api_keys (id,name,key,key_owner_type,owner_user_id) VALUES (42,'example','synthetic-key','user',7)`)
+		if v := get(); v["downstreamKeyName"] != "example" || v["ownerUserId"] != float64(7) {
+			t.Fatal(v)
+		}
+		mustExec(t, db, `UPDATE gateway_requests SET owner_user_id=11 WHERE id='historic'`)
+		if v := get(); v["ownerUserId"] != float64(11) {
+			t.Fatal(v)
+		}
+	})
+}

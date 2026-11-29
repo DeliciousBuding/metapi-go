@@ -17,7 +17,7 @@ type ttlSnapshotCache[V any] struct {
 	mu      sync.RWMutex
 	entries map[string]snapshotEntry[V]
 	seq     uint64
-	flight  singleflight.Group
+	flight  *singleflight.Group
 }
 
 type snapshotEntry[V any] struct {
@@ -42,6 +42,10 @@ func (c *ttlSnapshotCache[V]) get(key string) (V, bool) {
 func (c *ttlSnapshotCache[V]) set(key string, value V) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.setLocked(key, value)
+}
+
+func (c *ttlSnapshotCache[V]) setLocked(key string, value V) {
 	if c.entries == nil {
 		c.entries = make(map[string]snapshotEntry[V])
 	}
@@ -66,6 +70,7 @@ func (c *ttlSnapshotCache[V]) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries = nil
+	c.flight = nil
 }
 
 // Only a fast-path read is a hit for the response header. Callers that enter
@@ -74,7 +79,15 @@ func (c *ttlSnapshotCache[V]) getOrCompute(key string, compute func() (V, error)
 	if value, hit := c.get(key); hit {
 		return value, true, nil
 	}
-	result, err, _ := c.flight.Do(key, func() (any, error) {
+	// A refresh starts a new group. A load that began before clear must
+	// neither satisfy a post-clear miss nor overwrite its result.
+	c.mu.Lock()
+	if c.flight == nil {
+		c.flight = new(singleflight.Group)
+	}
+	group := c.flight
+	c.mu.Unlock()
+	result, err, _ := group.Do(key, func() (any, error) {
 		value, hit := c.get(key)
 		if !hit {
 			var err error
@@ -82,7 +95,11 @@ func (c *ttlSnapshotCache[V]) getOrCompute(key string, compute func() (V, error)
 			if err != nil {
 				return nil, err
 			}
-			c.set(key, value)
+			c.mu.Lock()
+			if c.flight == group {
+				c.setLocked(key, value)
+			}
+			c.mu.Unlock()
 		}
 		return &value, nil // Preserve the type even when V is an interface holding nil.
 	})

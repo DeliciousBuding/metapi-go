@@ -72,3 +72,18 @@ func TestSearch_MixedCaseQueryMatchesMixedCaseRows(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchProxyLogsTimeWindow(t *testing.T) {
+	bothStatsDatabases(t, func(t *testing.T, db *store.DB, r chi.Router) {
+		RegisterSearchRoutes(r, db)
+		now := time.Now().UTC()
+		for _, ago := range []time.Duration{30*24*time.Hour + time.Minute, 30*24*time.Hour - time.Minute} {
+			mustExec(t, db, `INSERT INTO proxy_logs(model_requested,created_at) VALUES ('SampleModel',?)`, now.Add(-ago).Format(time.RFC3339))
+		}
+		body := catalogCall(t, r, "POST", "/api/search", map[string]any{"query": "samplemodel", "limit": 60}, 200)
+		rows := body["proxyLogs"].([]any)
+		if len(rows) != 1 || rows[0].(map[string]any)["createdAt"] != now.Add(-30*24*time.Hour+time.Minute).Format(time.RFC3339) {
+			t.Fatal(rows)
+		}
+	})
+}

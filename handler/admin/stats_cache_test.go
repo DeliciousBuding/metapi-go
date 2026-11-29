@@ -187,3 +187,22 @@ func TestDashboardCache_DoesNotCacheErrors(t *testing.T) {
 		t.Fatalf("error response cache header = %q, want miss (errors must not be cached as hits)", got)
 	}
 }
+
+func TestDashboardRefreshAliasAndPartialTotals(t *testing.T) {
+	db, r := setupStatsSQLiteTest(t)
+	account := seedDashboardCacheFixture(t, db)
+	const path = "/api/stats/dashboard?view=insights"
+	before := catalogCall(t, r, "GET", path, nil, 200)
+	if before["totalTokens"] == nil {
+		t.Fatal(before)
+	}
+	mustExec(t, db, `INSERT INTO proxy_logs(account_id,total_tokens,estimated_cost,created_at) VALUES (?,9223372036854775807,2,?)`, account, time.Now().UTC().Format(time.RFC3339))
+	stale := catalogCall(t, r, "GET", path, nil, 200)
+	if stale["totalCost"] != before["totalCost"] {
+		t.Fatal(stale)
+	}
+	after := catalogCall(t, r, "GET", path+"&refresh=1", nil, 200)
+	if after["totalTokens"] != nil || after["totalCost"] != before["totalCost"].(float64)+2 {
+		t.Fatal(after)
+	}
+}

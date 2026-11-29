@@ -214,7 +214,10 @@ func TestOverviewObservedHours(t *testing.T) {
 		add(0, 1, 0, 40, "success")
 		add(1, nil, 24, nil, "failed")
 		add(200, 1, 400, 100, "failed")
-		out := get()
+		if get()["summary"].(map[string]any)["totalCount"] != float64(0) {
+			t.Fatal("warm overview changed before refresh")
+		}
+		out := catalogCall(t, r, "GET", "/api/stats/overview?period=7d&refresh=1", nil, 200)
 		summary := out["summary"].(map[string]any)
 		sites := out["siteAvailability"].([]any)
 		busy, idle := sites[0].(map[string]any), sites[1].(map[string]any)

@@ -778,12 +778,10 @@ func TestStats_SQLiteAttentionUsesAnnouncementAndEventReadOwners(t *testing.T) {
 		t.Fatalf("event params = %#v", eventParams)
 	}
 
-	if _, err := db.Exec("UPDATE site_announcements SET read_at = ? WHERE id = ?", nowStr, announcementID); err != nil {
-		t.Fatalf("mark announcement read: %v", err)
-	}
-	if _, err := db.Exec("UPDATE events SET read = TRUE WHERE id = ?", eventID); err != nil {
-		t.Fatalf("mark event read: %v", err)
-	}
+	RegisterSiteAnnouncementsRoutes(r, db)
+	RegisterEventsRoutes(r, db)
+	catalogCall(t, r, "POST", "/api/site-announcements/"+strconv.FormatInt(announcementID, 10)+"/read", nil, 200)
+	catalogCall(t, r, "POST", "/api/events/"+strconv.FormatInt(eventID, 10)+"/read", nil, 200)
 	for _, raw := range readAttention() {
 		category := raw.(map[string]any)["category"].(string)
 		if category == "site_announcement" || category == "event" {

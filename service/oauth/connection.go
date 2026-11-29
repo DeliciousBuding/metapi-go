@@ -105,6 +105,38 @@ func ListOauthConnections(db *store.DB, input ListConnectionsInput) (*ListConnec
 		return &ListConnectionsResult{Items: []OauthConnectionItem{}, Total: total, Limit: limit, Offset: offset}, nil
 	}
 
+	// Rank available models inside the page so large catalogs only transfer
+	// the preview and the full count. The schema makes (account, model) unique.
+	const previewLimit = 8
+	var models []struct {
+		AccountID int64  `db:"account_id"`
+		Model     string `db:"model_name"`
+		Total     int    `db:"total"`
+	}
+	if err := db.SelectIn(&models, `SELECT account_id,model_name,total FROM (
+ SELECT account_id,model_name,COUNT(*) OVER (PARTITION BY account_id) AS total,
+ ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY model_name) AS rank
+ FROM model_availability WHERE account_id IN (?) AND available=TRUE) ranked
+ WHERE rank<=? ORDER BY account_id,rank`, accountIDs, previewLimit); err != nil {
+		return nil, fmt.Errorf("list oauth models: %w", err)
+	}
+	previews := make(map[int64][]string)
+	modelCounts := make(map[int64]int)
+	for _, row := range models {
+		previews[row.AccountID] = append(previews[row.AccountID], row.Model)
+		modelCounts[row.AccountID] = row.Total
+	}
+	var counts []struct {
+		AccountID int64 `db:"account_id"`
+		Total     int   `db:"total"`
+	}
+	if err := db.SelectIn(&counts, `SELECT account_id,COUNT(*) AS total FROM route_channels WHERE account_id IN (?) GROUP BY account_id`, accountIDs); err != nil {
+		return nil, fmt.Errorf("count oauth route channels: %w", err)
+	}
+	channelCounts := make(map[int64]int)
+	for _, row := range counts {
+		channelCounts[row.AccountID] = row.Total
+	}
 	// Get route unit participation.
 	routeUnits := ListOauthRouteUnitsByAccountIDs(db, accountIDs)
 
@@ -122,7 +154,14 @@ func ListOauthConnections(db *store.DB, input ListConnectionsInput) (*ListConnec
 			status = "abnormal"
 		}
 
+		preview := previews[row.Account.ID]
+		if preview == nil {
+			preview = []string{}
+		}
 		item := OauthConnectionItem{
+			ModelCount:         modelCounts[row.Account.ID],
+			ModelsPreview:      preview,
+			RouteChannelCount:  channelCounts[row.Account.ID],
 			AccountID:          row.Account.ID,
 			SiteID:             row.Account.SiteID,
 			Provider:           oauth.Provider,

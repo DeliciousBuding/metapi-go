@@ -29,3 +29,33 @@ func TestSlowRequestObservations(t *testing.T) {
 		}
 	})
 }
+
+func TestLatencyTrendNearestRank(t *testing.T) {
+	bothStatsDatabases(t, func(t *testing.T, db *store.DB, r chi.Router) {
+		now := time.Now().UTC().Truncate(24 * time.Hour)
+		get := func() map[string]any { return catalogCall(t, r, "GET", "/api/stats/latency-trend?days=3", nil, 200) }
+		empty := get()
+		if len(empty["points"].([]any)) != 0 || len(empty["truncatedDays"].([]any)) != 0 {
+			t.Fatal(empty)
+		}
+		first := now.AddDate(0, 0, -2).Format(time.RFC3339)
+		for i := 1; i <= 20; i++ {
+			mustExec(t, db, `INSERT INTO proxy_logs(latency_ms,status,created_at) VALUES (?,'success',?)`, i, first)
+		}
+		for _, v := range []any{nil, 0, -1} {
+			mustExec(t, db, `INSERT INTO proxy_logs(latency_ms,created_at) VALUES (?,?)`, v, first)
+		}
+		for _, offset := range []int{-3, 0, 1} {
+			mustExec(t, db, `INSERT INTO proxy_logs(latency_ms,created_at) VALUES(NULL,?)`, now.AddDate(0, 0, offset).Format(time.RFC3339))
+		}
+		got := get()
+		points := got["points"].([]any)
+		if len(points) != 2 || got["p95SampleCap"] != float64(10000) {
+			t.Fatal(got)
+		}
+		a, b := points[0].(map[string]any), points[1].(map[string]any)
+		if a["requests"] != float64(23) || a["p95LatencyMs"] != float64(19) || a["avgLatencyMs"] != 10.5 || b["requests"] != float64(1) || b["p95LatencyMs"] != nil {
+			t.Fatal(points)
+		}
+	})
+}

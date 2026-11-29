@@ -38,6 +38,11 @@ const accountsSnapshotKey = "snapshot"
 
 type accountsSnapshotCache struct{ ttlSnapshotCache[[]byte] }
 
+func (c *accountsSnapshotCache) clear() {
+	c.ttlSnapshotCache.clear()
+	attentionRevision.Add(1)
+}
+
 func (c *accountsSnapshotCache) get() ([]byte, bool) {
 	return c.ttlSnapshotCache.get(accountsSnapshotKey)
 }

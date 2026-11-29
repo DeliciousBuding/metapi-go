@@ -15,7 +15,7 @@ func NewProxyLogRetentionScheduler(db *store.DB, cfg *config.Config) *RetentionS
 	return NewRetentionScheduler(db, cfg, RetentionSchedulerOptions{
 		Name:               "proxy-log-retention",
 		Table:              "proxy_logs",
-		Prune:              store.PruneProxyRequestLogs,
+		Prune:              store.PruneProxyRequestLogsContext,
 		DefaultIntervalMin: 30,
 		RetentionDaysFn:    func(c *config.Config) int { return c.ProxyLogRetentionDays },
 		IntervalMinFn:      func(c *config.Config) int { return c.ProxyLogRetentionPruneIntervalMinutes },

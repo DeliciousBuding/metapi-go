@@ -126,6 +126,7 @@ func TestChannels_SnapshotCache_PagedKeysDoNotEvictEachOther(t *testing.T) {
 func TestChannels_SnapshotCache_UnboundedAndPagedViewsCoexist(t *testing.T) {
 	db, r := setupTokenRoutesTest(t)
 	seedChannelsCacheFleet(t, db, 120)
+	mustExec(t, db, `UPDATE route_channels SET enabled=FALSE WHERE source_model='gpt-cache-0'`)
 
 	const (
 		unbounded  = "/api/channels"
@@ -159,8 +160,9 @@ func TestChannels_SnapshotCache_UnboundedAndPagedViewsCoexist(t *testing.T) {
 	// The status-filtered unbounded view is a different key with a different
 	// (filtered) payload, so it must not have served the plain unbounded bytes.
 	filteredRec := requireCacheState(t, r, filtered, "hit")
-	if filteredRec.Body.String() == unboundedHit.Body.String() {
-		t.Fatalf("status-filtered view returned the unfiltered payload; keys must stay distinct")
+	filteredItems, filteredTotal, _, filteredSize := channelsCacheEnvelope(t, filteredRec)
+	if len(filteredItems) != 119 || filteredTotal != 119 || filteredSize != 119 {
+		t.Fatalf("filtered items=%d total=%d pageSize=%d, want 119 enabled channels", len(filteredItems), filteredTotal, filteredSize)
 	}
 }
 

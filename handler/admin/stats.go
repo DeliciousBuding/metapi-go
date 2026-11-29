@@ -1,13 +1,19 @@
 package admin
 
 import (
+	"time"
+
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
 
 // RegisterStatsRoutes registers all /api/stats and /api/models routes.
 func RegisterStatsRoutes(r chi.Router, db *store.DB) {
-	handler := &statsHandler{db: db}
+	handler := &statsHandler{
+		db:             db,
+		overviewCache:  ttlSnapshotCache[[]byte]{ttl: 15 * time.Second},
+		attentionCache: ttlSnapshotCache[[]attentionItem]{ttl: 10 * time.Second, maxEntries: 100},
+	}
 
 	r.Get("/api/stats/dashboard", handler.dashboard)
 	r.Get("/api/stats/overview", handler.overview)
@@ -67,7 +73,9 @@ func RegisterDownstreamPricingRoutes(r chi.Router, db *store.DB) {
 }
 
 type statsHandler struct {
-	db *store.DB
+	overviewCache  ttlSnapshotCache[[]byte]
+	attentionCache ttlSnapshotCache[[]attentionItem]
+	db             *store.DB
 }
 
 // usageHeatmapCellLimit caps density rows returned to admin clients.

@@ -92,3 +92,25 @@ func TestSnapshotCacheFIFO(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotClearDuringLoad(t *testing.T) {
+	cache := ttlSnapshotCache[int]{ttl: time.Minute}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _ = cache.getOrCompute("key", func() (int, error) { close(entered); <-release; return 1, nil })
+	}()
+	<-entered
+	cache.clear()
+	value, hit, err := cache.getOrCompute("key", func() (int, error) { return 2, nil })
+	close(release)
+	<-done
+	if value != 2 || hit || err != nil {
+		t.Fatal(value, hit, err)
+	}
+	if stored, ok := cache.get("key"); !ok || stored != 2 {
+		t.Fatal(stored, ok)
+	}
+}

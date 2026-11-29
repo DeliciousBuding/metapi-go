@@ -31,7 +31,7 @@ type RetentionSchedulerOptions struct {
 	// StartLogSuffix is appended to the "started" log message ("" for none).
 	StartLogSuffix string
 	// Prune groups related log tables under the same retention transaction.
-	Prune func(*store.DB, string) (int64, error)
+	Prune func(context.Context, *store.DB, string) (int64, error)
 }
 
 // RetentionScheduler prunes rows older than a per-config retention window on
@@ -113,11 +113,11 @@ func (s *RetentionScheduler) runCleanup() {
 	jobCtx, cancel := context.WithTimeout(s.ctx, retentionJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runCleanupLocked(dbw, retentionDays)
+		s.runCleanupLocked(jobCtx, dbw, retentionDays)
 	})
 }
 
-func (s *RetentionScheduler) runCleanupLocked(dbw *store.DB, retentionDays int) {
+func (s *RetentionScheduler) runCleanupLocked(ctx context.Context, dbw *store.DB, retentionDays int) {
 	now := time.Now()
 	if s.opts.UseUTC {
 		now = now.UTC()
@@ -125,7 +125,7 @@ func (s *RetentionScheduler) runCleanupLocked(dbw *store.DB, retentionDays int) 
 	cutoff := now.Add(-time.Duration(retentionDays) * 24 * time.Hour)
 	cutoffStr := formatTimeToSQL(cutoff)
 	if s.opts.Prune != nil {
-		deleted, err := s.opts.Prune(dbw, cutoffStr)
+		deleted, err := s.opts.Prune(ctx, dbw, cutoffStr)
 		if err != nil {
 			slog.Warn(s.opts.Name+": cleanup failed", "error", err)
 			return
@@ -135,7 +135,7 @@ func (s *RetentionScheduler) runCleanupLocked(dbw *store.DB, retentionDays int) 
 	}
 
 	query := "DELETE FROM " + s.opts.Table + " WHERE created_at < ?" + s.opts.ExtraWhere
-	result, err := dbw.Exec(query, cutoffStr)
+	result, err := dbw.ExecContext(ctx, query, cutoffStr)
 	if err != nil {
 		slog.Warn(s.opts.Name+": cleanup failed", "error", err)
 		return

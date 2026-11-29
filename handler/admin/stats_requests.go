@@ -136,37 +136,38 @@ func (h *statsHandler) gatewayRequests(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	var summary gatewayRequestSummary
-	if err := h.db.GetContext(r.Context(), &summary, `SELECT `+gatewayRequestAggregateSQL+` FROM gateway_requests gr WHERE `+where, args...); err != nil {
-		h.gatewayRequestLoadError(w, r, err)
-		return
+	var totals struct {
+		gatewayRequestSummary
+		Coverage *string `db:"coverage"`
 	}
-	var coverage *string
-	if err := h.db.GetContext(r.Context(), &coverage, `SELECT MIN(gr.started_at) FROM gateway_requests gr WHERE `+where, args...); err != nil {
+	if err := h.db.GetContext(r.Context(), &totals, `SELECT `+gatewayRequestAggregateSQL+`, MIN(gr.started_at) AS coverage FROM gateway_requests gr WHERE `+where, args...); err != nil {
 		h.gatewayRequestLoadError(w, r, err)
 		return
 	}
 	items := []gatewayRequestListItem{}
 	pageArgs := append(append([]any{}, args...), limit, offset)
-	// Indexed correlated aggregates cover only the requested page and work in
-	// both dialects. NULL is unknown; an incomplete sum is explicitly labelled.
-	if err := h.db.SelectContext(r.Context(), &items, `SELECT page.*, dk.name AS downstream_key_name,
-		(SELECT SUM(pl.prompt_tokens) FROM proxy_logs pl WHERE pl.gateway_request_id = page.id) AS prompt_tokens,
-		(SELECT SUM(pl.completion_tokens) FROM proxy_logs pl WHERE pl.gateway_request_id = page.id) AS completion_tokens,
-		(SELECT SUM(pl.total_tokens) FROM proxy_logs pl WHERE pl.gateway_request_id = page.id) AS total_tokens,
-		(SELECT SUM(pl.estimated_cost) FROM proxy_logs pl WHERE pl.gateway_request_id = page.id) AS estimated_cost,
-		((SELECT COUNT(*) FROM proxy_logs pl WHERE pl.gateway_request_id = page.id) <> page.attempt_count
-		 OR (SELECT COUNT(*) FROM proxy_logs pl WHERE pl.gateway_request_id = page.id
-			AND pl.prompt_tokens IS NOT NULL AND pl.completion_tokens IS NOT NULL
-			AND pl.total_tokens IS NOT NULL AND pl.estimated_cost IS NOT NULL) <> page.attempt_count) AS usage_partial
-		FROM (SELECT gr.* FROM gateway_requests gr WHERE `+where+`
-		 ORDER BY gr.started_at DESC,gr.id DESC LIMIT ? OFFSET ?) page
-		LEFT JOIN downstream_api_keys dk ON dk.id = page.downstream_api_key_id
-		ORDER BY page.started_at DESC,page.id DESC`, pageArgs...); err != nil {
+	// Limit the page before aggregating its attempts. SUM stays NULL when
+	// every observation is missing, including a request with no attempts.
+	const usageColumns = `SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,
+   SUM(total_tokens) AS total_tokens, SUM(estimated_cost) AS estimated_cost, COUNT(*) AS logged,
+   COUNT(*) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL
+     AND total_tokens IS NOT NULL AND estimated_cost IS NOT NULL) AS complete`
+	usageJoin := `LEFT JOIN (SELECT gateway_request_id, ` + usageColumns + ` FROM proxy_logs
+   WHERE gateway_request_id IN (SELECT id FROM page) GROUP BY gateway_request_id) usage ON usage.gateway_request_id=page.id`
+	if h.db.Dialect == store.DialectPostgres {
+		// A lateral aggregate keeps PostgreSQL on the page's indexed attempt ranges.
+		usageJoin = `LEFT JOIN LATERAL (SELECT ` + usageColumns + ` FROM proxy_logs WHERE gateway_request_id=page.id) usage ON TRUE`
+	}
+	if err := h.db.SelectContext(r.Context(), &items, `WITH page AS (
+   SELECT gr.* FROM gateway_requests gr WHERE `+where+` ORDER BY gr.started_at DESC, gr.id DESC LIMIT ? OFFSET ?)
+   SELECT page.*, dk.name AS downstream_key_name, usage.prompt_tokens, usage.completion_tokens, usage.total_tokens, usage.estimated_cost,
+     (COALESCE(usage.logged,0) <> page.attempt_count OR COALESCE(usage.complete,0) <> page.attempt_count) AS usage_partial
+   FROM page `+usageJoin+` LEFT JOIN downstream_api_keys dk ON dk.id = page.downstream_api_key_id
+   ORDER BY page.started_at DESC,page.id DESC`, pageArgs...); err != nil {
 		h.gatewayRequestLoadError(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": summary.TotalCount, "page": offset/limit + 1, "pageSize": limit, "summary": summary, "coverageStartedAt": coverage})
+	writeJSON(w, 200, map[string]any{"items": items, "total": totals.TotalCount, "page": offset/limit + 1, "pageSize": limit, "summary": totals.gatewayRequestSummary, "coverageStartedAt": totals.Coverage})
 }
 
 func (h *statsHandler) gatewayRequestDetail(w http.ResponseWriter, r *http.Request) {
@@ -175,8 +176,14 @@ func (h *statsHandler) gatewayRequestDetail(w http.ResponseWriter, r *http.Reque
 		writeError(w, 400, "invalid request ID")
 		return
 	}
-	var entry store.GatewayRequest
-	err := h.db.GetContext(r.Context(), &entry, `SELECT * FROM gateway_requests WHERE id = ?`, id)
+	var entry struct {
+		store.GatewayRequest
+		DownstreamKeyName *string          `db:"downstream_key_name" json:"downstreamKeyName"`
+		KeyOwner          *int64           `db:"key_owner" json:"-"`
+		Partial           bool             `json:"partial"`
+		Attempts          []map[string]any `json:"attempts"`
+	}
+	err := h.db.GetContext(r.Context(), &entry, `SELECT gr.*, dk.name AS downstream_key_name, dk.owner_user_id AS key_owner FROM gateway_requests gr LEFT JOIN downstream_api_keys dk ON dk.id=gr.downstream_api_key_id WHERE gr.id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "request not found")
 		return
@@ -200,11 +207,12 @@ func (h *statsHandler) gatewayRequestDetail(w http.ResponseWriter, r *http.Reque
 	for _, attempt := range attempts {
 		projectProxyAttemptDetail(attempt)
 	}
-	writeJSON(w, 200, struct {
-		store.GatewayRequest
-		Partial  bool             `json:"partial"`
-		Attempts []map[string]any `json:"attempts"`
-	}{entry, len(attempts) != entry.AttemptCount, attempts})
+	if entry.OwnerUserID == nil {
+		entry.OwnerUserID = entry.KeyOwner
+	}
+	entry.Partial = len(attempts) != entry.AttemptCount
+	entry.Attempts = attempts
+	writeJSON(w, 200, entry)
 }
 
 func (h *statsHandler) gatewayRequestLoadError(w http.ResponseWriter, r *http.Request, err error) {
@@ -219,15 +227,11 @@ func (h *statsHandler) gatewayRequestOverview(period string, from, to time.Time)
 		where += " AND gr.started_at >= ?"
 		args = append(args, from.UTC().Format(store.GatewayRequestTimeLayout))
 	}
-	summary, err := queryRow(h.db, `SELECT `+gatewayRequestAggregateSQL+` FROM gateway_requests gr WHERE `+where, args...)
-	if err != nil {
-		return nil, nil, err
-	}
 	var coverage *string
 	if err := h.db.Get(&coverage, `SELECT MIN(gr.started_at) FROM gateway_requests gr WHERE `+gatewayModelInvocationSQL); err != nil {
 		return nil, nil, err
 	}
-	summary["coverageStartedAt"] = coverage
+
 	bucket := dayBucketSQLExpr(h.db, "gr.started_at")
 	if period == "24h" {
 		bucket = hourBucketSQLExpr(h.db, "gr.started_at")
@@ -238,6 +242,14 @@ func (h *statsHandler) gatewayRequestOverview(period string, from, to time.Time)
 	}
 	if points == nil {
 		points = []map[string]any{}
+	}
+	summary := map[string]any{"coverageStartedAt": coverage}
+	for _, key := range []string{"totalCount", "completedCount", "failedCount", "cancelledCount", "rejectedCount"} {
+		var n int64
+		for _, point := range points {
+			n += coerceInt64(point[key])
+		}
+		summary[key] = n
 	}
 	for _, point := range points {
 		point["requests"] = point["totalCount"]

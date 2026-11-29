@@ -114,6 +114,9 @@ func SyncSiteAnnouncements(db *store.DB, siteID *int64) SiteAnnouncementSyncResu
 		}
 	}
 
+	if result.Inserted+result.Updated > 0 {
+		attentionRevision.Add(1)
+	}
 	return result
 }
 

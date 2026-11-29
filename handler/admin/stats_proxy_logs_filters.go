@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -33,14 +34,14 @@ func parseProxyLogFilter(r *http.Request) proxyLogFilter {
 	// pagination and the split view=query + view=meta fetches all reuse one
 	// cached aggregate per filter set per TTL window.
 	fingerprint := strings.Join([]string{
-		"status=" + status,
-		"search=" + search,
+		"status=" + url.QueryEscape(status),
+		"search=" + url.QueryEscape(search),
 		"siteId=" + strconv.Itoa(siteID),
 		"channelId=" + strconv.Itoa(channelID),
 		"downstreamKeyId=" + strconv.Itoa(downstreamKeyID),
-		"client=" + client,
-		"from=" + from,
-		"to=" + to,
+		"client=" + url.QueryEscape(client),
+		"from=" + url.QueryEscape(from),
+		"to=" + url.QueryEscape(to),
 		"latencyMin=" + strconv.Itoa(latencyMin),
 		"latencyMax=" + strconv.Itoa(latencyMax),
 	}, "&")

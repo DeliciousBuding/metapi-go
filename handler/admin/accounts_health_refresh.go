@@ -50,6 +50,8 @@ func (h *accountsHandler) refreshBalance(w http.ResponseWriter, r *http.Request)
 	}
 
 	result, err := balanceService.RefreshBalance(h.cfg, h.db, id)
+	// A failed probe can also change the account status shown by attention.
+	globalAccountsCache.clear()
 	if result == nil && err == nil {
 		writeErrorWithRequest(w, r, http.StatusNotFound, "account not found or platform not supported")
 		return
