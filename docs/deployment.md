@@ -430,6 +430,7 @@ without any restart.
 
 - `X-Forwarded-For` and `X-Real-IP` are ignored by default.
 - Set `TRUSTED_PROXY_CIDRS` only to reverse-proxy source ranges you control.
+- Admin login and write requests enforce same-origin scheme matching (`SameOriginGuard`). When terminating HTTPS at a reverse proxy (Nginx, Caddy, Traefik, Cloudflare) in front of the HTTP container, configure `TRUSTED_PROXY_CIDRS` (e.g. `127.0.0.1/32,172.16.0.0/12`) so `X-Forwarded-Proto: https` is trusted, or explicitly list the public URL in `ADMIN_CORS_ALLOWED_ORIGINS`; otherwise browser login/write requests return `403` (`authCrossSiteRejected`).
 - Admin IP allowlists and rate limits use the direct peer IP unless the peer matches `TRUSTED_PROXY_CIDRS`.
 - When the peer is trusted, the forwarded chain is resolved from the **right**: every `X-Forwarded-For` header is joined in order, the direct peer is appended as the last hop, and hops inside `TRUSTED_PROXY_CIDRS` are skipped until the first address outside them is found. That address is the client. A value the client injected at the left of the chain is therefore never trusted, which matches the append semantics of `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` in the nginx example above.
 - List **every** proxy layer in `TRUSTED_PROXY_CIDRS` (edge plus internal load balancers). A layer missing from the list becomes the resolved "client" for all traffic behind it: allowlist entries stop matching and those callers share one rate-limit bucket. The failure mode is closed, not open.

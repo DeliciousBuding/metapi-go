@@ -38,6 +38,7 @@ const ERROR_CODE_I18N_KEYS: Record<string, string> = {
   authInvalidToken: 'errors.auth.invalidToken',
   authIpBlocked: 'errors.auth.ipBlocked',
   authReauthRequired: 'errors.auth.reauthRequired',
+  authCrossSiteRejected: 'errors.auth.crossSiteRejected',
   accountNotFound: 'errors.api.accountNotFound',
   tokenNotFound: 'errors.api.tokenNotFound',
   routeNotFound: 'errors.api.routeNotFound',

@@ -360,6 +360,7 @@ describe('apiClient auth interceptor', () => {
       'authInvalidToken',
       'authIpBlocked',
       'authReauthRequired',
+      'authCrossSiteRejected',
       'accountNotFound',
       'operationNotImplemented',
       'tokenNotFound',
