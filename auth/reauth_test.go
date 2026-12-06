@@ -270,5 +270,17 @@ func TestAdminSameOriginScheme(t *testing.T) {
 		if rec.Code != tc.code {
 			t.Fatalf("%+v got %d", tc, rec.Code)
 		}
+		if tc.url == "http://example.test" && tc.origin == "https://example.test" && !tc.trusted {
+			body := rec.Body.String()
+			if !contains(body, `"errorCode":"authCrossSiteRejected"`) || !contains(body, "TRUSTED_PROXY_CIDRS") || !contains(body, "ADMIN_CORS_ALLOWED_ORIGINS") {
+				t.Fatalf("expected actionable reverse-proxy hint in body, got %s", body)
+			}
+		}
+		if tc.url == "https://example.test" && tc.origin == "http://example.test" && !tc.trusted {
+			body := rec.Body.String()
+			if contains(body, "TRUSTED_PROXY_CIDRS") {
+				t.Fatalf("unexpected reverse-proxy hint on downgrade rejection: %s", body)
+			}
+		}
 	}
 }
