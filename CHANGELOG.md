@@ -21,6 +21,18 @@ Metapi-Go 的版本叙事。格式基于 [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [v0.29.4] — 2026-12-06
+
+### 修复
+
+- 下游密钥：修复 SQLite 部署下受限密钥仅修改名称无法保存的问题，同时保持启用状态与允许/排除列表不变（#1681）。
+- 代理日志：对齐请求详情与尝试详情中的耗时展示和尝试序号提示（#1680）。
+- 管理面同源校验：HTTPS 反向代理未配置 `TRUSTED_PROXY_CIDRS` 触发 403 `authCrossSiteRejected` 时，返回包含 `TRUSTED_PROXY_CIDRS` 与 `ADMIN_CORS_ALLOWED_ORIGINS` 指引的中英文提示（#1682 → #1686）。
+
+### 文档
+
+- 部署指南：在反向代理章节补充 HTTPS 终结场景下 `TRUSTED_PROXY_CIDRS` 与 `ADMIN_CORS_ALLOWED_ORIGINS` 的配置说明（#1682 → #1686）。
+
 ## [v0.29.3] — 2026-11-29
 
 ### 安全
