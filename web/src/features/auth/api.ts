@@ -10,6 +10,7 @@ import axios from 'axios'
 
 import { sessionApi } from '@/lib/api/session'
 import { establishAuthentication } from '@/lib/auth-session'
+import { resolveResponseErrorCode } from '@/lib/http-client'
 import { useAuthStore } from '@/stores/auth-store'
 
 import type { LoginError, LoginPayload } from './types'
@@ -22,11 +23,15 @@ import type { LoginError, LoginPayload } from './types'
  */
 export function resolveLoginErrorMessageKey(
   status: number,
-  reason: string
+  reason: string,
+  errorCode?: string
 ): string {
   const normalized = (reason || '').trim().toLowerCase()
   if (status === 0) {
     return 'errors.login.serverUnreachable'
+  }
+  if (status === 403 && errorCode === 'authCrossSiteRejected') {
+    return 'errors.auth.crossSiteRejected'
   }
   if (status === 403 && normalized.includes('ip not allowed')) {
     return 'errors.login.ipNotAllowed'
@@ -82,7 +87,11 @@ export function useLogin() {
                 )
               : ''
           throw {
-            messageKey: resolveLoginErrorMessageKey(status, reason),
+            messageKey: resolveLoginErrorMessageKey(
+              status,
+              reason,
+              resolveResponseErrorCode(data)
+            ),
             status,
           } as LoginError
         }
