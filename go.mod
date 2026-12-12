@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/Calcium-Ion/moejs v0.1.0-alpha.7
-	github.com/QuantumNous/new-api/relaykit v0.3.8
+	github.com/QuantumNous/new-api/relaykit v0.3.9
 	github.com/coder/websocket v1.8.15
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-chi/cors v1.2.2
@@ -14,12 +14,12 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/refraction-networking/utls v1.8.2
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/tidwall/gjson v1.20.5
+	github.com/tidwall/gjson v1.21.0
 	github.com/tidwall/sjson v1.2.11
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/time v0.16.0
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
