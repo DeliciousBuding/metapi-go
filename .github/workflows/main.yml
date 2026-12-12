@@ -237,7 +237,7 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           export PATH="$(go env GOPATH)/bin:$PATH"
           bash scripts/check-workflows.sh
-          go test ./scripts -count=1 -run '^Test(WorkflowSemanticGate|ReleaseGateWiring)$'
+          go test ./scripts -count=1 -run '^Test(WorkflowSemanticGate|ReleaseGateWiring|CIPlanRealCLI|VerifyChangeRealEntrypoint)$'
       - name: Repository hygiene gates (Markdown, programme codes, tracked file size)
         run: go test ./docs -count=1
 
