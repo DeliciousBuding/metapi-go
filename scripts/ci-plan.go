@@ -143,6 +143,7 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 		}
 		switch file {
 		case "scripts/check-workflows.sh", "scripts/ci-plan.go", "scripts/ci_plan_test.go",
+			"scripts/maintenance_image.py", "scripts/maintenance_image_test.py",
 			"scripts/verify-change.sh", "scripts/verify_change_test.go", ".githooks/pre-push-project":
 			p.Workflows = true
 		}

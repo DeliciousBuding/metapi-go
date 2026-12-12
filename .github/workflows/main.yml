@@ -9,6 +9,11 @@ on:
     branches: [master, main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+    inputs:
+      maintenance:
+        description: Build only the reviewed maintenance revision as a distinct OCI candidate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,10 +50,17 @@ jobs:
       packages: ${{ steps.plan.outputs.packages }}
       lintPackages: ${{ steps.plan.outputs.lintPackages }}
       started: ${{ steps.plan.outputs.started }}
+      maintenance-source: ${{ steps.maintenance.outputs.source }}
+      maintenance-go: ${{ steps.maintenance.outputs.go_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - id: maintenance
+        if: inputs.maintenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/maintenance_image.py
       - uses: ./.github/actions/go-toolchain
       - id: plan
         env:
@@ -237,6 +249,7 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           export PATH="$(go env GOPATH)/bin:$PATH"
           bash scripts/check-workflows.sh
+          python3 -B scripts/maintenance_image_test.py
           go test ./scripts -count=1 -run '^Test(WorkflowSemanticGate|ReleaseGateWiring|CIPlanRealCLI|VerifyChangeRealEntrypoint)$'
       - name: Repository hygiene gates (Markdown, programme codes, tracked file size)
         run: go test ./docs -count=1
@@ -413,29 +426,52 @@ jobs:
           fi
 
   docker-prepare:
-    if: ${{ !cancelled() && needs.docker-build.result == 'success' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.docker-build.result == 'success' && (github.ref == 'refs/heads/master' || (!inputs.maintenance && startsWith(github.ref, 'refs/tags/v'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [docker-build]
+    needs: [scope, docker-build]
     permissions:
       contents: read
     outputs:
       tags: ${{ steps.tags.outputs.tags }}
       version: ${{ steps.tags.outputs.version }}
+      source: ${{ steps.tags.outputs.source }}
+      go-version: ${{ steps.tags.outputs.go_version }}
+      build-prefix: ${{ steps.tags.outputs.build_prefix }}
     steps:
       - name: Resolve tags and refuse to overwrite a released version
         id: tags
         shell: bash
+        env:
+          MAINTENANCE_REQUEST: ${{ inputs.maintenance }}
+          SOURCE: ${{ needs.scope.outputs.maintenance-source }}
+          GO_VERSION: ${{ needs.scope.outputs.maintenance-go }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          source="$GITHUB_SHA"
+          build_prefix=build
+          immutable=()
+          if [[ "$MAINTENANCE_REQUEST" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/master && "$SOURCE" =~ ^[0-9a-f]{40}$ && "$GO_VERSION" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            source="$SOURCE"
+            version=dev
+            tags=("hotfix-$GO_VERSION-${source:0:12}")
+            immutable=("${tags[0]}")
+            build_prefix="${tags[0]}-build"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="$GITHUB_REF_NAME"
             plain="${version#v}"
             major="${plain%%.*}"
             rest="${plain#*.}"
             minor="${rest%%.*}"
             tags=("$version" "$plain" "${major}.${minor}" "latest")
+            immutable=("$version" "$plain")
+          else
+            version=dev
+            tags=("edge" "sha-${GITHUB_SHA:0:7}")
+          fi
 
+          if (( ${#immutable[@]} )); then
             # A released version tag is an immutable identity. Re-running a
             # failed publication must use a new patch version, not silently
             # replace bytes that downstream deployments may have pinned.
@@ -446,7 +482,7 @@ jobs:
               echo "::error::GHCR did not issue an anonymous pull token"
               exit 1
             fi
-            for existing in "$version" "$plain"; do
+            for existing in "${immutable[@]}"; do
               code="$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
                 -o /dev/null -w '%{http_code}' \
                 -H "Authorization: Bearer ${token}" \
@@ -464,15 +500,15 @@ jobs:
                   ;;
               esac
             done
-          else
-            version=dev
-            tags=("edge" "sha-${GITHUB_SHA:0:7}")
           fi
           {
             echo "tags<<EOF"
             printf '%s\n' "${tags[@]}"
             echo "EOF"
             echo "version=${version}"
+            echo "source=$source"
+            echo "go_version=$GO_VERSION"
+            echo "build_prefix=$build_prefix"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Image publication"
@@ -502,6 +538,23 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.docker-prepare.outputs.source }}
+          persist-credentials: false
+      - name: Confirm the selected source before publishing
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ needs.docker-prepare.outputs.source }}
+          EXPECTED_GO: ${{ needs.docker-prepare.outputs.go-version }}
+          BUILD_PREFIX: ${{ needs.docker-prepare.outputs.build-prefix }}
+          MAINTENANCE_REQUEST: ${{ inputs.maintenance }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_SOURCE" ]]
+          if [[ "$MAINTENANCE_REQUEST" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/master && "$EXPECTED_GO" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$BUILD_PREFIX" == "hotfix-$EXPECTED_GO-${EXPECTED_SOURCE:0:12}-build" ]]
+          fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -516,6 +569,8 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}
           flavor: latest=false
+          labels: |
+            org.opencontainers.image.revision=${{ needs.docker-prepare.outputs.source }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
@@ -525,11 +580,11 @@ jobs:
           # buildx requires a tag when pushing. This pointer is internal: the
           # manifest job merges the per-architecture digests, so a concurrent
           # run overwriting the tag cannot mix architectures.
-          tags: ${{ env.IMAGE_NAME }}:build-${{ matrix.arch }}
+          tags: ${{ env.IMAGE_NAME }}:${{ needs.docker-prepare.outputs.build-prefix }}-${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ needs.docker-prepare.outputs.version }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ needs.docker-prepare.outputs.source }}
             BUILD_TIME=${{ steps.provenance.outputs.build_time }}
             BUN_VERSION=${{ env.BUN_VERSION }}
             BUN_DIGEST=${{ env.BUN_DIGEST }}
@@ -590,8 +645,15 @@ jobs:
         shell: bash
         env:
           BASE_TAGS: ${{ needs.docker-prepare.outputs.tags }}
+          EXPECTED_SOURCE: ${{ needs.docker-prepare.outputs.source }}
+          EXPECTED_GO: ${{ needs.docker-prepare.outputs.go-version }}
+          MAINTENANCE_REQUEST: ${{ inputs.maintenance }}
         run: |
           set -euo pipefail
+          if [[ "$MAINTENANCE_REQUEST" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/master && "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_GO" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$BASE_TAGS" == "hotfix-$EXPECTED_GO-${EXPECTED_SOURCE:0:12}" ]]
+          fi
           amd64="$(cat "${RUNNER_TEMP}/image-digests/amd64.txt")"
           arm64="$(cat "${RUNNER_TEMP}/image-digests/arm64.txt")"
           for value in "$amd64" "$arm64"; do
@@ -663,6 +725,8 @@ jobs:
         env:
           BASE_TAGS: ${{ needs.docker-prepare.outputs.tags }}
           EXPECTED_VERSION: ${{ needs.docker-prepare.outputs.version }}
+          EXPECTED_SOURCE: ${{ needs.docker-prepare.outputs.source }}
+          EXPECTED_GO: ${{ needs.docker-prepare.outputs.go-version }}
           EXPECTED_DIGEST: ${{ needs.docker-manifest.outputs.digest }}
           ARCH: ${{ matrix.arch }}
         run: |
@@ -700,6 +764,8 @@ jobs:
             echo "::error::${ref} resolved to ${resolved}, expected ${EXPECTED_DIGEST}"
             exit 1
           fi
+          actual_source="$(docker image inspect "$ref" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
+          [[ "$actual_source" == "$EXPECTED_SOURCE" ]]
           actual_arch="$(docker image inspect "$ref" --format '{{.Architecture}}')"
           if [[ "$actual_arch" != "$ARCH" ]]; then
             echo "::error::${ref} pulled ${actual_arch} on the ${ARCH} runner"
@@ -732,7 +798,8 @@ jobs:
           about="$(curl -fsS -H 'Authorization: Bearer verify-admin-token' \
             "http://127.0.0.1:${port}/api/about")"
           printf '%s\n' "$about"
-          printf '%s' "$about" | jq -e --arg v "$EXPECTED_VERSION" '.version == $v' >/dev/null
+          printf '%s' "$about" | jq -e --arg v "$EXPECTED_VERSION" --arg sha "$EXPECTED_SOURCE" --arg go "$EXPECTED_GO" \
+            '.version == $v and .commit == $sha and ($go == "" or .goVersion == $go)' >/dev/null
           echo "verified ${ref} on ${ARCH} (version ${EXPECTED_VERSION})"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: matrix.arch == 'amd64'
@@ -740,16 +807,16 @@ jobs:
         if: matrix.arch == 'amd64'
         shell: bash
         env:
-          BASE_TAGS: ${{ needs.docker-prepare.outputs.tags }}
+          EXPECTED_DIGEST: ${{ needs.docker-manifest.outputs.digest }}
         run: |
           set -euo pipefail
-          first_tag="$(printf '%s\n' "$BASE_TAGS" | head -n 1)"
-          cosign verify "${IMAGE_NAME}:${first_tag}" \
+          [[ "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cosign verify "${IMAGE_NAME}@$EXPECTED_DIGEST" \
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/main.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
   release:
-    if: ${{ !cancelled() && needs.image-verify.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !cancelled() && !inputs.maintenance && needs.image-verify.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [image-verify]
