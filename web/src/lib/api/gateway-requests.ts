@@ -160,6 +160,25 @@ export type GatewayRequestsQuery = {
   to?: string
 }
 
+function serializeGatewayTimeBound(
+  value: string | undefined,
+  endOfMinute = false
+): string | undefined {
+  if (!value) return undefined
+  const date = new Date(value)
+  if (endOfMinute && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+    // The minute input means the full minute; the API's upper bound is
+    // inclusive and the gateway stores timestamps to nanosecond precision.
+    date.setTime(date.getTime() + 59_000)
+    return date.toISOString().replace('.000Z', '.999999999Z')
+  }
+  const utc = date.toISOString()
+  // Date normalizes timezone offsets but truncates fractional seconds to ms.
+  // Keep the fractional precision of an explicit RFC3339 timestamp.
+  const fraction = /\.(\d{4,9})(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1]
+  return fraction ? utc.replace(/\.\d{3}Z$/, `.${fraction}Z`) : utc
+}
+
 export const gatewayRequestsApi = {
   getGatewayRequests: async (params?: GatewayRequestsQuery) =>
     gatewayRequestsResponseSchema.parse(
@@ -168,8 +187,8 @@ export const gatewayRequestsApi = {
           ...params,
           // URL filters also back datetime-local inputs. Convert in the browser
           // timezone; an existing RFC3339 offset keeps the same instant.
-          from: params?.from ? new Date(params.from).toISOString() : undefined,
-          to: params?.to ? new Date(params.to).toISOString() : undefined,
+          from: serializeGatewayTimeBound(params?.from),
+          to: serializeGatewayTimeBound(params?.to, true),
         })}`
       )
     ),
