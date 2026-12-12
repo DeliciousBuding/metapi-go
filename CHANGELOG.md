@@ -21,6 +21,10 @@ Metapi-Go 的版本叙事。格式基于 [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### 修复
+
+- 请求诊断：支持用网关响应的 X-Request-Id 精确定位已转发请求。
+
 ## [v0.29.4] — 2026-12-06
 
 ### 修复
