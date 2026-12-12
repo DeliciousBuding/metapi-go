@@ -12,6 +12,18 @@ from unittest.mock import patch
 import maintenance_image as gate
 
 
+def fixture_git(directory, *args):
+    env = os.environ.copy()
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_IMPLICIT_WORK_TREE",
+                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_SHALLOW_FILE", "GIT_PREFIX"):
+        env.pop(name, None)
+    return subprocess.check_output(
+        ("git", "-C", str(directory), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+         "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args),
+        env=env,
+    )
+
+
 class MaintenanceTests(unittest.TestCase):
     def test_event_requires_the_trusted_master_workflow(self):
         env = {
@@ -31,15 +43,37 @@ class MaintenanceTests(unittest.TestCase):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 gate.verify_dispatch(dict(env, **{key: value}))
 
+    def test_fixture_git_does_not_use_an_inherited_repository_or_index(self):
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp, "local")
+            foreign = Path(temp, "unrelated")
+            local.mkdir()
+            foreign.mkdir()
+            fixture_git(local, "init", "-q")
+            fixture_git(foreign, "init", "-q")
+            (foreign / "sentinel").write_text("outside the fixture\n")
+            external_index = Path(temp, "unrelated-index")
+            initial_head = (foreign / ".git/HEAD").read_bytes()
+            with patch.dict(os.environ, {
+                "GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign),
+                "GIT_INDEX_FILE": str(external_index),
+            }):
+                # The first check is read-only so a regression fails before any write.
+                seen = fixture_git(local, "rev-parse", "--absolute-git-dir").decode().strip()
+                self.assertEqual(Path(seen), local / ".git")
+                (local / "entry").write_text("inside the fixture\n")
+                fixture_git(local, "add", "entry")
+                fixture_git(local, "commit", "-qm", "fixture content")
+            self.assertFalse(external_index.exists())
+            self.assertEqual((foreign / ".git/HEAD").read_bytes(), initial_head)
+            self.assertEqual(fixture_git(foreign, "status", "--porcelain"), b"?? sentinel\n")
+
     def test_immutable_source_pins_on_real_git_objects(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
 
             def git(*args):
-                return subprocess.check_output(
-                    ("git", "-C", temp, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
-                     "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args)
-                )
+                return fixture_git(root, *args)
 
             def commit(message):
                 git("add", "--all")
