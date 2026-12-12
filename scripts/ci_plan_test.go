@@ -48,12 +48,14 @@ func TestCIPlanRealCLI(t *testing.T) {
 		{"PG fixture", "internal/pgtest/reset.go", "package pgtest\n", false, true, false, false, []string{"internal/pgtest"}},
 		{"config owner", "config/config.go", "package config\n", false, true, false, false, []string{"config"}},
 		{"workflow", ".github/workflows/new.yml", "name: example\n", true, true, true, false, nil},
+		{"staged owner move", "shared/store.go", "", false, true, false, false, []string{"shared", "store"}},
 		{"new Go owner", "new/new.go", "package newpkg\n", false, true, false, false, []string{"new"}},
 		{"frontend", "web/src/page.tsx", "export const value = 2\n", false, true, true, false, []string{"web"}},
 		{"dependency", "go.sum", "changed\n", true, true, true, false, nil},
 		{"frontend version", "web/package.json", `{"version":"0.29.0"}`, true, true, true, false, nil},
 		{"frontend lock", "web/bun.lock", "changed\n", true, true, true, false, nil},
 		{"selector itself", "scripts/ci-plan.go", "package main\n", true, true, true, false, nil},
+		{"local verification", "scripts/verify-change.sh", "#!/bin/bash\n", true, true, true, false, nil},
 		{"docs gate", "docs/contracts_test.go", "package docs_test\n", true, true, true, false, nil},
 		{"unknown fixture", "a/testdata/input.json", "{}\n", true, true, true, false, nil},
 		{"migration", "store/migrations/new.sql", "select 1;\n", true, true, true, false, nil},
@@ -67,8 +69,8 @@ func TestCIPlanRealCLI(t *testing.T) {
 			configureTestRepo(t, repo)
 			for name, text := range map[string]string{
 				"go.mod":         "module github.com/deliciousbuding/metapi-go\n",
-				"store/store.go": "package store\n",
-				"a/a.go":         "package a\n", "b/b_test.go": "package b_test\nimport _ \"github.com/deliciousbuding/metapi-go/a\"\n",
+				"store/store.go": "package store\n", "store/other.go": "package store\n",
+				"a/a.go": "package a\n", "b/b_test.go": "package b_test\nimport _ \"github.com/deliciousbuding/metapi-go/a\"\n",
 				"c/c_windows.go": "package c\nimport _ \"github.com/deliciousbuding/metapi-go/b\"\n",
 				"web/embed.go":   "package web\n", "docs/note.md": "original\n",
 			} {
@@ -79,8 +81,13 @@ func TestCIPlanRealCLI(t *testing.T) {
 			runGit(t, repo, "commit", "-m", "base")
 			base := runGit(t, repo, "rev-parse", "HEAD")
 			mustMkdir(t, filepath.Dir(filepath.Join(repo, tc.file)))
-			mustWrite(t, filepath.Join(repo, tc.file), []byte(tc.content))
-			// Exercise untracked/unstaged changes first, then the identical commit diff.
+			if tc.name == "staged owner move" {
+				runGit(t, repo, "config", "diff.renames", "true")
+				runGit(t, repo, "mv", "store/store.go", tc.file)
+			} else {
+				mustWrite(t, filepath.Join(repo, tc.file), []byte(tc.content))
+			}
+			// Exercise worktree changes first, then the identical commit diff.
 			for _, working := range []bool{true, false} {
 				args := []string{"-base", base}
 				if working {
@@ -112,12 +119,13 @@ func TestCIPlanRealCLI(t *testing.T) {
 				if len(p.Jobs) != 14 || !p.Jobs["docs-hygiene"] || !p.Jobs["secret-scan"] {
 					t.Fatalf("lost rules checks: %s", out)
 				}
-				wantOwner := map[string]string{"auth owner": "./auth", "scheduler owner": "./scheduler", "SSRF owner": "./internal/ssrf", "config owner": "./config", "migration": "./store"}[tc.name]
+				wantOwner := map[string]string{"auth owner": "./auth", "scheduler owner": "./scheduler", "SSRF owner": "./internal/ssrf", "config owner": "./config", "migration": "./store", "staged owner move": "./store"}[tc.name]
 				var behavior []string
 				if wantOwner != "" {
 					behavior = []string{wantOwner}
 				}
-				if !slices.Equal(p.BehaviorPackages, behavior) || p.Jobs["test-sqlite"] != (wantOwner != "") || p.Jobs["test-pg"] != (tc.name == "PG fixture") || p.Workflows != (tc.name == "workflow") {
+				workflow := tc.name == "workflow" || tc.name == "selector itself" || tc.name == "local verification"
+				if !slices.Equal(p.BehaviorPackages, behavior) || p.Jobs["test-sqlite"] != (wantOwner != "") || p.Jobs["test-pg"] != (tc.name == "PG fixture") || p.Workflows != workflow {
 					t.Fatalf("wrong behavioral or workflow scope: %s", out)
 				}
 				for _, job := range []string{"a11y", "runtime-smoke-matrix", "test-e2e"} {

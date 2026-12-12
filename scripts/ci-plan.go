@@ -107,22 +107,20 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 		if base == "" || head == "" {
 			return p, fmt.Errorf("change mode requires base and head")
 		}
-		data, err := git("diff", "--name-only", "--no-renames", "-z", base, head)
-		if err != nil {
-			return p, err
-		}
-		if len(data) > 0 {
-			changes = append(changes, names(data)...)
-		}
+		// Keep both owners of a move in scope before and after commit.
+		diffs := [][]string{{"diff", "--name-only", "--no-renames", "-z", base, head}}
 		if working {
-			for _, args := range [][]string{{"diff", "--name-only", "-z", "HEAD"}, {"ls-files", "-z", "--others", "--exclude-standard"}} {
-				data, err := git(args...)
-				if err != nil {
-					return p, err
-				}
-				if len(data) > 0 {
-					changes = append(changes, names(data)...)
-				}
+			diffs = append(diffs,
+				[]string{"diff", "--name-only", "--no-renames", "-z", "HEAD"},
+				[]string{"ls-files", "-z", "--others", "--exclude-standard"})
+		}
+		for _, args := range diffs {
+			data, err := git(args...)
+			if err != nil {
+				return p, err
+			}
+			if len(data) > 0 {
+				changes = append(changes, names(data)...)
 			}
 		}
 	}
@@ -140,7 +138,12 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 			continue
 		}
 		dir := path.Dir(file)
-		if dir == ".github/workflows" && (path.Ext(file) == ".yml" || path.Ext(file) == ".yaml") || file == "scripts/check-workflows.sh" {
+		if dir == ".github/workflows" && (path.Ext(file) == ".yml" || path.Ext(file) == ".yaml") {
+			p.Workflows = true
+		}
+		switch file {
+		case "scripts/check-workflows.sh", "scripts/ci-plan.go", "scripts/ci_plan_test.go",
+			"scripts/verify-change.sh", "scripts/verify_change_test.go", ".githooks/pre-push-project":
 			p.Workflows = true
 		}
 		// Select directly changed owners, including their data fixtures. Reverse
