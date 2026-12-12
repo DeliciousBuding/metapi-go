@@ -43,6 +43,9 @@ func (a endpointAttempt) transportFailure(w http.ResponseWriter, r *http.Request
 		err = proxy.ErrObservedFirstByteTimeout
 	}
 	if proxy.IsObservedFirstByteTimeoutError(err) {
+		// Preserve the observed timer outcome separately from the 408 status,
+		// which may also be a response received from the upstream.
+		logContext := context.WithValue(r.Context(), observedGatewayFirstByteTimeoutKey{}, struct{}{})
 		slog.Debug("upstream first-byte timeout",
 			"url", upstreamURL,
 			"model", a.upstreamModel,
@@ -54,15 +57,17 @@ func (a endpointAttempt) transportFailure(w http.ResponseWriter, r *http.Request
 		)
 		if shouldContinueEndpointFallback(http.StatusRequestTimeout, err.Error(), a.isLastEndpoint, a.disableCrossProtocolFallback, endpointFailureFirstByteTimeout) {
 			a.ctx.armRetryBudget()
-			writeFailureProxyLog(r.Context(), a.cfg, a.selected, a.ctx, a.upstreamModel, a.upstreamPath, latencyMs, firstByteLatencyMs, http.StatusRequestTimeout, effectiveStream, ParsedUsage{Source: usageSourceUnknown}, a.retry, a.requestID, truncateErrText(err.Error()))
+			writeFailureProxyLog(logContext, a.cfg, a.selected, a.ctx, a.upstreamModel, a.upstreamPath, latencyMs, firstByteLatencyMs, http.StatusRequestTimeout, effectiveStream, ParsedUsage{Source: usageSourceUnknown}, a.retry, a.requestID, truncateErrText(err.Error()))
 			return false, nil, true
 		}
 		// Terminal for this channel attempt.
 		errText := err.Error()
 		recordUpstreamFailure(r.Context(), a.cfg, a.selected, a.upstreamModel, 0, errText)
-		writeFailureProxyLog(r.Context(), a.cfg, a.selected, a.ctx, a.upstreamModel, a.upstreamPath, latencyMs, firstByteLatencyMs, http.StatusRequestTimeout, effectiveStream, directMediaFailureUsage(err), a.retry, a.requestID, errText)
+		writeFailureProxyLog(logContext, a.cfg, a.selected, a.ctx, a.upstreamModel, a.upstreamPath, latencyMs, firstByteLatencyMs, http.StatusRequestTimeout, effectiveStream, directMediaFailureUsage(err), a.retry, a.requestID, errText)
 		if a.retry < a.maxRetries && proxy.ShouldRetryProxyRequest(408, errText) {
-			return false, jsonPendingUpstreamFailure(http.StatusRequestTimeout, "Upstream first-byte timeout", "upstream_error"), false
+			pending := jsonPendingUpstreamFailure(http.StatusRequestTimeout, "Upstream first-byte timeout", "upstream_error")
+			pending.firstByteTimedOut = true
+			return false, pending, false
 		}
 		writeJSONErrorWithRequest(w, http.StatusRequestTimeout, "Upstream first-byte timeout", "upstream_error", a.requestID)
 		observeProxyTerminal(a.ctx, shared.OutcomeTimeout, effectiveStream, time.Since(a.startedAt))
