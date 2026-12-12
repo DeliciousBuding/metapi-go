@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/handler/admin"
 	proxyhandler "github.com/deliciousbuding/metapi-go/handler/proxy"
+	"github.com/deliciousbuding/metapi-go/router"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -98,12 +100,15 @@ func TestConfiguredRoutesReachUpstreamThroughRealRouter(t *testing.T) {
 			}))
 			t.Cleanup(upstream.Close)
 			r := chi.NewRouter()
+			r.Use(router.WithRequestID)
+			r.Use(proxyhandler.RequestLifecycle(db))
 			r.Group(func(r chi.Router) {
 				r.Use(auth.AdminAuth(nil))
 				admin.RegisterSitesRoutes(r, db)
 				admin.RegisterAccountsRoutes(r, db, cfg)
 				admin.RegisterTokenRoutesWithDeps(r, db, admin.TokenRoutesDeps{})
 				admin.RegisterSettingsRoutes(r, db, cfg)
+				admin.RegisterStatsRoutes(r, db)
 			})
 			r.Route("/v1", func(r chi.Router) { r.Use(auth.ProxyAuth(db)); proxyhandler.RegisterProxyRoutes(r) })
 			callAdmin := func(method, path string, body any) map[string]any {
@@ -184,6 +189,20 @@ func TestConfiguredRoutesReachUpstreamThroughRealRouter(t *testing.T) {
 			}
 			if successfulLogs != 1 {
 				t.Fatalf("real dispatch did not persist its success: %d", successfulLogs)
+			}
+			correlationID := response.Header().Get("X-Request-Id")
+			if correlationID == "" {
+				t.Fatal("relay did not return a correlation ID")
+			}
+			found := callAdmin(http.MethodGet, "/api/stats/requests?search="+url.QueryEscape(correlationID), nil)
+			items, _ := found["items"].([]any)
+			if found["total"] != float64(1) || len(items) != 1 {
+				t.Fatalf("response correlation ID did not locate one dispatched request: %+v", found)
+			}
+			record, _ := items[0].(map[string]any)
+			if record["modelRequested"] != model || record["terminalStatus"] != "completed" ||
+				record["attemptCount"] != float64(1) || record["id"] == correlationID || record["externalRequestId"] != nil {
+				t.Fatalf("response correlation should not replace internal or client identity: %+v", record)
 			}
 		})
 	}

@@ -128,11 +128,12 @@ func shouldContinueEndpointFallback(status int, rawErrText string, isLastEndpoin
 }
 
 type pendingUpstreamFailure struct {
-	resp        *http.Response
-	bodyBytes   []byte
-	jsonStatus  int
-	jsonMessage string
-	jsonType    string
+	resp              *http.Response
+	bodyBytes         []byte
+	jsonStatus        int
+	jsonMessage       string
+	jsonType          string
+	firstByteTimedOut bool
 }
 
 func bufferedPendingUpstreamFailure(resp *http.Response, bodyBytes []byte) *pendingUpstreamFailure {
@@ -181,7 +182,7 @@ func (p *pendingUpstreamFailure) recordFirstFailure(ctx *Ctx) {
 	ctx.lifecycle.mu.Lock()
 	defer ctx.lifecycle.mu.Unlock()
 	if ctx.lifecycle.firstFailure == "" {
-		ctx.lifecycle.firstFailure = upstreamFailureReason(status)
+		ctx.lifecycle.firstFailure = upstreamFailureReason(status, p.firstByteTimedOut)
 	}
 }
 

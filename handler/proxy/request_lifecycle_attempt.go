@@ -10,6 +10,8 @@ import (
 
 type gatewayAttemptKey struct{}
 
+type observedGatewayFirstByteTimeoutKey struct{}
+
 func beginGatewayAttempt(ctx context.Context) context.Context {
 	s := requestLifecycleFromContext(ctx)
 	if s == nil {
@@ -46,12 +48,15 @@ func isZeroUsageUpstreamRejection(entry *proxy.ProxyLogEntry) bool {
 	}
 }
 
-func upstreamFailureReason(status int) string {
+func upstreamFailureReason(status int, firstByteTimeout bool) string {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return "upstream_auth_rejected"
 	case http.StatusRequestTimeout:
-		return "upstream_first_byte_timeout"
+		if firstByteTimeout {
+			return "upstream_first_byte_timeout"
+		}
+		return "upstream_request_rejected"
 	case http.StatusTooManyRequests:
 		return "upstream_rate_limited"
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
@@ -74,7 +79,8 @@ func (s *requestLifecycle) recordAttempt(ctx context.Context, entry *proxy.Proxy
 	if entry.Status == "failed" && s.firstFailure == "" {
 		// Retain the first actionable upstream outcome without copying raw error
 		// bodies or transport URLs into the request-level reason field.
-		s.firstFailure = upstreamFailureReason(entry.HTTPStatus)
+		_, firstByteTimeout := ctx.Value(observedGatewayFirstByteTimeoutKey{}).(struct{})
+		s.firstFailure = upstreamFailureReason(entry.HTTPStatus, firstByteTimeout)
 	}
 	ordinal, hasOrdinal := ctx.Value(gatewayAttemptKey{}).(int)
 	if !hasOrdinal {

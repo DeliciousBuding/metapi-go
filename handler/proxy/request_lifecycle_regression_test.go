@@ -170,6 +170,78 @@ func TestGatewayLifecycleWSInitialErrorIsNotInterruptedOutput(t *testing.T) {
 	}
 }
 
+func TestGatewayLifecycleHTTP408DistinguishesFirstByteTimeout(t *testing.T) {
+	priorCfg, priorRT, priorUpstream := config.GetSafe(), config.RuntimeSafe(), getUpstreamConfig()
+	config.Set(&config.Config{ProxyMaxChannelAttempts: 1})
+	config.SetRuntime(&config.RuntimeSettings{ProxyFirstByteTimeoutSec: 1})
+	t.Cleanup(func() {
+		config.Set(priorCfg)
+		config.SetRuntime(priorRT)
+		SetUpstreamConfig(priorUpstream)
+	})
+	for _, tc := range []struct {
+		name, reason, bodyMarker string
+		localTimeout             bool
+	}{
+		{"upstream replied", "upstream_request_rejected", "fixture upstream returned 408", false},
+		{"headers timed out", "upstream_first_byte_timeout", "Upstream first-byte timeout", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release := make(chan struct{})
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.localTimeout {
+					select {
+					case <-r.Context().Done():
+					case <-release:
+					}
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusRequestTimeout)
+				_, _ = w.Write([]byte(`{"error":{"message":"fixture upstream returned 408"}}`))
+			}))
+			defer upstream.Close()
+			defer close(release)
+			var attempts []proxy.ProxyLogEntry
+			SetUpstreamConfig(&UpstreamConfig{
+				Router: &upstreamTestRouter{selected: routing.SelectedChannel{
+					Channel:    store.RouteChannel{ID: 42, Enabled: true},
+					Account:    store.Account{ID: 7, Status: "active"},
+					Site:       store.Site{ID: 3, URL: upstream.URL, Status: "active"},
+					TokenValue: "synthetic-upstream", ActualModel: "fixture-model",
+				}},
+				Executor: proxy.NewRuntimeExecutor(5 * time.Second),
+				LogProxy: func(_ context.Context, entry proxy.ProxyLogEntry) error {
+					attempts = append(attempts, entry)
+					return nil
+				},
+			})
+			var record store.GatewayRequest
+			handler := requestLifecycleMiddleware(nil, http.HandlerFunc(HandleChatCompletions), func(_ context.Context, entry store.GatewayRequest) error {
+				record = entry
+				return nil
+			})
+			out := httptest.NewRecorder()
+			handler.ServeHTTP(out, makeProxyReq("POST", "/v1/chat/completions", `{"model":"fixture-model","messages":[{"role":"user","content":"fixture"}]}`))
+			if out.Code != http.StatusRequestTimeout || !strings.Contains(out.Body.String(), tc.bodyMarker) ||
+				record.TerminalStatus != "upstream_failed" || record.AttemptCount != 1 || len(attempts) != 1 {
+				t.Fatalf("unexpected response or lifecycle: status=%d terminal=%s attempts=%d rows=%d body=%s",
+					out.Code, record.TerminalStatus, record.AttemptCount, len(attempts), out.Body.String())
+			}
+			if attempts[0].HTTPStatus != http.StatusRequestTimeout || (attempts[0].FirstByteLatencyMs == nil) != tc.localTimeout {
+				t.Fatalf("unexpected upstream response observation: %+v", attempts[0])
+			}
+			gotReason := ""
+			if record.ReasonCode != nil {
+				gotReason = *record.ReasonCode
+			}
+			if gotReason != tc.reason {
+				t.Fatalf("wrong 408 diagnosis: got %s, want %s", gotReason, tc.reason)
+			}
+		})
+	}
+}
+
 func TestGatewayLifecycleEndpointFallbackRecordsEveryDispatch(t *testing.T) {
 	fixture := installDirectFallbackFixture(t, []string{"messages", "chat"}, map[string]int{"chat": 400}, `{"error":{"code":"model_not_found","message":"model not supported by this endpoint"}}`, false)
 	var record store.GatewayRequest
