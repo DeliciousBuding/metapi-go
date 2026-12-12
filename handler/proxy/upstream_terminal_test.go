@@ -159,6 +159,43 @@ func TestNativeTerminalStreamDispatchKeepsToolEndAndUsage(t *testing.T) {
 	}
 }
 
+func TestNativeTerminalMessagesToolInputDelta(t *testing.T) {
+	for _, tc := range []struct {
+		name, fragment string
+		wantTool       bool
+	}{
+		{"null fragment", `null`, false},
+		{"empty text", `""`, true},
+		{"complete input", `"{\"value\":1}"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := strings.Join([]string{
+				`data: {"type":"message_start","message":{"id":"m","role":"assistant","content":[]}}`,
+				`data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"echo","input":{}}}`,
+				`data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":` + tc.fragment + `}}`,
+				`data: {"type":"content_block_stop","index":0}`,
+				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`,
+				`data: {"type":"message_stop"}`,
+			}, "\n\n") + "\n\n"
+			resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream))}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			usage, end, _ := handleStreamUpstream(rec, req, resp, 1)
+			if end != streamEndedNormally || usage.CompletionTokens != 3 {
+				t.Fatalf("unexpected stream end or usage: %v %+v", end, usage)
+			}
+			got := rec.Body.String()
+			if tc.wantTool {
+				if !strings.Contains(got, `"stop_reason":"tool_use"`) {
+					t.Fatalf("missing valid tool stop: %s", got)
+				}
+			} else if got != stream {
+				t.Fatalf("rewrote malformed input stream: %s", got)
+			}
+		})
+	}
+}
+
 func TestNativeTerminalStreamDispatchPreservesAttachmentsAndPostDoneData(t *testing.T) {
 	start := `data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"echo","arguments":"{}"}}]},"finish_reason":null}]}` + "\n\n"
 	terminal := `data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"
