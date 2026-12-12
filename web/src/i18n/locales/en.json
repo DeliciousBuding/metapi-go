@@ -1909,6 +1909,7 @@
           "generatedHint": "Copy it into your password manager now. Continuing signs you out and the token cannot be shown again.",
           "generatedCopy": "Copy",
           "generatedCopied": "Copied",
+          "generatedCopyFailed": "Copy failed. Select the new token and copy it manually.",
           "generatedSaved": "I saved it, sign in again",
           "detectedIp": "Detected admin IP:",
           "fields": {
