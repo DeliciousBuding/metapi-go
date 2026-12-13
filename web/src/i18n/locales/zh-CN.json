@@ -1909,6 +1909,7 @@
           "generatedHint": "请立即复制并存入密码管理器；点击下方按钮后将退出登录，无法再次查看。",
           "generatedCopy": "复制",
           "generatedCopied": "已复制",
+          "generatedCopyFailed": "复制失败，请选中新令牌后手动复制。",
           "generatedSaved": "我已保存，重新登录",
           "detectedIp": "检测到的管理员 IP：",
           "fields": {
