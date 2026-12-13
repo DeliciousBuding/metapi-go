@@ -9,42 +9,17 @@
 // `false` disables auto-refresh entirely (the queries still honour
 // refetchOnWindowFocus=false globally).
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
 
-export type ObservabilityAutoRefreshInterval = number | false
+import {
+  useStoredRefreshInterval,
+  type RefreshInterval,
+} from '@/hooks/use-stored-refresh-interval'
+
+export type ObservabilityAutoRefreshInterval = RefreshInterval
 
 const STORAGE_KEY = 'metapi-go:observability:auto-refresh'
-const DEFAULT_INTERVAL_MS: ObservabilityAutoRefreshInterval = 15_000
-
-function readStoredInterval(): ObservabilityAutoRefreshInterval {
-  if (typeof window === 'undefined') return DEFAULT_INTERVAL_MS
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (raw === null) return DEFAULT_INTERVAL_MS
-    if (raw === 'false') return false
-    const parsed = Number(raw)
-    if (Number.isFinite(parsed) && parsed > 0) return parsed
-    return DEFAULT_INTERVAL_MS
-  } catch {
-    return DEFAULT_INTERVAL_MS
-  }
-}
-
-function writeStoredInterval(value: ObservabilityAutoRefreshInterval) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(STORAGE_KEY, String(value))
-  } catch {
-    /* localStorage unavailable — keep the in-memory state only. */
-  }
-}
+const DEFAULT_INTERVAL_MS = 15_000
 
 type ObservabilityAutoRefreshContextValue = {
   intervalMs: ObservabilityAutoRefreshInterval
@@ -59,15 +34,9 @@ export function ObservabilityAutoRefreshProvider({
 }: {
   children: ReactNode
 }) {
-  const [intervalMs, setIntervalMsState] =
-    useState<ObservabilityAutoRefreshInterval>(readStoredInterval)
-
-  const setIntervalMs = useCallback(
-    (value: ObservabilityAutoRefreshInterval) => {
-      setIntervalMsState(value)
-      writeStoredInterval(value)
-    },
-    []
+  const { intervalMs, setIntervalMs } = useStoredRefreshInterval(
+    STORAGE_KEY,
+    DEFAULT_INTERVAL_MS
   )
 
   const value = useMemo(

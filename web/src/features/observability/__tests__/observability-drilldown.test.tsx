@@ -1,13 +1,22 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
 
 import { ObservabilityAutoRefreshToggle } from '../components/observability-auto-refresh-toggle'
-import { ObservabilityAutoRefreshProvider } from '../context/auto-refresh-context'
+import {
+  ObservabilityAutoRefreshProvider,
+  useObservabilityAutoRefresh,
+} from '../context/auto-refresh-context'
 import { HealthSection } from '../sections/health/health-section'
 import { observabilityKeys } from '../types'
 
@@ -54,6 +63,29 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   cleanup()
+})
+
+it('keeps its own default and loads only its own polling preference', () => {
+  const key = 'metapi-go:observability:auto-refresh'
+  const logsKey = 'metapi-go:proxy-logs:auto-refresh'
+  localStorage.setItem(key, 'Infinity')
+  localStorage.setItem(logsKey, '30000')
+  try {
+    const observation = () =>
+      renderHook(() => useObservabilityAutoRefresh(), {
+        wrapper: ObservabilityAutoRefreshProvider,
+      })
+    const first = observation()
+    expect(first.result.current.intervalMs).toBe(15000)
+    act(() => first.result.current.setIntervalMs(false))
+    expect(first.result.current.intervalMs).toBe(false)
+    expect(localStorage.getItem(key)).toBe('false')
+    expect(localStorage.getItem(logsKey)).toBe('30000')
+    first.unmount()
+    expect(observation().result.current.intervalMs).toBe(false)
+  } finally {
+    localStorage.removeItem(logsKey)
+  }
 })
 
 describe('ObservabilityAutoRefreshToggle quiet refresh', () => {
