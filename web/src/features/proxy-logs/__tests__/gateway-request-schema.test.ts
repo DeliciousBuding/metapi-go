@@ -70,17 +70,55 @@ describe('gateway request wire validation', () => {
     await expect(gatewayRequestsApi.getGatewayRequests()).rejects.toThrow()
   })
   it.each([
-    ['manual local input', '2026-10-16T00:00', '2026-10-16T23:59'],
-    ['preset local range', '2026-10-15T12:34', '2026-10-16T12:34'],
+    [
+      'manual local input',
+      '2026-10-16T00:00',
+      '2026-10-16T23:59',
+      new Date('2026-10-16T00:00').toISOString(),
+      new Date('2026-10-16T23:59:59')
+        .toISOString()
+        .replace('.000Z', '.999999999Z'),
+    ],
+    [
+      'preset local range',
+      '2026-10-15T12:34',
+      '2026-10-16T12:34',
+      new Date('2026-10-15T12:34').toISOString(),
+      new Date('2026-10-16T12:34:59')
+        .toISOString()
+        .replace('.000Z', '.999999999Z'),
+    ],
     [
       'overview offset range',
       '2026-10-16T00:00:00+08:00',
       '2026-10-16T01:00:00+08:00',
+      '2026-10-15T16:00:00.000Z',
+      '2026-10-15T17:00:00.000Z',
     ],
-    ['overview UTC range', '2026-10-15T16:00:00Z', '2026-10-16T16:00:00Z'],
+    [
+      'overview UTC range',
+      '2026-10-15T16:00:00Z',
+      '2026-10-16T16:00:00Z',
+      '2026-10-15T16:00:00.000Z',
+      '2026-10-16T16:00:00.000Z',
+    ],
+    [
+      'explicit local seconds',
+      '2026-10-16T12:34:00',
+      '2026-10-16T12:34:00',
+      new Date('2026-10-16T12:34:00').toISOString(),
+      new Date('2026-10-16T12:34:00').toISOString(),
+    ],
+    [
+      'wire bounds with sub-millisecond precision',
+      '2026-10-16T00:00:00.123456789+08:00',
+      '2026-10-15T16:00:59.999999999Z',
+      '2026-10-15T16:00:00.123456789Z',
+      '2026-10-15T16:00:59.999999999Z',
+    ],
   ])(
     'serializes %s as RFC3339 instants at the API boundary',
-    async (_, from, to) => {
+    async (_, from, to, expectedFrom, expectedTo) => {
       vi.mocked(request).mockResolvedValueOnce({
         items: [],
         total: 0,
@@ -100,9 +138,8 @@ describe('gateway request wire validation', () => {
       assert.isDefined(call)
       const [url] = call
       const query = new URL(url, 'http://localhost').searchParams
-      expect(query.get('from')).toBe(new Date(from).toISOString())
-      expect(query.get('to')).toBe(new Date(to).toISOString())
-      expect(query.get('from')).toMatch(/T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+      expect(query.get('from')).toBe(expectedFrom)
+      expect(query.get('to')).toBe(expectedTo)
       expect(query.get('limit')).toBe('50')
     }
   )
