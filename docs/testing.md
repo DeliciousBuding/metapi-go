@@ -176,7 +176,8 @@ go test ./internal/sqlitetest -run '^$' -bench '^BenchmarkOpen$' -benchmem
 1. PR 和 master push 使用 `scripts/ci-plan.go` 选择静态检查范围。Go 修改检查所属包及
    传递导入者，未知影响面扩大到全部包。适用的 Go 检查包括 lint、三平台 vet、编译；
    直接修改 `auth`、`scheduler`、`store`、`internal/ssrf`、`config` 时，`test-sqlite` 运行对应包的 `go test -short`；
-   `internal/pgtest` 变更由 `test-pg` 在 PostgreSQL 16 上验证。工作流变更由 `docs-hygiene` 执行 actionlint。
+   `internal/pgtest` 变更由 `test-pg` 在 PostgreSQL 16 上验证。本地与 CI 对跨包移动同时检查原包与目标包。
+   工作流、范围计划或 pre-push 入口变更由 `docs-hygiene` 执行 actionlint 和计划、入口回归测试。
    `go.mod` 或 `go.sum` 变更时额外执行漏洞和模块校验。凭据和完整 docs 契约始终检查。
 2. 前端变更执行静态检查、路由验证、Node 脚本测试、词典与样式契约，并构建 SPA。
    `docker-build` 对照计划校验每个直接依赖的结果，包括预期跳过的重型作业。

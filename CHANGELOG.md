@@ -21,6 +21,10 @@ Metapi-Go 的版本叙事。格式基于 [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### 修复
+
+- 请求诊断：用网关响应的 X-Request-Id 精确定位已转发请求；区分上游 HTTP 408 与网关首包超时，保持客户端状态码和响应不变。
+
 ## [v0.29.4] — 2026-12-06
 
 ### 修复

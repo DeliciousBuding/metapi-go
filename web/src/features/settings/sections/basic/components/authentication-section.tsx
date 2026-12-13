@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { clearAuthentication } from '@/lib/auth-session'
+import { copyText } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 
 import { SettingsFormSection } from '../../../components/settings-form-section'
@@ -231,7 +232,7 @@ export function AuthenticationSection() {
                 <p className='text-sm font-medium'>
                   {t('settings.basic.authentication.generatedTitle')}
                 </p>
-                <code className='bg-background block rounded px-2 py-1 text-xs break-all'>
+                <code className='bg-background block rounded px-2 py-1 text-xs break-all select-all'>
                   {generatedToken}
                 </code>
                 <p className='text-muted-foreground text-xs'>
@@ -242,14 +243,16 @@ export function AuthenticationSection() {
                     type='button'
                     size='sm'
                     variant='outline'
-                    onClick={() => {
-                      void navigator.clipboard
-                        .writeText(generatedToken)
-                        .then(() =>
-                          toast.success(
-                            t('settings.basic.authentication.generatedCopied')
-                          )
+                    onClick={async () => {
+                      if (await copyText(generatedToken)) {
+                        toast.success(
+                          t('settings.basic.authentication.generatedCopied')
                         )
+                      } else {
+                        toast.error(
+                          t('settings.basic.authentication.generatedCopyFailed')
+                        )
+                      }
                     }}
                   >
                     {t('settings.basic.authentication.generatedCopy')}

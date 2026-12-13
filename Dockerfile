@@ -40,7 +40,7 @@ COPY web ./
 RUN bun run build:web
 
 # Stage 2: Go build
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS build
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
 ARG VERSION
 ARG COMMIT
 ARG BUILD_TIME

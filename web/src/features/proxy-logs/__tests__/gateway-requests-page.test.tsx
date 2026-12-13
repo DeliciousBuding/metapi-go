@@ -266,6 +266,33 @@ describe('request list navigation and read states', () => {
     )
   })
 
+  it('stays Off when storage is unavailable and still allows an in-memory change', () => {
+    const get = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('storage unavailable')
+      })
+    const set = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('storage unavailable')
+      })
+    function RefreshPreference() {
+      return <ProxyLogsAutoRefreshToggle {...useProxyLogsAutoRefresh()} />
+    }
+    try {
+      render(<RefreshPreference />)
+      fireEvent.click(screen.getByRole('button', { name: 'Auto-refresh: Off' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '15s' }))
+      expect(
+        screen.getByRole('button', { name: 'Auto-refresh: 15s' })
+      ).toBeVisible()
+    } finally {
+      get.mockRestore()
+      set.mockRestore()
+    }
+  })
+
   it('shows model usage without repeating the protocol or endpoint in list rows', async () => {
     vi.mocked(api.getGatewayRequests).mockResolvedValueOnce({
       items: [
