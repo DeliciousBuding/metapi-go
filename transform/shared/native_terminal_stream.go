@@ -253,8 +253,12 @@ func (s *NativeTerminalStream) messageData(doc map[string]json.RawMessage, raw [
 			return raw
 		}
 		if b.tool {
+			// Unmarshaling null into a string succeeds without setting it.
+			// Only a real empty string may fall back to the block's initial input.
+			fragment := delta["partial_json"]
 			var text string
-			if RawString(delta["type"]) != "input_json_delta" || json.Unmarshal(delta["partial_json"], &text) != nil || !s.addBytes(len(text)) {
+			if RawString(delta["type"]) != "input_json_delta" || bytes.Equal(fragment, []byte("null")) ||
+				json.Unmarshal(fragment, &text) != nil || !s.addBytes(len(text)) {
 				s.invalid = true
 				return raw
 			}
