@@ -207,7 +207,11 @@ func (s *NativeTerminalStream) chatData(doc map[string]json.RawMessage, raw []by
 				}
 			}
 		}
-		choices[i] = terminalMarshal(choice, choiceRaw)
+		// A single untouched choice is returned with the original frame.
+		// Multi-choice frames still preserve their serialization if a later choice changes.
+		if changed || len(choices) > 1 {
+			choices[i] = terminalMarshal(choice, choiceRaw)
+		}
 	}
 	if !changed || s.invalid {
 		return raw
