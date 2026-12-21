@@ -125,6 +125,21 @@ func TestAdvisoryLockExcludesOtherHandles(t *testing.T) {
 	}
 }
 
+// leaseBackendPID returns the backend that carries this test's advisory
+// locks, as another session sees it.
+func leaseBackendPID(t *testing.T, observer *DB, applicationName string) int {
+	t.Helper()
+	var pid int
+	err := observer.QueryRow(`SELECT l.pid FROM pg_locks l
+		JOIN pg_stat_activity a ON a.pid = l.pid
+		WHERE l.locktype = 'advisory' AND l.granted AND a.application_name = $1
+		LIMIT 1`, applicationName).Scan(&pid)
+	if err != nil {
+		t.Fatalf("find the lease backend: %v", err)
+	}
+	return pid
+}
+
 // TestAdvisoryLockReplacesFailedConnection ends the lease backend the way a
 // restart, failover or idle timeout would. The statement that hits the dead
 // connection fails; the next one runs on a replacement.
@@ -138,14 +153,7 @@ func TestAdvisoryLockReplacesFailedConnection(t *testing.T) {
 	if err != nil || !locked {
 		t.Fatalf("TryAdvisoryLock: locked=%v err=%v", locked, err)
 	}
-	var pid int
-	err = observer.QueryRow(`SELECT l.pid FROM pg_locks l
-		JOIN pg_stat_activity a ON a.pid = l.pid
-		WHERE l.locktype = 'advisory' AND l.granted AND a.application_name = $1
-		LIMIT 1`, applicationName).Scan(&pid)
-	if err != nil {
-		t.Fatalf("find the lease backend: %v", err)
-	}
+	pid := leaseBackendPID(t, observer, applicationName)
 	var terminated bool
 	if err := observer.QueryRow("SELECT pg_terminate_backend($1)", pid).Scan(&terminated); err != nil || !terminated {
 		t.Fatalf("terminate lease backend %d: terminated=%v err=%v", pid, terminated, err)
@@ -178,6 +186,62 @@ func TestAdvisoryLockReplacesFailedConnection(t *testing.T) {
 		if err != nil || !released {
 			t.Fatalf("AdvisoryUnlock(%d) on the replacement: released=%v err=%v", key, released, err)
 		}
+	}
+}
+
+// TestAdvisoryLockQueuedPastDeadlineKeepsSession pins that a caller whose
+// context ran out while it queued for the lease connection does not end the
+// session: its statement never reached the server, and the passes that hold
+// their locks on that session keep them.
+func TestAdvisoryLockQueuedPastDeadlineKeepsSession(t *testing.T) {
+	const applicationName = "metapi-store-lease-queued"
+	db := openLeaseConnTestPostgres(t, applicationName, 2)
+	observer := openLeaseConnTestPostgres(t, applicationName+"-observer", 1)
+	ctx := context.Background()
+
+	locked, err := db.TryAdvisoryLock(ctx, 1)
+	if err != nil || !locked {
+		t.Fatalf("TryAdvisoryLock: locked=%v err=%v", locked, err)
+	}
+	pid := leaseBackendPID(t, observer, applicationName)
+
+	// One caller holds the lease connection while the next one queues until
+	// its budget is spent.
+	db.lease.mu.Lock()
+	queuedCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	type outcome struct {
+		locked bool
+		err    error
+	}
+	queued := make(chan outcome, 1)
+	go func() {
+		locked, err := db.TryAdvisoryLock(queuedCtx, 2)
+		queued <- outcome{locked, err}
+	}()
+	<-queuedCtx.Done()
+	db.lease.mu.Unlock()
+
+	got := <-queued
+	if got.locked || !errors.Is(got.err, context.DeadlineExceeded) {
+		t.Fatalf("queued TryAdvisoryLock: locked=%v err=%v, want context deadline exceeded", got.locked, got.err)
+	}
+	if errors.Is(got.err, ErrLeaseConnLost) {
+		t.Fatal("a caller that ran out of time while queueing ended the lease session")
+	}
+
+	// Same backend, same lock, and the connection still takes statements.
+	if pidAfter := leaseBackendPID(t, observer, applicationName); pidAfter != pid {
+		t.Fatalf("lease backend changed from %d to %d", pid, pidAfter)
+	}
+	if held, err := db.HoldsAdvisoryLock(ctx, 1); err != nil || !held {
+		t.Fatalf("HoldsAdvisoryLock after the queued caller timed out: held=%v err=%v", held, err)
+	}
+	if locked, err := db.TryAdvisoryLock(ctx, 2); err != nil || !locked {
+		t.Fatalf("TryAdvisoryLock on the same session: locked=%v err=%v", locked, err)
+	}
+	if released, err := db.AdvisoryUnlock(ctx, 2); err != nil || !released {
+		t.Fatalf("AdvisoryUnlock on the same session: released=%v err=%v", released, err)
 	}
 }
 
@@ -323,33 +387,37 @@ func TestAdvisoryLockAfterCloseIsTerminal(t *testing.T) {
 // error that rejected the one statement leaves the session usable. A FATAL
 // or PANIC, or an error in a connection, resource, operator-intervention,
 // system, configuration or internal class, means the session cannot be
-// counted on any more.
+// counted on any more. The verdict uses the non-localized severity; a server
+// with German messages sends "FEHLER" where an English one sends "ERROR".
 func TestLeaseSessionSurvived(t *testing.T) {
 	cases := []struct {
 		name string
 		err  error
 		want bool
 	}{
-		{"server rejected the statement", &pgconn.PgError{Severity: "ERROR", Code: "42501"}, true},
-		{"wrapped server rejection", fmt.Errorf("x: %w", &pgconn.PgError{Severity: "ERROR", Code: "42501"}), true},
-		{"unique violation", &pgconn.PgError{Severity: "ERROR", Code: "23505"}, true},
-		{"deadlock", &pgconn.PgError{Severity: "ERROR", Code: "40P01"}, true},
-		{"backend terminated", &pgconn.PgError{Severity: "FATAL", Code: "57P01"}, false},
-		{"backend terminated, wrapped", fmt.Errorf("x: %w", &pgconn.PgError{Severity: "FATAL", Code: "57P01"}), false},
-		{"backend terminated reported as ERROR", &pgconn.PgError{Severity: "ERROR", Code: "57P01"}, false},
-		{"crash shutdown", &pgconn.PgError{Severity: "FATAL", Code: "57P02"}, false},
-		{"cannot connect now", &pgconn.PgError{Severity: "FATAL", Code: "57P03"}, false},
-		{"database dropped", &pgconn.PgError{Severity: "FATAL", Code: "57P04"}, false},
-		{"idle session timeout", &pgconn.PgError{Severity: "FATAL", Code: "57P05"}, false},
-		{"query cancelled", &pgconn.PgError{Severity: "ERROR", Code: "57014"}, false},
-		{"connection failure", &pgconn.PgError{Severity: "FATAL", Code: "08006"}, false},
-		{"connection exception reported as ERROR", &pgconn.PgError{Severity: "ERROR", Code: "08006"}, false},
-		{"too many connections", &pgconn.PgError{Severity: "FATAL", Code: "53300"}, false},
-		{"io error", &pgconn.PgError{Severity: "ERROR", Code: "58030"}, false},
-		{"config file error", &pgconn.PgError{Severity: "FATAL", Code: "F000"}, false},
-		{"internal error", &pgconn.PgError{Severity: "ERROR", Code: "XX000"}, false},
-		{"internal error, panic", &pgconn.PgError{Severity: "PANIC", Code: "XX000"}, false},
-		{"fatal severity on an ordinary code", &pgconn.PgError{Severity: "FATAL", Code: "42501"}, false},
+		{"server rejected the statement", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "42501"}, true},
+		{"localized severity", &pgconn.PgError{Severity: "FEHLER", SeverityUnlocalized: "ERROR", Code: "42501"}, true},
+		{"wrapped server rejection", fmt.Errorf("x: %w", &pgconn.PgError{Severity: "FEHLER", SeverityUnlocalized: "ERROR", Code: "42501"}), true},
+		{"unique violation", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "23505"}, true},
+		{"deadlock", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "40P01"}, true},
+		{"unlocalized severity missing", &pgconn.PgError{Severity: "ERROR", Code: "42501"}, false},
+		{"backend terminated", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P01"}, false},
+		{"backend terminated, wrapped", fmt.Errorf("x: %w", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P01"}), false},
+		{"backend terminated, localized severity", &pgconn.PgError{Severity: "FATALE", SeverityUnlocalized: "FATAL", Code: "57P01"}, false},
+		{"backend terminated reported as ERROR", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "57P01"}, false},
+		{"crash shutdown", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P02"}, false},
+		{"cannot connect now", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P03"}, false},
+		{"database dropped", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P04"}, false},
+		{"idle session timeout", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P05"}, false},
+		{"query cancelled", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "57014"}, false},
+		{"connection failure", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "08006"}, false},
+		{"connection exception reported as ERROR", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "08006"}, false},
+		{"too many connections", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "53300"}, false},
+		{"io error", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "58030"}, false},
+		{"config file error", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "F000"}, false},
+		{"internal error", &pgconn.PgError{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: "XX000"}, false},
+		{"internal error, panic", &pgconn.PgError{Severity: "PANIC", SeverityUnlocalized: "PANIC", Code: "XX000"}, false},
+		{"fatal severity on an ordinary code", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "42501"}, false},
 		{"transport failure", io.ErrUnexpectedEOF, false},
 		{"deadline", context.DeadlineExceeded, false},
 		{"cancellation", context.Canceled, false},
@@ -362,10 +430,10 @@ func TestLeaseSessionSurvived(t *testing.T) {
 			}
 		})
 	}
-	if !leaseSessionSurvived(errors.Join(errors.New("outer"), &pgconn.PgError{Severity: "ERROR", Code: "42501"})) {
+	if !leaseSessionSurvived(errors.Join(errors.New("outer"), &pgconn.PgError{Severity: "FEHLER", SeverityUnlocalized: "ERROR", Code: "42501"})) {
 		t.Fatal("leaseSessionSurvived(joined server rejection) = false, want true")
 	}
-	if leaseSessionSurvived(errors.Join(errors.New("outer"), &pgconn.PgError{Severity: "FATAL", Code: "57P01"})) {
+	if leaseSessionSurvived(errors.Join(errors.New("outer"), &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "57P01"})) {
 		t.Fatal("leaseSessionSurvived(joined session-ending error) = true, want false")
 	}
 }

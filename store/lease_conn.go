@@ -191,6 +191,13 @@ func (db *DB) Close() error {
 // runLocked executes one boolean statement on the lease connection. The
 // caller holds l.mu and has checked l.closed.
 func (l *leaseConn) runLocked(ctx context.Context, query string, args ...any) (bool, error) {
+	// The caller's budget covers its wait for l.mu. A context that ran out
+	// while queueing never reached the server, so it is reported as it is:
+	// ending the session here would drop the locks of every pass that holds
+	// one on it, and each queued caller would then trigger a re-acquire round.
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	conn, err := l.pinnedLocked(ctx)
 	if err != nil {
 		return false, err
@@ -208,19 +215,21 @@ func (l *leaseConn) runLocked(ctx context.Context, query string, args ...any) (b
 
 // leaseSessionSurvived reports whether a failed statement left the session
 // usable. Only a server error that rejected this one statement counts: its
-// severity is ERROR, and its SQLSTATE class is none of connection, resource,
-// operator-intervention, system, configuration or internal errors. A backend
-// that was terminated, restarted, failed over or timed out answers the next
-// statement with a FATAL (57P01 on PostgreSQL 16, where other versions drop
-// the connection without a reply), and the session is gone with it. Any other
-// error (transport failure, deadline, closed connection) leaves the session in
-// an unknown state.
+// non-localized severity (protocol field V; PgError.Severity is localized and
+// reads "FEHLER" on a German server) is ERROR, and its SQLSTATE class is none
+// of connection, resource, operator-intervention, system, configuration or
+// internal errors. A backend that was terminated, restarted, failed over or
+// timed out answers the next statement with a FATAL (57P01 on PostgreSQL 16,
+// where other versions drop the connection without a reply), and the session
+// is gone with it. Any other error (transport failure, deadline, closed
+// connection, a server that sent no severity) leaves the session in an unknown
+// state.
 func leaseSessionSurvived(err error) bool {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return false
 	}
-	if pgErr.Severity != "ERROR" {
+	if pgErr.SeverityUnlocalized != "ERROR" {
 		return false
 	}
 	switch {
