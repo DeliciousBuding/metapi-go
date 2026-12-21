@@ -39,29 +39,30 @@ func TestCIPlanRealCLI(t *testing.T) {
 		name, file, content          string
 		full, backend, frontend, bad bool
 		want                         []string
+		pg                           bool
 	}{
-		{"docs", "docs/note.md", "updated\n", false, false, false, false, nil},
-		{"reverse test import", "a/a.go", "package a\n// changed\n", false, true, false, false, []string{"a", "b", "c"}},
-		{"auth owner", "auth/quota.go", "package auth\n", false, true, false, false, []string{"auth"}},
-		{"scheduler owner", "scheduler/lease.go", "package scheduler\n", false, true, false, false, []string{"scheduler"}},
-		{"SSRF owner", "internal/ssrf/check.go", "package ssrf\n", false, true, false, false, []string{"internal/ssrf"}},
-		{"PG fixture", "internal/pgtest/reset.go", "package pgtest\n", false, true, false, false, []string{"internal/pgtest"}},
-		{"config owner", "config/config.go", "package config\n", false, true, false, false, []string{"config"}},
-		{"workflow", ".github/workflows/new.yml", "name: example\n", true, true, true, false, nil},
-		{"staged owner move", "shared/store.go", "", false, true, false, false, []string{"shared", "store"}},
-		{"new Go owner", "new/new.go", "package newpkg\n", false, true, false, false, []string{"new"}},
-		{"frontend", "web/src/page.tsx", "export const value = 2\n", false, true, true, false, []string{"web"}},
-		{"dependency", "go.sum", "changed\n", true, true, true, false, nil},
-		{"frontend version", "web/package.json", `{"version":"0.29.0"}`, true, true, true, false, nil},
-		{"frontend lock", "web/bun.lock", "changed\n", true, true, true, false, nil},
-		{"selector itself", "scripts/ci-plan.go", "package main\n", true, true, true, false, nil},
-		{"local verification", "scripts/verify-change.sh", "#!/bin/bash\n", true, true, true, false, nil},
-		{"docs gate", "docs/contracts_test.go", "package docs_test\n", true, true, true, false, nil},
-		{"unknown fixture", "a/testdata/input.json", "{}\n", true, true, true, false, nil},
-		{"migration", "store/migrations/new.sql", "select 1;\n", true, true, true, false, nil},
-		{"parse failure", "a/a.go", "package a\nimport broken\n", false, false, false, true, nil},
-		{"body syntax failure", "a/a.go", "package a\nfunc broken( {\n", false, false, false, true, nil},
-		{"unsafe package path", "-run=wrong/a.go", "package a\n", false, false, false, true, nil},
+		{"docs", "docs/note.md", "updated\n", false, false, false, false, nil, false},
+		{"reverse test import", "a/a.go", "package a\n// changed\n", false, true, false, false, []string{"a", "b", "c"}, false},
+		{"auth owner", "auth/quota.go", "package auth\n", false, true, false, false, []string{"auth"}, false},
+		{"scheduler owner", "scheduler/lease.go", "package scheduler\n", false, true, false, false, []string{"scheduler"}, true},
+		{"SSRF owner", "internal/ssrf/check.go", "package ssrf\n", false, true, false, false, []string{"internal/ssrf"}, false},
+		{"PG fixture", "internal/pgtest/reset.go", "package pgtest\n", false, true, false, false, []string{"internal/pgtest"}, true},
+		{"config owner", "config/config.go", "package config\n", false, true, false, false, []string{"config"}, false},
+		{"workflow", ".github/workflows/new.yml", "name: example\n", true, true, true, false, nil, false},
+		{"staged owner move", "shared/store.go", "", false, true, false, false, []string{"shared", "store"}, true},
+		{"new Go owner", "new/new.go", "package newpkg\n", false, true, false, false, []string{"new"}, false},
+		{"frontend", "web/src/page.tsx", "export const value = 2\n", false, true, true, false, []string{"web"}, false},
+		{"dependency", "go.sum", "changed\n", true, true, true, false, nil, false},
+		{"frontend version", "web/package.json", `{"version":"0.29.0"}`, true, true, true, false, nil, false},
+		{"frontend lock", "web/bun.lock", "changed\n", true, true, true, false, nil, false},
+		{"selector itself", "scripts/ci-plan.go", "package main\n", true, true, true, false, nil, false},
+		{"local verification", "scripts/verify-change.sh", "#!/bin/bash\n", true, true, true, false, nil, false},
+		{"docs gate", "docs/contracts_test.go", "package docs_test\n", true, true, true, false, nil, false},
+		{"unknown fixture", "a/testdata/input.json", "{}\n", true, true, true, false, nil, false},
+		{"migration", "store/migrations/new.sql", "select 1;\n", true, true, true, false, nil, true},
+		{"parse failure", "a/a.go", "package a\nimport broken\n", false, false, false, true, nil, false},
+		{"body syntax failure", "a/a.go", "package a\nfunc broken( {\n", false, false, false, true, nil, false},
+		{"unsafe package path", "-run=wrong/a.go", "package a\n", false, false, false, true, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := t.TempDir()
@@ -125,7 +126,7 @@ func TestCIPlanRealCLI(t *testing.T) {
 					behavior = []string{wantOwner}
 				}
 				workflow := tc.name == "workflow" || tc.name == "selector itself" || tc.name == "local verification"
-				if !slices.Equal(p.BehaviorPackages, behavior) || p.Jobs["test-sqlite"] != (wantOwner != "") || p.Jobs["test-pg"] != (tc.name == "PG fixture") || p.Workflows != workflow {
+				if !slices.Equal(p.BehaviorPackages, behavior) || p.Jobs["test-sqlite"] != (wantOwner != "") || p.Jobs["test-pg"] != tc.pg || p.Workflows != workflow {
 					t.Fatalf("wrong behavioral or workflow scope: %s", out)
 				}
 				for _, job := range []string{"a11y", "runtime-smoke-matrix", "test-e2e"} {
