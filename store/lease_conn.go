@@ -7,7 +7,31 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// ErrLeaseConnLost reports that the lease connection has no usable session:
+// a statement failed in a way that leaves the session in an unknown state
+// (or no session could be opened), and the store ended it. Ending a session
+// releases every advisory lock it carried, so a caller that still needs a
+// lock must re-take it on the replacement connection and must not treat the
+// locks it held as still held.
+var ErrLeaseConnLost = errors.New("store: lease connection lost")
+
+var errLeaseConnClosed = errors.New("store: lease connection is closed")
+
+// advisoryLockHeldQuery reports whether the session running it holds the
+// advisory lock taken with pg_try_advisory_lock(bigint). PostgreSQL stores a
+// bigint key as classid = high 32 bits, objid = low 32 bits, objsubid = 1.
+// The cast keeps the parameter a bigint: without it the planner infers int4
+// from the arithmetic and keys outside that range fail to encode.
+const advisoryLockHeldQuery = `SELECT EXISTS (
+	SELECT 1 FROM pg_locks
+	WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()
+	  AND classid = (($1::bigint >> 32) & 4294967295)::oid
+	  AND objid = ($1::bigint & 4294967295)::oid
+	  AND objsubid = 1)`
 
 // leaseConn is the dedicated PostgreSQL connection that carries this
 // process's session-level advisory locks. It is deliberately separate from the
@@ -20,33 +44,135 @@ import (
 // many leases are held. Callers tell locks apart by key; database/sql
 // serialises the short lock statements on the connection.
 //
-// A connection that failed a statement is never reused: its session state is
-// unknown and the server may have ended it, releasing every lock it carried.
-// The next caller gets a fresh connection.
+// The connection tracks the keys its session holds. Hard constraint: a second
+// TryAdvisoryLock for a key it already holds returns false without touching
+// the server. PostgreSQL grants the same key again within one session and
+// stacks the grant, so without this guard a second caller in the process
+// would re-enter a lock the first still owns and one unlock would not release
+// it. Callers rely on false here for in-process exclusion.
+//
+// A statement that fails without a server reply leaves the session in an
+// unknown state and is never retried on it: the connection is ended, and with
+// it every lock it carried. A statement the server rejected leaves the
+// session, and the held set, untouched.
 type leaseConn struct {
-	mu   sync.Mutex
-	dsn  string
-	pool *sql.DB
-	conn *sql.Conn
+	mu     sync.Mutex
+	dsn    string
+	pool   *sql.DB
+	conn   *sql.Conn
+	held   map[int64]struct{}
+	closed bool
 }
 
 // TryAdvisoryLock takes the session-level advisory lock key when no other
-// session holds it. It reports false without an error when the lock is taken.
+// session holds it. It reports false without an error when the lock is taken
+// or when this connection already holds key.
 //
 // The lock lives on the database's dedicated lease connection, not on the
-// application pool. PostgreSQL grants the same key again within one session,
-// so a caller that must not re-enter its own lock has to track what it holds.
+// application pool. An error wrapping ErrLeaseConnLost means the session is
+// gone and every lock it carried was released.
 func (db *DB) TryAdvisoryLock(ctx context.Context, key int64) (bool, error) {
-	return db.lease.advisory(ctx, "SELECT pg_try_advisory_lock($1)", key)
+	l, err := db.advisoryConn()
+	if err != nil {
+		return false, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false, errLeaseConnClosed
+	}
+	if _, ok := l.held[key]; ok {
+		return false, nil
+	}
+	locked, err := l.runLocked(ctx, "SELECT pg_try_advisory_lock($1)", key)
+	if err != nil || !locked {
+		return false, err
+	}
+	if l.held == nil {
+		l.held = make(map[int64]struct{})
+	}
+	l.held[key] = struct{}{}
+	return true, nil
 }
 
 // AdvisoryUnlock releases the session-level advisory lock key. It reports
-// false when this process's lease connection does not hold the lock.
+// false when this connection does not hold the lock.
 func (db *DB) AdvisoryUnlock(ctx context.Context, key int64) (bool, error) {
-	return db.lease.advisory(ctx, "SELECT pg_advisory_unlock($1)", key)
+	l, err := db.advisoryConn()
+	if err != nil {
+		return false, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false, errLeaseConnClosed
+	}
+	if _, ok := l.held[key]; !ok {
+		return false, nil
+	}
+	released, err := l.runLocked(ctx, "SELECT pg_advisory_unlock($1)", key)
+	if err != nil {
+		return false, err
+	}
+	// Whatever the server answered, this connection no longer counts the key
+	// as held: a false answer means the session had already lost it.
+	delete(l.held, key)
+	return released, nil
 }
 
-// Close closes the application pool and the dedicated lease connection.
+// HoldsAdvisoryLock verifies on the server that this connection's session
+// holds the advisory lock key. It reports false without a round trip when
+// the connection does not count the key as held.
+func (db *DB) HoldsAdvisoryLock(ctx context.Context, key int64) (bool, error) {
+	l, err := db.advisoryConn()
+	if err != nil {
+		return false, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false, errLeaseConnClosed
+	}
+	if _, ok := l.held[key]; !ok {
+		return false, nil
+	}
+	held, err := l.runLocked(ctx, advisoryLockHeldQuery, key)
+	if err != nil {
+		return false, err
+	}
+	if !held {
+		delete(l.held, key)
+	}
+	return held, nil
+}
+
+// CheckLeaseConn runs a harmless statement on the lease connection, opening
+// it when there is none. It answers "is there a usable session to take locks
+// on" without touching any lock.
+func (db *DB) CheckLeaseConn(ctx context.Context) error {
+	l, err := db.advisoryConn()
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return errLeaseConnClosed
+	}
+	_, err = l.runLocked(ctx, "SELECT TRUE")
+	return err
+}
+
+func (db *DB) advisoryConn() (*leaseConn, error) {
+	if db == nil || db.lease == nil {
+		return nil, errors.New("store: advisory locks need a PostgreSQL database opened through store.Open")
+	}
+	return db.lease, nil
+}
+
+// Close closes the application pool and the dedicated lease connection. It
+// is terminal: the advisory-lock methods return an error afterwards instead
+// of opening a new connection behind the caller's back.
 func (db *DB) Close() error {
 	if db == nil {
 		return nil
@@ -61,35 +187,46 @@ func (db *DB) Close() error {
 	return err
 }
 
-func (l *leaseConn) advisory(ctx context.Context, query string, key int64) (bool, error) {
-	if l == nil {
-		return false, errors.New("store: advisory locks need a PostgreSQL database opened through store.Open")
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	conn, err := l.pinned(ctx)
+// runLocked executes one boolean statement on the lease connection. The
+// caller holds l.mu and has checked l.closed.
+func (l *leaseConn) runLocked(ctx context.Context, query string, args ...any) (bool, error) {
+	conn, err := l.pinnedLocked(ctx)
 	if err != nil {
 		return false, err
 	}
 	var result bool
-	if err := conn.QueryRowContext(ctx, query, key).Scan(&result); err != nil {
-		l.discard()
+	if err := conn.QueryRowContext(ctx, query, args...).Scan(&result); err != nil {
+		if !leaseSessionSurvived(err) {
+			l.discardLocked()
+			return false, fmt.Errorf("%w: %w", ErrLeaseConnLost, err)
+		}
 		return false, err
 	}
 	return result, nil
 }
 
-// pinned returns the connection every advisory lock is taken on, opening the
-// dedicated pool and its single connection on first use.
-func (l *leaseConn) pinned(ctx context.Context) (*sql.Conn, error) {
+// leaseSessionSurvived reports whether a failed statement left the session
+// usable. A *pgconn.PgError is the server rejecting that one statement; any
+// other error (transport failure, deadline, closed connection) leaves the
+// session in an unknown state.
+func leaseSessionSurvived(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr)
+}
+
+// pinnedLocked returns the connection every advisory lock is taken on,
+// opening the dedicated pool and its single connection on first use.
+func (l *leaseConn) pinnedLocked(ctx context.Context) (*sql.Conn, error) {
 	if l.conn != nil {
 		return l.conn, nil
+	}
+	if len(l.held) != 0 {
+		return nil, fmt.Errorf("%w: no session for %d held lock(s)", ErrLeaseConnLost, len(l.held))
 	}
 	if l.pool == nil {
 		pool, err := sql.Open("pgx", l.dsn)
 		if err != nil {
-			return nil, fmt.Errorf("store: open advisory-lock pool: %w", err)
+			return nil, fmt.Errorf("%w: open advisory-lock pool: %w", ErrLeaseConnLost, err)
 		}
 		pool.SetMaxOpenConns(1)
 		pool.SetMaxIdleConns(1)
@@ -97,25 +234,27 @@ func (l *leaseConn) pinned(ctx context.Context) (*sql.Conn, error) {
 	}
 	conn, err := l.pool.Conn(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("store: open advisory-lock connection: %w", err)
+		return nil, fmt.Errorf("%w: open advisory-lock connection: %w", ErrLeaseConnLost, err)
 	}
 	l.conn = conn
 	return conn, nil
 }
 
-// discard ends the current connection. driver.ErrBadConn makes database/sql
-// close the backend instead of returning the session to the pool.
-func (l *leaseConn) discard() {
-	if l.conn == nil {
-		return
+// discardLocked ends the current session. driver.ErrBadConn makes
+// database/sql close the backend instead of returning the connection to the
+// pool. Every lock the session carried is released with it.
+func (l *leaseConn) discardLocked() {
+	if l.conn != nil {
+		_ = l.conn.Raw(func(any) error { return driver.ErrBadConn })
+		l.conn = nil
 	}
-	_ = l.conn.Raw(func(any) error { return driver.ErrBadConn })
-	l.conn = nil
+	clear(l.held)
 }
 
 func (l *leaseConn) close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.closed = true
 	var err error
 	if l.conn != nil {
 		err = l.conn.Close()
@@ -125,5 +264,6 @@ func (l *leaseConn) close() error {
 		err = errors.Join(err, l.pool.Close())
 		l.pool = nil
 	}
+	clear(l.held)
 	return err
 }

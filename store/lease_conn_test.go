@@ -2,9 +2,14 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func openLeaseConnTestPostgres(t *testing.T, applicationName string, maxOpen int) *DB {
@@ -160,8 +165,9 @@ func TestAdvisoryLockReplacesFailedConnection(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	if _, err := db.AdvisoryUnlock(ctx, 1); err == nil {
-		t.Fatal("AdvisoryUnlock on the ended connection: err = nil, want an error")
+	_, err = db.AdvisoryUnlock(ctx, 1)
+	if !errors.Is(err, ErrLeaseConnLost) {
+		t.Fatalf("AdvisoryUnlock on the ended connection: err = %v, want ErrLeaseConnLost", err)
 	}
 	for _, key := range []int64{1, 2} {
 		locked, err := db.TryAdvisoryLock(ctx, key)
@@ -172,5 +178,170 @@ func TestAdvisoryLockReplacesFailedConnection(t *testing.T) {
 		if err != nil || !released {
 			t.Fatalf("AdvisoryUnlock(%d) on the replacement: released=%v err=%v", key, released, err)
 		}
+	}
+}
+
+// TestAdvisoryLockDoesNotStackSameKey pins the hard constraint the in-process
+// exclusion relies on: a key this connection already holds is not taken
+// again, and one unlock frees it for other sessions.
+func TestAdvisoryLockDoesNotStackSameKey(t *testing.T) {
+	const key = int64(77)
+	db := openLeaseConnTestPostgres(t, "metapi-store-lease-stack", 2)
+	other := openLeaseConnTestPostgres(t, "metapi-store-lease-stack-other", 2)
+	ctx := context.Background()
+
+	locked, err := db.TryAdvisoryLock(ctx, key)
+	if err != nil || !locked {
+		t.Fatalf("first TryAdvisoryLock: locked=%v err=%v", locked, err)
+	}
+	locked, err = db.TryAdvisoryLock(ctx, key)
+	if err != nil || locked {
+		t.Fatalf("second TryAdvisoryLock on a held key: locked=%v err=%v, want false", locked, err)
+	}
+	held, err := db.HoldsAdvisoryLock(ctx, key)
+	if err != nil || !held {
+		t.Fatalf("HoldsAdvisoryLock: held=%v err=%v", held, err)
+	}
+	if held, err := other.TryAdvisoryLock(ctx, key); err != nil || held {
+		t.Fatalf("other session took a held key: held=%v err=%v", held, err)
+	}
+
+	released, err := db.AdvisoryUnlock(ctx, key)
+	if err != nil || !released {
+		t.Fatalf("AdvisoryUnlock: released=%v err=%v", released, err)
+	}
+	released, err = db.AdvisoryUnlock(ctx, key)
+	if err != nil || released {
+		t.Fatalf("AdvisoryUnlock of a key that is not held: released=%v err=%v, want false", released, err)
+	}
+	held, err = db.HoldsAdvisoryLock(ctx, key)
+	if err != nil || held {
+		t.Fatalf("HoldsAdvisoryLock after unlock: held=%v err=%v", held, err)
+	}
+	// One unlock was enough: the key is free for another session.
+	locked, err = other.TryAdvisoryLock(ctx, key)
+	if err != nil || !locked {
+		t.Fatalf("other TryAdvisoryLock after one unlock: locked=%v err=%v", locked, err)
+	}
+	if released, err := other.AdvisoryUnlock(ctx, key); err != nil || !released {
+		t.Fatalf("other AdvisoryUnlock: released=%v err=%v", released, err)
+	}
+}
+
+// TestAdvisoryLockOwnershipCheckSeesALostLock pins the server-side ownership
+// check: a key released on the server without the store knowing is reported
+// as not held, also when another session holds it by then. The keys need
+// both halves of the bigint, as hashed scheduler lease keys do.
+func TestAdvisoryLockOwnershipCheckSeesALostLock(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  int64
+	}{
+		{"positive key", 0x1234_5678_9abc_def0},
+		{"negative key", -0x1234_5678_9abc_def0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openLeaseConnTestPostgres(t, "metapi-store-lease-ownership", 2)
+			other := openLeaseConnTestPostgres(t, "metapi-store-lease-ownership-other", 2)
+			ctx := context.Background()
+			key := tc.key
+
+			locked, err := db.TryAdvisoryLock(ctx, key)
+			if err != nil || !locked {
+				t.Fatalf("TryAdvisoryLock: locked=%v err=%v", locked, err)
+			}
+			held, err := db.HoldsAdvisoryLock(ctx, key)
+			if err != nil || !held {
+				t.Fatalf("HoldsAdvisoryLock of a held key: held=%v err=%v", held, err)
+			}
+			if locked, err := other.TryAdvisoryLock(ctx, key); err != nil || locked {
+				t.Fatalf("other session took a held key: locked=%v err=%v", locked, err)
+			}
+
+			// The lock is released on the server behind the store's back,
+			// and another session takes it.
+			db.lease.mu.Lock()
+			_, err = db.lease.conn.ExecContext(ctx, "SELECT pg_advisory_unlock_all()")
+			db.lease.mu.Unlock()
+			if err != nil {
+				t.Fatalf("release the lock on the server: %v", err)
+			}
+			if locked, err := other.TryAdvisoryLock(ctx, key); err != nil || !locked {
+				t.Fatalf("other session takes the released key: locked=%v err=%v", locked, err)
+			}
+
+			held, err = db.HoldsAdvisoryLock(ctx, key)
+			if err != nil || held {
+				t.Fatalf("HoldsAdvisoryLock of a key another session holds: held=%v err=%v, want false", held, err)
+			}
+			if released, err := other.AdvisoryUnlock(ctx, key); err != nil || !released {
+				t.Fatalf("other AdvisoryUnlock: released=%v err=%v", released, err)
+			}
+		})
+	}
+}
+
+// TestAdvisoryLockAfterCloseIsTerminal pins that Close ends the lease
+// connection for good: the advisory methods report an error instead of
+// opening a new connection.
+func TestAdvisoryLockAfterCloseIsTerminal(t *testing.T) {
+	const applicationName = "metapi-store-lease-closed"
+	db := openLeaseConnTestPostgres(t, applicationName, 2)
+	observer := openLeaseConnTestPostgres(t, applicationName+"-observer", 1)
+	ctx := context.Background()
+
+	locked, err := db.TryAdvisoryLock(ctx, 5)
+	if err != nil || !locked {
+		t.Fatalf("TryAdvisoryLock: locked=%v err=%v", locked, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	if _, err := db.TryAdvisoryLock(ctx, 6); err == nil {
+		t.Fatal("TryAdvisoryLock after Close: err = nil, want an error")
+	}
+	if _, err := db.AdvisoryUnlock(ctx, 5); err == nil {
+		t.Fatal("AdvisoryUnlock after Close: err = nil, want an error")
+	}
+	if _, err := db.HoldsAdvisoryLock(ctx, 5); err == nil {
+		t.Fatal("HoldsAdvisoryLock after Close: err = nil, want an error")
+	}
+	if err := db.CheckLeaseConn(ctx); err == nil {
+		t.Fatal("CheckLeaseConn after Close: err = nil, want an error")
+	}
+	var backends int
+	if err := observer.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE application_name = $1", applicationName).Scan(&backends); err != nil {
+		t.Fatalf("count lease backends: %v", err)
+	}
+	if backends != 0 {
+		t.Fatalf("%d lease backend(s) open after Close", backends)
+	}
+}
+
+// TestLeaseSessionSurvived classifies statement failures: a server-rejected
+// statement leaves the session usable, anything else does not.
+func TestLeaseSessionSurvived(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"server rejected the statement", &pgconn.PgError{Code: "53200", Message: "out of memory"}, true},
+		{"wrapped server rejection", fmt.Errorf("x: %w", &pgconn.PgError{Code: "42501"}), true},
+		{"transport failure", io.ErrUnexpectedEOF, false},
+		{"deadline", context.DeadlineExceeded, false},
+		{"cancellation", context.Canceled, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := leaseSessionSurvived(tc.err); got != tc.want {
+				t.Fatalf("leaseSessionSurvived(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+	wrapped := errors.Join(errors.New("outer"), &pgconn.PgError{Code: "53200"})
+	if !leaseSessionSurvived(wrapped) {
+		t.Fatalf("leaseSessionSurvived(%v) = false, want true", wrapped)
 	}
 }
