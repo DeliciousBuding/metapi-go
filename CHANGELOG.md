@@ -21,6 +21,10 @@ Metapi-Go 的版本叙事。格式基于 [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### 修复
+
+- 调度器租约与健康探测：租约改走独立数据库连接，不再占用应用连接池（PostgreSQL 池上限 > 2 时角色连接上限需多留 1 条）；`/ready` 探测限时 2 秒，池满返回 503；`metapi healthcheck` 超时 5s → 3s 并记录失败原因（#1701 → #1702）。
+
 ## [v0.29.4] — 2026-12-06
 
 ### 修复
