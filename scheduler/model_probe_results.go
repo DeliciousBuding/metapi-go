@@ -27,7 +27,7 @@ func resolveProbeResultDB(dbw []*store.DB) *store.DB {
 // persistProbeResult appends one model_probe_results row for a background
 // probe outcome. It is best-effort: a failed history write must never block
 // health/cooldown mutation or the probe pass itself.
-func (s *ModelProbeScheduler) persistProbeResult(dbw *store.DB, target ProbeTarget, status string, outcome ProbeOutcome) {
+func (s *ModelProbeScheduler) persistProbeResult(ctx context.Context, dbw *store.DB, target ProbeTarget, status string, outcome ProbeOutcome) {
 	if dbw == nil {
 		return
 	}
@@ -50,7 +50,7 @@ func (s *ModelProbeScheduler) persistProbeResult(dbw *store.DB, target ProbeTarg
 		errPtr = &e
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := dbw.Exec(
+	if _, err := dbw.ExecContext(ctx,
 		`INSERT INTO model_probe_results
 			(channel_id, account_id, site_id, model_name, status, latency_ms, http_status, error_text, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

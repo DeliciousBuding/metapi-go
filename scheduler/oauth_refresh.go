@@ -71,8 +71,8 @@ func (s *OAuthRefreshScheduler) Start(ctx context.Context) error {
 func (s *OAuthRefreshScheduler) Stop() error {
 	// Cancel the lifecycle context first so any in-flight refresh pass whose
 	// job timeout derives from it aborts promptly. The runner stop then halts
-	// future ticks. Lease Release falls back to context.Background() when the
-	// job ctx is already done, so this does not strand an advisory lock.
+	// future ticks. Lease Release unlocks with a fresh bounded
+	// context when the job ctx is already done, so this does not strand an advisory lock.
 	s.mu.Lock()
 	if s.cancel != nil {
 		s.cancel()
@@ -122,8 +122,8 @@ func (s *OAuthRefreshScheduler) runPass(ctx context.Context) {
 	// Each pass inherits the lifecycle of the generation that dispatched it.
 	jobCtx, cancel := context.WithTimeout(ctx, oauthRefreshJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runPassLocked(jobCtx)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runPassLocked(passCtx)
 	})
 }
 

@@ -107,3 +107,43 @@ func TestReadinessProbeCacheMergesConcurrentCallers(t *testing.T) {
 		t.Fatalf("concurrent probes executed %d database calls, want 1", got)
 	}
 }
+
+// TestReadinessProbeCacheDoesNotQueueBehindAnotherProbe proves a probe does
+// not hold the cache lock while it runs: a caller that a cached result can
+// answer is served while another handle's probe is still in flight.
+func TestReadinessProbeCacheDoesNotQueueBehindAnotherProbe(t *testing.T) {
+	var cache readinessProbeCache
+	keyA, keyB := &struct{ n int }{1}, &struct{ n int }{2}
+	if err := cache.probe(keyA, time.Minute, func() error { return nil }); err != nil {
+		t.Fatalf("seed cached result: %v", err)
+	}
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	probeDone := make(chan struct{})
+	go func() {
+		defer close(probeDone)
+		_ = cache.probe(keyB, time.Minute, func() error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	<-entered
+
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		_ = cache.probe(keyA, time.Minute, func() error {
+			t.Error("cached result was not used")
+			return nil
+		})
+	}()
+	select {
+	case <-answered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cached caller queued behind another handle's probe")
+	}
+	close(release)
+	<-probeDone
+}

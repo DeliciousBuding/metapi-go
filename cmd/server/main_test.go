@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/internal/admintoken"
@@ -25,8 +27,12 @@ func TestRunHealthcheckUsesConfiguredURL(t *testing.T) {
 	defer ts.Close()
 
 	t.Setenv("METAPI_HEALTHCHECK_URL", ts.URL+"/ready")
-	if code := runHealthcheck(); code != 0 {
+	var out bytes.Buffer
+	if code := runHealthcheck(&out); code != 0 {
 		t.Fatalf("runHealthcheck healthy exit = %d, want 0", code)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("runHealthcheck healthy output = %q, want none", out.String())
 	}
 }
 
@@ -37,8 +43,49 @@ func TestRunHealthcheckFailsOnUnreadyStatus(t *testing.T) {
 	defer ts.Close()
 
 	t.Setenv("METAPI_HEALTHCHECK_URL", ts.URL+"/ready")
-	if code := runHealthcheck(); code != 1 {
+	if code := runHealthcheck(io.Discard); code != 1 {
 		t.Fatalf("runHealthcheck unready exit = %d, want 1", code)
+	}
+}
+
+func TestRunHealthcheckReportsUnreadyReason(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"status":"degraded","database":"error"}`))
+	}))
+	defer ts.Close()
+
+	t.Setenv("METAPI_HEALTHCHECK_URL", ts.URL+"/ready")
+	var out bytes.Buffer
+	if code := runHealthcheck(&out); code != 1 {
+		t.Fatalf("runHealthcheck unready exit = %d, want 1", code)
+	}
+	if got := out.String(); !strings.Contains(got, "503") || !strings.Contains(got, `"database":"error"`) {
+		t.Fatalf("runHealthcheck unready output = %q, want the status and the readiness body", got)
+	}
+}
+
+// A server that never answers must end in a reported reason before the
+// container's 5s HEALTHCHECK timeout can kill the client without one.
+func TestRunHealthcheckReportsTimeoutBeforeContainerKillsIt(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+
+	t.Setenv("METAPI_HEALTHCHECK_URL", ts.URL+"/ready")
+	var out bytes.Buffer
+	start := time.Now()
+	code := runHealthcheck(&out)
+	elapsed := time.Since(start)
+	if code != 1 {
+		t.Fatalf("runHealthcheck timeout exit = %d, want 1", code)
+	}
+	if elapsed >= 5*time.Second {
+		t.Fatalf("runHealthcheck gave up after %s; the container kills it at 5s", elapsed)
+	}
+	if got := out.String(); !strings.Contains(got, "deadline") {
+		t.Fatalf("runHealthcheck timeout output = %q, want the timeout reason", got)
 	}
 }
 

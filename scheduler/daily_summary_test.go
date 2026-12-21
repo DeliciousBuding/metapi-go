@@ -37,7 +37,7 @@ func TestDailySummaryScheduler_runJobLocked_EmptyDB(t *testing.T) {
 	// Direct call to runJobLocked — exercises metric collection + notification
 	// dispatch. On a fresh DB, metrics are all zeros and the notification
 	// fails gracefully (no channel configured).
-	s.runJobLocked(db)
+	s.runJobLocked(context.Background(), db)
 }
 
 // TestDailySummaryScheduler_runJob_WithDB exercises the full runJob

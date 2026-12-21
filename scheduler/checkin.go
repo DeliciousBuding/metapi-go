@@ -32,11 +32,11 @@ func (s *CheckinScheduler) runCronJob() {
 	}
 	// Derive the job timeout from the lifecycle ctx (cancellable on Stop),
 	// not context.Background(). runWithSchedulerLease still releases the
-	// lease via context.Background() when this ctx is already done.
+	// lease with a fresh bounded context when this ctx is already done.
 	jobCtx, cancel := context.WithTimeout(s.ctx, checkinJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		results := checkin.CheckinAllContext(jobCtx, s.cfg, dbw, nil, "cron")
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		results := checkin.CheckinAllContext(passCtx, s.cfg, dbw, nil, "cron")
 		ok, bad := countResults(results)
 		slog.Info("checkin: cron job done", "success", ok, "failed", bad)
 	})
@@ -49,11 +49,11 @@ func (s *CheckinScheduler) runIntervalPass() {
 	}
 	// Derive the job timeout from the lifecycle ctx (cancellable on Stop),
 	// not context.Background(). runWithSchedulerLease still releases the
-	// lease via context.Background() when this ctx is already done.
+	// lease with a fresh bounded context when this ctx is already done.
 	jobCtx, cancel := context.WithTimeout(s.ctx, checkinJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runIntervalPassLocked(jobCtx, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runIntervalPassLocked(passCtx, dbw)
 	})
 }
 
@@ -65,7 +65,7 @@ func (s *CheckinScheduler) runIntervalPassLocked(ctx context.Context, dbw *store
 	now := time.Now()
 
 	// Query all account+site pairs
-	rows, err := dbw.Query(`
+	rows, err := dbw.QueryContext(ctx, `
 		SELECT a.id, a.last_checkin_at
 		FROM accounts a
 		INNER JOIN sites s ON a.site_id = s.id

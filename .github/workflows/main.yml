@@ -341,7 +341,7 @@ jobs:
     needs: scope
     if: ${{ fromJSON(needs.scope.outputs.plan).jobs['test-pg'] }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16-alpine
@@ -356,7 +356,7 @@ jobs:
       - env:
           PGPASSWORD: test
           PG_TEST_DSN: postgres://postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
-        run: go test -count=1 ./internal/pgtest
+        run: go test -count=1 ./internal/pgtest ./store ./scheduler
 
   build:
     if: ${{ needs.scope.outputs.backend == 'true' }}

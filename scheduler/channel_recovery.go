@@ -83,16 +83,16 @@ func (s *ChannelRecoveryScheduler) runSweep() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), channelRecoveryJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runSweepLocked(dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runSweepLocked(passCtx, dbw)
 	})
 }
 
-func (s *ChannelRecoveryScheduler) runSweepLocked(dbw *store.DB) {
+func (s *ChannelRecoveryScheduler) runSweepLocked(ctx context.Context, dbw *store.DB) {
 	nowMs := time.Now().UnixMilli()
 
 	// Query cooling channels (SQL-backed; real candidate list).
-	coolingCandidates := s.loadCoolingCandidates(dbw)
+	coolingCandidates := s.loadCoolingCandidates(ctx, dbw)
 	due := s.filterDue(coolingCandidates, nowMs)
 
 	if len(due) == 0 {
@@ -111,6 +111,9 @@ func (s *ChannelRecoveryScheduler) runSweepLocked(dbw *store.DB) {
 	)
 
 	for _, c := range due {
+		if ctx.Err() != nil {
+			return
+		}
 		s.probeCandidate(dbw, c, nowMs)
 	}
 }
@@ -120,11 +123,11 @@ type recoveryCandidate struct {
 	modelName string
 }
 
-func (s *ChannelRecoveryScheduler) loadCoolingCandidates(dbw *store.DB) []recoveryCandidate {
+func (s *ChannelRecoveryScheduler) loadCoolingCandidates(ctx context.Context, dbw *store.DB) []recoveryCandidate {
 	nowISO := time.Now().UTC().Format(time.RFC3339)
 	var candidates []recoveryCandidate
 
-	rows, err := dbw.Query(`
+	rows, err := dbw.QueryContext(ctx, `
 		SELECT rc.id, COALESCE(rc.source_model, '') as source_model
 		FROM route_channels rc
 		INNER JOIN accounts a ON rc.account_id = a.id

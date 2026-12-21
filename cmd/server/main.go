@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,7 +48,7 @@ func main() {
 
 	// ---- Healthcheck subcommand (for Docker HEALTHCHECK without curl) ----
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		os.Exit(runHealthcheck())
+		os.Exit(runHealthcheck(os.Stderr))
 	}
 
 	// ---- 0. Load.env file (silently skip if not found) ----
@@ -235,7 +239,14 @@ func validateHydratedAuthToken(rt *config.RuntimeSettings, envAuthToken string) 
 	return nil
 }
 
-func runHealthcheck() int {
+// healthcheckTimeout is below the Docker HEALTHCHECK timeout (5s in the
+// image). An unresponsive server then ends with a reported reason instead of
+// a SIGKILL that leaves only "exceeded timeout" in the container health log.
+const healthcheckTimeout = 3 * time.Second
+
+// runHealthcheck probes the readiness endpoint and returns the process exit
+// code. Every failure writes its reason to out for the container health log.
+func runHealthcheck(out io.Writer) int {
 	target := os.Getenv("METAPI_HEALTHCHECK_URL")
 	if target == "" {
 		port := os.Getenv("PORT")
@@ -249,15 +260,25 @@ func runHealthcheck() int {
 		target = "http://127.0.0.1:" + port + path
 	}
 
-	client := http.Client{Timeout: 5 * time.Second, Transport: httpclient.SharedTransport()}
+	client := http.Client{Timeout: healthcheckTimeout, Transport: httpclient.SharedTransport()}
 	resp, err := client.Get(target)
 	if err != nil {
+		// Report the cause without the URL: a custom METAPI_HEALTHCHECK_URL
+		// may carry credentials that must not reach the health log.
+		cause := err
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			cause = urlErr.Err
+		}
+		fmt.Fprintf(out, "healthcheck: request failed: %v\n", cause)
 		return 1
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return 0
 	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	fmt.Fprintf(out, "healthcheck: unexpected status %s: %s\n", resp.Status, bytes.TrimSpace(body))
 	return 1
 }
 

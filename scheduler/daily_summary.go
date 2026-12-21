@@ -56,12 +56,12 @@ func (s *DailySummaryScheduler) runJob() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), dailySummaryJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runJobLocked(dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runJobLocked(passCtx, dbw)
 	})
 }
 
-func (s *DailySummaryScheduler) runJobLocked(dbw *store.DB) {
+func (s *DailySummaryScheduler) runJobLocked(ctx context.Context, dbw *store.DB) {
 	now := time.Now()
 	metrics, err := daily.CollectDailySummaryMetrics(dbw, now)
 	if err != nil {
@@ -70,6 +70,9 @@ func (s *DailySummaryScheduler) runJobLocked(dbw *store.DB) {
 	}
 
 	title, message := daily.BuildDailySummaryNotification(metrics)
+	if ctx.Err() != nil {
+		return
+	}
 
 	_, err = notifypkg.SendNotification(config.RuntimeSafe(), title, message, string(notifypkg.LevelInfo),
 		&notifypkg.SendNotificationOptions{

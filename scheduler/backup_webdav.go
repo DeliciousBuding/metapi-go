@@ -126,33 +126,40 @@ func (s *BackupWebdavScheduler) runExport(cfg *BackupWebdavConfig) {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), backupWebdavJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runExportLocked(cfg, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runExportLocked(passCtx, cfg, dbw)
 	})
 }
 
-func (s *BackupWebdavScheduler) runExportLocked(cfg *BackupWebdavConfig, dbw *store.DB) {
+func (s *BackupWebdavScheduler) runExportLocked(ctx context.Context, cfg *BackupWebdavConfig, dbw *store.DB) {
 	settingsStore := store.NewSettingsStore(dbw)
+	// The pass stops writing once its lease is lost.
+	recordState := func(err error) {
+		if ctx.Err() != nil {
+			return
+		}
+		s.updateState(settingsStore, err)
+	}
 
 	payload, err := backupsvc.BuildPayload(dbw, cfg.ExportType)
 	if err != nil {
 		slog.Error("backup-webdav: failed to build payload", "error", err)
-		s.updateState(settingsStore, err)
+		recordState(err)
 		return
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		slog.Error("backup-webdav: failed to marshal payload", "error", err)
-		s.updateState(settingsStore, err)
+		recordState(err)
 		return
 	}
 
 	// PUT to WebDAV
 	client := newBackupWebdavHTTPClient()
-	req, err := http.NewRequest(http.MethodPut, cfg.FileURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, cfg.FileURL, bytes.NewReader(body))
 	if err != nil {
 		slog.Error("backup-webdav: failed to create request", "error", err)
-		s.updateState(settingsStore, err)
+		recordState(err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -163,7 +170,7 @@ func (s *BackupWebdavScheduler) runExportLocked(cfg *BackupWebdavConfig, dbw *st
 	resp, err := client.Do(req)
 	if err != nil {
 		slog.Error("backup-webdav: request failed", "error", err)
-		s.updateState(settingsStore, err)
+		recordState(err)
 		return
 	}
 	defer resp.Body.Close()
@@ -172,11 +179,11 @@ func (s *BackupWebdavScheduler) runExportLocked(cfg *BackupWebdavConfig, dbw *st
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 120))
 		errMsg := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))
 		slog.Error("backup-webdav: upload failed", "status", resp.StatusCode)
-		s.updateState(settingsStore, fmt.Errorf("%s", errMsg))
+		recordState(fmt.Errorf("%s", errMsg))
 		return
 	}
 
-	s.updateState(settingsStore, nil)
+	recordState(nil)
 	slog.Info("backup-webdav: export complete")
 }
 

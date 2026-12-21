@@ -148,8 +148,8 @@ func (s *ModelProbeScheduler) runProbe() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), modelProbeJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runProbeLocked(dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runProbeLocked(passCtx, dbw)
 	})
 }
 

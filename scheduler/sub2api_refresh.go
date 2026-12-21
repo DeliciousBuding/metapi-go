@@ -80,15 +80,15 @@ func (s *Sub2APIRefreshScheduler) runPass() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), sub2apiRefreshJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runPassLocked(dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runPassLocked(passCtx, dbw)
 	})
 }
 
-func (s *Sub2APIRefreshScheduler) runPassLocked(dbw *store.DB) {
+func (s *Sub2APIRefreshScheduler) runPassLocked(ctx context.Context, dbw *store.DB) {
 	slog.Info("sub2api-refresh: running pass")
 
-	rows, err := dbw.Query(`
+	rows, err := dbw.QueryContext(ctx, `
 		SELECT a.id, a.extra_config
 		FROM accounts a
 		INNER JOIN sites s ON a.site_id = s.id
@@ -150,13 +150,22 @@ func (s *Sub2APIRefreshScheduler) runPassLocked(dbw *store.DB) {
 	var refreshed atomic.Int64
 	var failed atomic.Int64
 
+schedule:
 	for _, c := range eligible {
 		c := c
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break schedule
+		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			// The pass starts no further refresh once its lease is lost.
+			if ctx.Err() != nil {
+				return
+			}
 			// Boundary recovery: a panicking upstream adapter must not
 			// take the process down; the wg/sem defers above still run.
 			safeJob("sub2api-refresh-account", func() {

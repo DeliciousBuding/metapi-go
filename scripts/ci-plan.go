@@ -153,7 +153,9 @@ func makePlan(base, head, mode string, working bool) (plan, error) {
 			if imports[pkg] == nil {
 				continue
 			}
-			if pkg == "internal/pgtest" {
+			// store and scheduler carry PostgreSQL-gated tests of their own
+			// (PG_TEST_DSN), so a change to them runs the test-pg job too.
+			if pkg == "internal/pgtest" || pkg == "store" || pkg == "scheduler" {
 				p.PGFixture = true
 			}
 			for _, owner := range []string{"auth", "scheduler", "store", "config", "internal/ssrf"} {

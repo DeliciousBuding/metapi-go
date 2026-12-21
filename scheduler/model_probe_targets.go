@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
@@ -9,12 +10,12 @@ import (
 // loadProbeTargets selects a budgeted set of active route channels for probing.
 // Prefers channels that are currently cooling down, then other enabled channels.
 // Caps the batch so default-on budgets stay small (out of scope: every model).
-func (s *ModelProbeScheduler) loadProbeTargets(dbw *store.DB) ([]ProbeTarget, error) {
+func (s *ModelProbeScheduler) loadProbeTargets(ctx context.Context, dbw *store.DB) ([]ProbeTarget, error) {
 	const maxBatch = 16
 	nowISO := time.Now().UTC().Format(time.RFC3339)
 
 	// Cooling channels first (proactive recovery signal).
-	cooling, err := queryProbeTargets(dbw, `
+	cooling, err := queryProbeTargets(ctx, dbw, `
 		SELECT rc.id, rc.account_id, a.site_id, COALESCE(rc.source_model, '') AS source_model
 		FROM route_channels rc
 		INNER JOIN accounts a ON rc.account_id = a.id
@@ -38,7 +39,7 @@ func (s *ModelProbeScheduler) loadProbeTargets(dbw *store.DB) ([]ProbeTarget, er
 
 	// Fill remaining budget with active (non-cooling) channels.
 	remaining := maxBatch - len(cooling)
-	active, err := queryProbeTargets(dbw, `
+	active, err := queryProbeTargets(ctx, dbw, `
 		SELECT rc.id, rc.account_id, a.site_id, COALESCE(rc.source_model, '') AS source_model
 		FROM route_channels rc
 		INNER JOIN accounts a ON rc.account_id = a.id
@@ -75,8 +76,8 @@ func (s *ModelProbeScheduler) loadProbeTargets(dbw *store.DB) ([]ProbeTarget, er
 	return out, nil
 }
 
-func queryProbeTargets(dbw *store.DB, query string, args ...any) ([]ProbeTarget, error) {
-	rows, err := dbw.Query(query, args...)
+func queryProbeTargets(ctx context.Context, dbw *store.DB, query string, args ...any) ([]ProbeTarget, error) {
+	rows, err := dbw.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

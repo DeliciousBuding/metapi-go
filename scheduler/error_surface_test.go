@@ -74,7 +74,7 @@ func TestChannelRecoveryLoadCoolingCandidatesLogsQueryError(t *testing.T) {
 	h := installCaptureLog(t)
 
 	s := NewChannelRecoveryScheduler(db, testConfig())
-	if got := s.loadCoolingCandidates(db); got != nil {
+	if got := s.loadCoolingCandidates(context.Background(), db); got != nil {
 		t.Fatalf("expected nil candidates from a closed DB, got %v", got)
 	}
 
@@ -154,7 +154,7 @@ func TestModelProbePersistResultLogsWriteFailure(t *testing.T) {
 	h := installCaptureLog(t)
 
 	s := NewModelProbeScheduler(db, testConfig())
-	s.persistProbeResult(db, ProbeTarget{ChannelID: 1, ModelName: "test-model"}, "success", ProbeOutcome{Status: "success"})
+	s.persistProbeResult(context.Background(), db, ProbeTarget{ChannelID: 1, ModelName: "test-model"}, "success", ProbeOutcome{Status: "success"})
 
 	if !h.contains("failed to persist probe result") {
 		t.Fatalf("probe persist error was swallowed; captured messages: %v", h.all())

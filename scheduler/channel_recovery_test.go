@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
@@ -50,11 +51,11 @@ func TestChannelRecoveryOnlyProbesCoolingChannels(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := NewChannelRecoveryScheduler(db, testConfig())
-			candidates := s.loadCoolingCandidates(db)
+			candidates := s.loadCoolingCandidates(context.Background(), db)
 			if len(candidates) != 1 || candidates[0].channelID != cooling || candidates[0].modelName != "fixture-model" {
 				t.Fatalf("cooling candidates = %+v", candidates)
 			}
-			s.runSweepLocked(db)
+			s.runSweepLocked(context.Background(), db)
 			if len(s.lastStartedAtByKey) != 1 {
 				t.Fatalf("sweep probed healthy/ineligible channels: %+v", s.lastStartedAtByKey)
 			}
@@ -65,7 +66,7 @@ func TestChannelRecoveryOnlyProbesCoolingChannels(t *testing.T) {
 				t.Fatal(err)
 			}
 			s = NewChannelRecoveryScheduler(db, testConfig())
-			s.runSweepLocked(db)
+			s.runSweepLocked(context.Background(), db)
 			if len(s.lastStartedAtByKey) != 0 {
 				t.Fatalf("recovery started a healthy-channel scan: %+v", s.lastStartedAtByKey)
 			}

@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -70,7 +71,7 @@ func (s *ModelProbeScheduler) RecentRunSummaries() []ProbeRunSummary {
 	return out
 }
 
-func (s *ModelProbeScheduler) runProbeLocked(dbw *store.DB) {
+func (s *ModelProbeScheduler) runProbeLocked(ctx context.Context, dbw *store.DB) {
 	slog.Info("model-probe: starting availability probe")
 
 	summary := ProbeRunSummary{StartedAtMs: time.Now().UnixMilli()}
@@ -85,7 +86,7 @@ func (s *ModelProbeScheduler) runProbeLocked(dbw *store.DB) {
 		s.mu.Unlock()
 	}()
 
-	targets, err := s.loadProbeTargets(dbw)
+	targets, err := s.loadProbeTargets(ctx, dbw)
 	if err != nil {
 		slog.Error("model-probe: failed to load probe targets", "error", err)
 		return
@@ -137,13 +138,22 @@ func (s *ModelProbeScheduler) runProbeLocked(dbw *store.DB) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 
+schedule:
 	for _, target := range work {
 		target := target
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break schedule
+		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			// The pass starts no further probe once its lease is lost.
+			if ctx.Err() != nil {
+				return
+			}
 
 			// Boundary recovery: a panicking probe (e.g. adapter nil
 			// dereference) must not take the process down; the wg/sem

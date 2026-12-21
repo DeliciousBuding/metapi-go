@@ -88,6 +88,8 @@ func OpenWithPostgresSSLModeAndPool(
 			return nil, fmt.Errorf("store: failed to apply SQLite pragmas: %w", err)
 		}
 	case DialectPostgres:
+		// Advisory-lock leases run on their own connection, opened lazily.
+		db.lease = &leaseConn{dsn: connStr}
 		if err := configurePostgresPool(db, pool); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("store: failed to configure Postgres pool: %w", err)
