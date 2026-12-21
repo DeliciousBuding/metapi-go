@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -34,12 +32,19 @@ const readinessPingTimeout = 2 * time.Second
 // callers behind one execution. The database pointer is part of the key so a
 // database switch (tests, runtime reload) never reuses another handle's result.
 type readinessProbeCache struct {
-	mu     sync.Mutex
-	key    any
-	at     time.Time
-	err    error
-	valid  bool
-	flight singleflight.Group
+	mu       sync.Mutex
+	key      any
+	at       time.Time
+	err      error
+	valid    bool
+	inflight map[any]*readinessProbe
+}
+
+// readinessProbe is one probe other callers wait for instead of starting
+// their own.
+type readinessProbe struct {
+	done chan struct{}
+	err  error
 }
 
 var readinessDatabaseProbe readinessProbeCache
@@ -47,7 +52,9 @@ var readinessDatabaseProbe readinessProbeCache
 // probe returns the cached result when it is younger than the TTL. Otherwise
 // it joins the probe already running for the same key or starts one. The
 // probe itself runs without the cache lock held: callers that a cached
-// result can answer must never queue behind a database round trip.
+// result can answer must never queue behind a database round trip. Checking
+// the cache and joining or registering the probe happen under one lock, so a
+// caller that arrives as a probe finishes shares it instead of repeating it.
 func (c *readinessProbeCache) probe(key any, ttl time.Duration, fn func() error) error {
 	c.mu.Lock()
 	if c.valid && c.key == key && time.Since(c.at) < ttl {
@@ -55,18 +62,38 @@ func (c *readinessProbeCache) probe(key any, ttl time.Duration, fn func() error)
 		c.mu.Unlock()
 		return err
 	}
+	if running, ok := c.inflight[key]; ok {
+		c.mu.Unlock()
+		<-running.done
+		return running.err
+	}
+	running := &readinessProbe{done: make(chan struct{})}
+	if c.inflight == nil {
+		c.inflight = make(map[any]*readinessProbe)
+	}
+	c.inflight[key] = running
 	c.mu.Unlock()
 
-	// singleflight keys are strings; the cache key is a database pointer
-	// (or nil in tests), whose address identifies the handle.
-	_, err, _ := c.flight.Do(fmt.Sprintf("%p", key), func() (any, error) {
-		err := fn()
-		c.mu.Lock()
-		c.err, c.key, c.at, c.valid = err, key, time.Now(), true
-		c.mu.Unlock()
-		return nil, err
-	})
+	defer func() {
+		// A probe that panics must not leave its waiters blocked forever,
+		// and must not be remembered as a healthy result.
+		if r := recover(); r != nil {
+			c.finish(key, running, fmt.Errorf("readiness probe panicked: %v", r))
+			panic(r)
+		}
+	}()
+	err := fn()
+	c.finish(key, running, err)
 	return err
+}
+
+func (c *readinessProbeCache) finish(key any, running *readinessProbe, err error) {
+	c.mu.Lock()
+	c.err, c.key, c.at, c.valid = err, key, time.Now(), true
+	delete(c.inflight, key)
+	c.mu.Unlock()
+	running.err = err
+	close(running.done)
 }
 
 type HealthStatus struct {
