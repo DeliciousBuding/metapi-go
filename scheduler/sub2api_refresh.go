@@ -81,14 +81,14 @@ func (s *Sub2APIRefreshScheduler) runPass() {
 	jobCtx, cancel := context.WithTimeout(context.Background(), sub2apiRefreshJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runPassLocked(dbw)
+		s.runPassLocked(jobCtx, dbw)
 	})
 }
 
-func (s *Sub2APIRefreshScheduler) runPassLocked(dbw *store.DB) {
+func (s *Sub2APIRefreshScheduler) runPassLocked(ctx context.Context, dbw *store.DB) {
 	slog.Info("sub2api-refresh: running pass")
 
-	rows, err := dbw.Query(`
+	rows, err := dbw.QueryContext(ctx, `
 		SELECT a.id, a.extra_config
 		FROM accounts a
 		INNER JOIN sites s ON a.site_id = s.id

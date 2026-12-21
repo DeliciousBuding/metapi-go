@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -18,10 +17,23 @@ import (
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
-var localSchedulerLeases = struct {
+// heldSchedulerLease is one lease this process holds. db is nil for a
+// process-local lease (SQLite, tiny PostgreSQL pools); otherwise it is the
+// database whose dedicated lease connection carries the advisory lock.
+type heldSchedulerLease struct {
+	key int64
+	db  *store.DB
+}
+
+// schedulerLeases is the process-wide lease ledger. A name is held at most
+// once per process whichever path took it. The ledger is also what keeps the
+// PostgreSQL path from re-entering its own lock: every advisory lock of this
+// process lives on one shared connection (the database's lease connection),
+// and PostgreSQL grants the same key again within one session.
+var schedulerLeases = struct {
 	sync.Mutex
-	held map[string]struct{}
-}{held: make(map[string]struct{})}
+	held map[string]heldSchedulerLease
+}{held: make(map[string]heldSchedulerLease)}
 
 // leasePressure tracks connection-budget pressure so scheduler ticks do not
 // spam Error logs every 30s under SQLSTATE 53300 / pool exhaustion.
@@ -39,12 +51,17 @@ const (
 	leaseBackoffMax      = 5 * time.Minute
 	leaseLogMinInterval  = 60 * time.Second
 	leaseTinyPoolMaxOpen = 2
+	// leaseConnOpTimeout bounds every statement on the shared lease
+	// connection. One is a single short round trip, so a slower one means the
+	// connection is stuck; without a bound a black-holed connection would pin
+	// the ledger mutex, and with it every scheduler pass, indefinitely.
+	leaseConnOpTimeout = 10 * time.Second
 )
 
 type schedulerLease struct {
 	name   string
 	key    int64
-	conn   *sql.Conn
+	db     *store.DB
 	local  bool
 	closed bool
 }
@@ -76,25 +93,31 @@ func tryAcquireSchedulerLease(ctx context.Context, db *store.DB, name string) (*
 		return nil, false, fmt.Errorf("scheduler lease under connection pressure (retry in %s)", remaining.Round(time.Second))
 	}
 
-	key := schedulerLeaseKey(name)
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		noteLeaseAcquireFailure(err)
-		return nil, false, fmt.Errorf("open lease connection: %w", err)
+	schedulerLeases.Lock()
+	defer schedulerLeases.Unlock()
+	if _, exists := schedulerLeases.held[name]; exists {
+		return nil, false, nil
 	}
 
-	var acquired bool
-	if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&acquired); err != nil {
-		_ = conn.Close()
+	// The advisory lock is taken on the database's dedicated lease connection,
+	// never on an application connection: a pass holds its lease for minutes,
+	// and the application pool must stay free for requests and readiness
+	// probes however many passes are in flight (issue #1701).
+	key := schedulerLeaseKey(name)
+	opCtx, cancel := context.WithTimeout(ctx, leaseConnOpTimeout)
+	defer cancel()
+	acquired, err := db.TryAdvisoryLock(opCtx, key)
+	if err != nil {
 		noteLeaseAcquireFailure(err)
+		reacquireHeldLeases()
 		return nil, false, fmt.Errorf("acquire postgres advisory lock: %w", err)
 	}
 	if !acquired {
-		_ = conn.Close()
 		return nil, false, nil
 	}
+	schedulerLeases.held[name] = heldSchedulerLease{key: key, db: db}
 	noteLeaseAcquireSuccess()
-	return &schedulerLease{name: name, key: key, conn: conn}, true, nil
+	return &schedulerLease{name: name, key: key, db: db}, true, nil
 }
 
 func shouldUseLocalLease(db *store.DB) bool {
@@ -106,13 +129,41 @@ func shouldUseLocalLease(db *store.DB) bool {
 }
 
 func tryAcquireLocalSchedulerLease(name string) (*schedulerLease, bool, error) {
-	localSchedulerLeases.Lock()
-	defer localSchedulerLeases.Unlock()
-	if _, exists := localSchedulerLeases.held[name]; exists {
+	schedulerLeases.Lock()
+	defer schedulerLeases.Unlock()
+	if _, exists := schedulerLeases.held[name]; exists {
 		return nil, false, nil
 	}
-	localSchedulerLeases.held[name] = struct{}{}
+	schedulerLeases.held[name] = heldSchedulerLease{}
 	return &schedulerLease{name: name, local: true}, true, nil
+}
+
+// reacquireHeldLeases re-takes the advisory locks of every PostgreSQL lease
+// this process still holds. The store ends the lease connection whenever a
+// statement on it fails, and ending the session releases every lock it
+// carried; a pass that keeps running without its lock has lost cross-instance
+// exclusion. Each lock is re-taken on the replacement connection, and a lock
+// another instance won in the meantime is reported. The ledger mutex is held.
+func reacquireHeldLeases() {
+	for name, lease := range schedulerLeases.held {
+		if lease.db == nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), leaseConnOpTimeout)
+		acquired, err := lease.db.TryAdvisoryLock(ctx, lease.key)
+		cancel()
+		if err != nil {
+			// The replacement connection is unusable too; the locks still
+			// listed in the ledger are lost with it.
+			slog.Error("scheduler: lease connection is unavailable; held leases keep only process-local exclusion",
+				"name", name, "error", err)
+			return
+		}
+		if !acquired {
+			slog.Error("scheduler: advisory lock was taken by another instance after a lease connection failure; pass continues without cross-instance exclusion",
+				"name", name)
+		}
+	}
 }
 
 func (l *schedulerLease) Release(ctx context.Context) {
@@ -120,28 +171,30 @@ func (l *schedulerLease) Release(ctx context.Context) {
 		return
 	}
 	l.closed = true
+
+	schedulerLeases.Lock()
+	defer schedulerLeases.Unlock()
+	delete(schedulerLeases.held, l.name)
 	if l.local {
-		localSchedulerLeases.Lock()
-		delete(localSchedulerLeases.held, l.name)
-		localSchedulerLeases.Unlock()
 		return
 	}
-	if l.conn != nil {
-		// Release must never depend on the job's deadline. When the caller's
-		// context is already done (e.g. per-job WithTimeout fired), unlock the
-		// advisory lock with a fresh background context so a deadline-exceeded
-		// job never leaks a cross-instance lock.
-		releaseCtx := ctx
-		if ctx == nil || ctx.Err() != nil {
-			releaseCtx = context.Background()
-		}
-		var released bool
-		if err := l.conn.QueryRowContext(releaseCtx, "SELECT pg_advisory_unlock($1)", l.key).Scan(&released); err != nil {
-			slog.Warn("scheduler: failed to release postgres advisory lock", "name", l.name, "error", err)
-		}
-		if err := l.conn.Close(); err != nil {
-			slog.Warn("scheduler: failed to close lease connection", "name", l.name, "error", err)
-		}
+	// Release must never depend on the job's deadline. When the caller's
+	// context is already done (e.g. per-job WithTimeout fired), unlock with a
+	// fresh bounded context so a deadline-exceeded job never leaks a
+	// cross-instance lock and a stuck connection cannot hang the release.
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), leaseConnOpTimeout)
+	defer cancel()
+	released, err := l.db.AdvisoryUnlock(releaseCtx, l.key)
+	if err != nil {
+		slog.Warn("scheduler: failed to release postgres advisory lock", "name", l.name, "error", err)
+		reacquireHeldLeases()
+		return
+	}
+	if !released {
+		slog.Warn("scheduler: postgres advisory lock was not held at release", "name", l.name)
 	}
 }
 
@@ -159,7 +212,7 @@ func runWithSchedulerLease(ctx context.Context, db *store.DB, name string, fn fu
 	fn()
 	// Surface jobs that ran past their per-job deadline so operators can see
 	// which pass over N accounts exceeded its budget. The lease is still
-	// released above (Release uses context.Background() when ctx is done).
+	// released above (Release unlocks with a fresh bounded context when ctx is done).
 	if err := ctx.Err(); err == context.DeadlineExceeded {
 		slog.Warn("scheduler: job cancelled by lease deadline", "name", name, "error", err)
 	}

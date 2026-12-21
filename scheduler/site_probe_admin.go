@@ -76,7 +76,7 @@ func (s *ModelProbeScheduler) ProbeSiteIncremental(ctx context.Context, siteID i
 		"WHERE rc.enabled = TRUE AND a.status = 'active' AND st.status = 'active' " +
 		"AND a.site_id = ? AND COALESCE(rc.source_model, '') <> '' " +
 		"ORDER BY rc.id ASC LIMIT 32"
-	targets, err := queryProbeTargets(dbw, siteProbeTargetsSQL, siteID)
+	targets, err := queryProbeTargets(ctx, dbw, siteProbeTargetsSQL, siteID)
 	if err != nil {
 		onResult(ProbeSiteResult{Status: "error", Error: fmt.Sprintf("%v", err)})
 		return err

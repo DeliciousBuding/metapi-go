@@ -69,7 +69,7 @@ func (s *CheckinScheduler) runStaleAccountCatchUp(dbw *store.DB) {
 	slog.Info("checkin: stale account catch-up", "count", len(staleIDs))
 	// Derive the job timeout from the lifecycle ctx (cancellable on Stop),
 	// not context.Background(). runWithSchedulerLease still releases the
-	// lease via context.Background() when this ctx is already done.
+	// lease with a fresh bounded context when this ctx is already done.
 	jobCtx, cancel := context.WithTimeout(s.ctx, checkinJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {

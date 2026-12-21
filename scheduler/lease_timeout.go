@@ -8,7 +8,7 @@ import "time"
 // indefinitely. The deadline bounds the lease context (acquire + release);
 // service-layer I/O inside the job uses its own HTTP timeouts. When a job
 // runs past its deadline, runWithSchedulerLease logs and the lease is
-// released with context.Background() so the advisory-lock unlock never
+// released with a fresh bounded context so the advisory-lock unlock never
 // fails due to a deadline-exceeded context.
 const (
 	// Heavy fan-out passes over many accounts/sites.

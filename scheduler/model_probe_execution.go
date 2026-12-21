@@ -125,7 +125,11 @@ func (s *ModelProbeScheduler) probeOne(target ProbeTarget, timeoutMs int, dbw ..
 			"model", target.ModelName,
 			"error", err,
 		)
-		s.persistProbeResult(resolveProbeResultDB(dbw), target, "inconclusive", ProbeOutcome{Status: "inconclusive", ErrorText: err.Error()})
+		// The probe context may already be expired; the history write is a
+		// separate bounded database write and must not inherit that deadline.
+		recordCtx, recordCancel := context.WithTimeout(context.Background(), probeRecordTimeout)
+		defer recordCancel()
+		s.persistProbeResult(recordCtx, resolveProbeResultDB(dbw), target, "inconclusive", ProbeOutcome{Status: "inconclusive", ErrorText: err.Error()})
 		return "inconclusive"
 	}
 
@@ -144,6 +148,6 @@ func (s *ModelProbeScheduler) probeOne(target ProbeTarget, timeoutMs int, dbw ..
 	// Record the raw probe outcome for the route-rebuild probe filter (#625).
 	// Persisted status uses the measured outcome so connectivity filtering sees
 	// the actual upstream signal, not the recorder-applied result.
-	s.persistProbeResult(resolveProbeResultDB(dbw), target, status, outcome)
+	s.persistProbeResult(recordCtx, resolveProbeResultDB(dbw), target, status, outcome)
 	return status
 }

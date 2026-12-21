@@ -69,7 +69,7 @@ func TestSub2APIRefreshScheduler_runPassLocked_EmptyDB(t *testing.T) {
 
 	// On an empty DB, the query returns no rows and the pass completes
 	// without calling balance.RefreshBalance (no HTTP calls).
-	s.runPassLocked(db)
+	s.runPassLocked(context.Background(), db)
 }
 
 // TestSub2APIRefreshScheduler_runPassLocked_NonSub2APISite verifies that
@@ -85,7 +85,7 @@ func TestSub2APIRefreshScheduler_runPassLocked_NonSub2APISite(t *testing.T) {
 	s := NewSub2APIRefreshScheduler(db, cfg)
 
 	// The account is on a new-api site, not sub2api — the query filters it out.
-	s.runPassLocked(db)
+	s.runPassLocked(context.Background(), db)
 }
 
 // TestSub2APIRefreshScheduler_runPassLocked_Sub2APIAccountNotEligible
@@ -105,7 +105,7 @@ func TestSub2APIRefreshScheduler_runPassLocked_Sub2APIAccountNotEligible(t *test
 	// The account is on a sub2api site and active, so it is scanned.
 	// But extra_config is NULL, so isSub2APIRefreshCandidate returns false
 	// and no balance.RefreshBalance call is made (no HTTP calls).
-	s.runPassLocked(db)
+	s.runPassLocked(context.Background(), db)
 }
 
 // TestSub2APIRefreshScheduler_runPass_WithDB exercises the full

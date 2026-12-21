@@ -112,11 +112,11 @@ func (s *SiteAnnouncementScheduler) runSync() {
 	jobCtx, cancel := context.WithTimeout(context.Background(), siteAnnouncementJobTimeout)
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runSyncLocked(dbw)
+		s.runSyncLocked(jobCtx, dbw)
 	})
 }
 
-func (s *SiteAnnouncementScheduler) runSyncLocked(dbw *store.DB) {
+func (s *SiteAnnouncementScheduler) runSyncLocked(ctx context.Context, dbw *store.DB) {
 	s.mu.Lock()
 	fn := s.syncFunc
 	s.mu.Unlock()
@@ -127,7 +127,7 @@ func (s *SiteAnnouncementScheduler) runSyncLocked(dbw *store.DB) {
 		// count. What does NOT run: platform adapter GetSiteAnnouncements, DB
 		// insert/update into site_announcements, notifications, or events.
 		// Production wires SyncFunc via admin.SyncSiteAnnouncements.
-		s.runResidualScan(dbw)
+		s.runResidualScan(ctx, dbw)
 		return
 	}
 
@@ -144,10 +144,10 @@ func (s *SiteAnnouncementScheduler) runSyncLocked(dbw *store.DB) {
 	)
 }
 
-func (s *SiteAnnouncementScheduler) runResidualScan(dbw *store.DB) {
+func (s *SiteAnnouncementScheduler) runResidualScan(ctx context.Context, dbw *store.DB) {
 	slog.Info("site-announcement: residual scan (no platform sync)")
 
-	rows, err := dbw.Query("SELECT id, platform, url FROM sites WHERE status = 'active'")
+	rows, err := dbw.QueryContext(ctx, "SELECT id, platform, url FROM sites WHERE status = 'active'")
 	if err != nil {
 		slog.Error("site-announcement: failed to query sites", "error", err)
 		return
