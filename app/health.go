@@ -88,12 +88,15 @@ func (c *readinessProbeCache) probe(key any, ttl time.Duration, fn func() error)
 }
 
 func (c *readinessProbeCache) finish(key any, running *readinessProbe, err error) {
+	running.err = err
 	c.mu.Lock()
 	c.err, c.key, c.at, c.valid = err, key, time.Now(), true
+	// Release the waiters before the entry leaves the map, both under the
+	// lock: a caller that arrives in between must still join this probe
+	// instead of starting a second one for the same key.
+	close(running.done)
 	delete(c.inflight, key)
 	c.mu.Unlock()
-	running.err = err
-	close(running.done)
 }
 
 type HealthStatus struct {
