@@ -142,6 +142,9 @@ Dependabot 每周一自动开升级 PR（Go / npm / GitHub Actions / Docker）�
 
 hotfix 不等于绕过 PR、现有 CI 或发布复核，也不自动授权关闭分支保护。依然按 §6 核对最终产物并由维护者决定发布；不能把“紧急”当成跳过验收的默认理由。
 
+仅工具链回补需要独立 OCI 候选时，可在受保护、短期维护 ref 上通过其未修改的原 CI/CD 手动跑全量验证（该 ref 不上传镜像）。通过普通 PR 在默认分支登记确切维护 ref、SHA、部署父提交和允许的修改。默认分支 CI/CD 的 maintenance 手动模式才可复用同一原生构建、签名和匿名回拉流程；发布仅使用单独的 hotfix tag，不更新 edge/latest、不创建 Git tag 或正式 Release。候选以已签不可变 GHCR digest 和真实运行版本验收，现有部署流程不变。
+
+
 ## 8. 配置与实现入口
 
 | 设置 | 位置 | 值 |

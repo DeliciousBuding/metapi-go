@@ -176,9 +176,22 @@ func TestGatewayRequestsQueries(t *testing.T) {
 			if response.Code != 200 || detail.AttemptCount != 0 || detail.TerminalStatus != "rejected_no_route" || len(detail.Attempts) != 0 {
 				t.Fatalf("zero-dispatch invisible: %s", response.Body.String())
 			}
+			// The installed gateway can generate a correlation ID that exists
+			// on attempts, but is neither the internal nor the client ID.
+			if _, err := db.Exec(`UPDATE proxy_logs SET request_id = 'req-fixture-header' WHERE gateway_request_id = 'internal-2'`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`INSERT INTO proxy_logs (gateway_request_id,request_id,retry_count,status,created_at)
+				VALUES ('internal-2','req-fixture-header',1,'failed',?)`, at); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`UPDATE gateway_requests SET attempt_count = 2 WHERE id = 'internal-2'`); err != nil {
+				t.Fatal(err)
+			}
 			for _, query := range []string{
 				"status=output_interrupted",
 				"search=internal-2",
+				"search=req-fixture-header",
 				"search=PROTOCOL_INTERRUPTED",
 				"search=%5F",
 				"search=request-model&status=output_interrupted&downstreamKeyId=42",
@@ -192,7 +205,7 @@ func TestGatewayRequestsQueries(t *testing.T) {
 					t.Fatalf("query %s: %s", query, response.Body.String())
 				}
 			}
-			for _, query := range []string{"search=%25", "downstreamKeyId=43", "from=2026-10-16T00:00:00.6Z"} {
+			for _, query := range []string{"search=%25", "search=req-fixture", "downstreamKeyId=43", "from=2026-10-16T00:00:00.6Z"} {
 				response = doGet(t, r, "/api/stats/requests?"+query)
 				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 					t.Fatal(err)

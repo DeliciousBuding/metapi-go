@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// docker-build is the required branch-protection check and the sole upstream
+// docker-build is the required branch-protection check and a required upstream
 // dependency of image publishing. An optional visual QA tool is not a release
 // prerequisite; required runtime smoke still belongs in the dependency chain.
 func workflowJobs(t *testing.T, file string) (string, map[string]string) {
@@ -114,6 +114,7 @@ func TestReleaseGateWiring(t *testing.T) {
 		return false
 	}
 	for _, edge := range []struct{ job, dep string }{
+		{"docker-prepare", "scope"},
 		{"docker-prepare", "docker-build"},
 		{"docker-push", "docker-prepare"},
 		{"docker-manifest", "docker-prepare"},
@@ -183,7 +184,7 @@ func TestReleaseGateWiring(t *testing.T) {
 	if !strings.Contains(jobs["docker-prepare"], "application/vnd.oci.image.manifest.v1+json") {
 		t.Error("the immutable tag check must accept single OCI image manifests")
 	}
-	for _, want := range []string{"image-digest-", "${RUNNER_TEMP}/${ARCH}.txt", "tags: ${{ env.IMAGE_NAME }}:build-${{ matrix.arch }}"} {
+	for _, want := range []string{"image-digest-", "${RUNNER_TEMP}/${ARCH}.txt", "tags: ${{ env.IMAGE_NAME }}:${{ needs.docker-prepare.outputs.build-prefix }}-${{ matrix.arch }}"} {
 		if !strings.Contains(jobs["docker-push"], want) {
 			t.Errorf("docker-push is missing %q; architecture digests must be handed to the manifest job", want)
 		}
@@ -223,12 +224,12 @@ func checkPublicationCondition(t *testing.T, job, condition string, deps []strin
 	if !regexp.MustCompile(`\b(always|cancelled|success|failure)\(\)`).MatchString(condition) {
 		condition = "success() && (" + condition + ")"
 	}
-	check := func(ref string, success, cancelled bool, fault, status string, want bool) {
+	check := func(ref string, maintenance, success, cancelled bool, fault, status string, want bool) {
 		t.Helper()
 		expr := strings.NewReplacer(
 			"success()", fmt.Sprint(success), "always()", "true", "cancelled()", fmt.Sprint(cancelled),
 			"startsWith(github.ref, 'refs/tags/v')", fmt.Sprint(strings.HasPrefix(ref, "refs/tags/v")),
-			"github.ref", fmt.Sprintf("%q", ref), "'", `"`,
+			"github.ref", fmt.Sprintf("%q", ref), "inputs.maintenance", fmt.Sprint(maintenance), "'", `"`,
 		).Replace(condition)
 		for _, dep := range deps {
 			result := "success"
@@ -246,14 +247,20 @@ func checkPublicationCondition(t *testing.T, job, condition string, deps []strin
 		}
 	}
 	const tag = "refs/tags/v0.29.0"
-	check(tag, false, false, "", "", true) // skipped test ancestor, successful immediate parents
-	check(tag, true, false, "", "", true)
-	check("refs/heads/master", true, false, "", "", job != "release")
-	check("refs/pull/1/merge", true, false, "", "", false)
-	check(tag, false, true, "", "", false)
+	check(tag, false, false, false, "", "", true) // skipped test ancestor, successful immediate parents
+	check(tag, false, true, false, "", "", true)
+	check("refs/heads/master", false, true, false, "", "", job != "release")
+	check("refs/pull/1/merge", false, true, false, "", "", false)
+	check(tag, false, false, true, "", "", false)
+	check("refs/heads/master", true, true, false, "", "", job != "release")
+	check("refs/heads/maintenance/go-1.27.5-backport", true, true, false, "", "", false)
+	if job == "docker-prepare" || job == "release" {
+		check(tag, true, true, false, "", "", false)
+	}
 	for _, parent := range deps {
 		for _, status := range []string{"failure", "skipped", "cancelled"} {
-			check(tag, false, false, parent, status, false)
+			check(tag, false, false, false, parent, status, false)
+			check("refs/heads/master", true, false, false, parent, status, false)
 		}
 	}
 }

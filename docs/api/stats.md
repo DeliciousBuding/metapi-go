@@ -80,7 +80,8 @@ dashboard's failed-metric status. The UI keeps unanswered counts unknown.
 
 **Query params**: `kind`（`usage` 模型调用、`access` 其他 API 访问、`all` 全部；默认全部）、`limit`（1–100，默认 50）、`offset`（非负，默认 0）、
 `status`（下表中的精确终态）、`search`（请求模型、内部 ID、外部请求 ID、原因码、接口路径的
-不区分大小写字面子串）、`downstreamKeyId`（正整数）、`from` / `to`
+不区分大小写字面子串，也接受响应 `X-Request-Id` 的完整值以匹配已记录的上游尝试）、
+`downstreamKeyId`（正整数）、`from` / `to`
 （含边界 RFC3339，过滤 `startedAt`，支持小数秒及时间偏移）。非法值返回 400。
 管理页面在浏览器端将本地时间输入与快捷范围转换为 UTC RFC3339。
 
