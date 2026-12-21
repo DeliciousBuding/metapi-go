@@ -118,8 +118,8 @@ func (s *BalanceScheduler) runJob(ctx context.Context) {
 	}
 	jobCtx, cancel := context.WithTimeout(ctx, balanceJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runJobLocked(jobCtx, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runJobLocked(passCtx, dbw)
 	})
 }
 

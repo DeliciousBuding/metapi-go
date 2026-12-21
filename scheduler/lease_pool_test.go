@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -55,18 +56,46 @@ func advisoryLockFree(t *testing.T, observer *store.DB, key int64) bool {
 	return free
 }
 
-// terminateLeaseBackend ends the backend that carries this test's advisory
-// locks and waits until the server has dropped it. Only a connection opened
-// with this test's application name is touched.
-func terminateLeaseBackend(t *testing.T, observer *store.DB, applicationName string) {
+// leaseBackendPID returns the backend that carries this test's advisory
+// locks, or 0 when there is none. Only a connection opened with this test's
+// application name is considered.
+func leaseBackendPID(t *testing.T, observer *store.DB, applicationName string) int {
 	t.Helper()
 	var pid int
 	err := observer.QueryRow(`SELECT l.pid FROM pg_locks l
 		JOIN pg_stat_activity a ON a.pid = l.pid
 		WHERE l.locktype = 'advisory' AND l.granted AND a.application_name = $1
 		LIMIT 1`, applicationName).Scan(&pid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0
+	}
 	if err != nil {
 		t.Fatalf("find the lease backend: %v", err)
+	}
+	return pid
+}
+
+// advisoryLockHolders counts the sessions that hold the advisory lock key.
+func advisoryLockHolders(t *testing.T, observer *store.DB, key int64) int {
+	t.Helper()
+	var holders int
+	err := observer.QueryRow(`SELECT count(*) FROM pg_locks
+		WHERE locktype = 'advisory' AND granted AND objsubid = 1
+		  AND classid = (($1::bigint >> 32) & 4294967295)::oid
+		  AND objid = ($1::bigint & 4294967295)::oid`, key).Scan(&holders)
+	if err != nil {
+		t.Fatalf("count holders of advisory lock: %v", err)
+	}
+	return holders
+}
+
+// terminateLeaseBackend ends the backend that carries this test's advisory
+// locks and waits until the server has dropped it.
+func terminateLeaseBackend(t *testing.T, observer *store.DB, applicationName string) {
+	t.Helper()
+	pid := leaseBackendPID(t, observer, applicationName)
+	if pid == 0 {
+		t.Fatal("no lease backend holds an advisory lock")
 	}
 	var terminated bool
 	if err := observer.QueryRow("SELECT pg_terminate_backend($1)", pid).Scan(&terminated); err != nil || !terminated {
@@ -177,13 +206,15 @@ func TestSchedulerLeasePostgresLeavesApplicationPoolFree(t *testing.T) {
 // their leases.
 func TestSchedulerLeasePostgresQueryTimeoutReleasesLease(t *testing.T) {
 	const blockers = 3
-	db := openLeaseTestPostgres(t, "metapi-lease-query-timeout", blockers)
+	const ownerApp = "metapi-lease-query-timeout"
+	db := openLeaseTestPostgres(t, ownerApp, blockers)
+	observer := openLeaseTestPostgres(t, ownerApp+"-observer", 1)
 
 	// Every application connection is stuck in a query for the length of the
 	// test: the passes wait for a lock another session holds until the test
 	// lets go. A pass that still gets a connection is not what this pins.
 	const blockerLockKey = int64(-1701)
-	locker := openLeaseTestPostgres(t, "metapi-lease-query-timeout-locker", 1)
+	locker := openLeaseTestPostgres(t, ownerApp+"-locker", 1)
 	lockerConn, err := locker.Conn(context.Background())
 	if err != nil {
 		t.Fatalf("locker connection: %v", err)
@@ -236,6 +267,11 @@ func TestSchedulerLeasePostgresQueryTimeoutReleasesLease(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
+	pidBefore := leaseBackendPID(t, observer, ownerApp)
+	if pidBefore == 0 {
+		t.Fatal("no lease backend holds the blockers' locks")
+	}
+
 	name := "late-" + t.Name()
 	lease, acquired, err := tryAcquireSchedulerLease(context.Background(), db, name)
 	if err != nil || !acquired || lease == nil {
@@ -251,7 +287,13 @@ func TestSchedulerLeasePostgresQueryTimeoutReleasesLease(t *testing.T) {
 	if err := db.QueryRowContext(queryCtx, "SELECT 1").Scan(&one); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("late pass query error = %v, want context deadline exceeded", err)
 	}
+	// Releasing with the job's expired context must unlock on the same
+	// session: failing the statement would end it and drop the blockers'
+	// locks with it.
 	lease.Release(queryCtx)
+	if pidAfter := leaseBackendPID(t, observer, ownerApp); pidAfter != pidBefore {
+		t.Fatalf("release with an expired job context ended the lease session: backend %d became %d", pidBefore, pidAfter)
+	}
 
 	again, acquired, err := tryAcquireSchedulerLease(context.Background(), db, name)
 	if err != nil || !acquired || again == nil {
@@ -316,10 +358,11 @@ func TestSchedulerLeasePostgresReacquiresLocksAfterConnectionLoss(t *testing.T) 
 		t.Fatalf("first lease statement after the connection ended: acquired=%v err=%v, want an error", acquired, err)
 	}
 	// The leases that are still held were re-taken on the replacement.
-	for _, name := range names {
+	for i, name := range names {
 		if advisoryLockFree(t, observer, schedulerLeaseKey(name)) {
 			t.Fatalf("lease %s lost its advisory lock with the connection", name)
 		}
+		requireHeld(t, leases[i])
 	}
 	lease, acquired, err := tryAcquireSchedulerLease(context.Background(), db, late)
 	if err != nil || !acquired || lease == nil {
@@ -374,5 +417,147 @@ func TestLeasedPassQueriesFailAtJobDeadlineWhenPoolIsExhausted(t *testing.T) {
 				t.Fatal("pass is still waiting for a connection 5s after its job deadline")
 			}
 		})
+	}
+}
+
+// TestSchedulerLeasePostgresDoneContextLeavesSessionIntact pins that a job
+// context which is already done is reported without touching the shared lease
+// connection: a cancelled statement there would end the session and drop
+// every lock the other passes hold.
+func TestSchedulerLeasePostgresDoneContextLeavesSessionIntact(t *testing.T) {
+	const ownerApp = "metapi-lease-done-ctx"
+	db := openLeaseTestPostgres(t, ownerApp, 3)
+	observer := openLeaseTestPostgres(t, ownerApp+"-observer", 1)
+
+	held, acquired, err := tryAcquireSchedulerLease(context.Background(), db, "done-ctx-a")
+	if err != nil || !acquired {
+		t.Fatalf("acquire: acquired=%v err=%v", acquired, err)
+	}
+	t.Cleanup(func() { held.Release(context.Background()) })
+	pidBefore := leaseBackendPID(t, observer, ownerApp)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, acquired, err := tryAcquireSchedulerLease(cancelled, db, "done-ctx-b"); acquired || !errors.Is(err, context.Canceled) {
+		t.Fatalf("acquire with a cancelled context: acquired=%v err=%v", acquired, err)
+	}
+
+	if pidAfter := leaseBackendPID(t, observer, ownerApp); pidAfter != pidBefore {
+		t.Fatalf("lease session changed from backend %d to %d", pidBefore, pidAfter)
+	}
+	if advisoryLockFree(t, observer, held.key) {
+		t.Fatal("the other pass lost its lock")
+	}
+	if stillHeld, err := db.HoldsAdvisoryLock(context.Background(), held.key); err != nil || !stillHeld {
+		t.Fatalf("HoldsAdvisoryLock: held=%v err=%v", stillHeld, err)
+	}
+}
+
+// TestSchedulerLeasePostgresStolenLockCancelsPass covers a lock another
+// instance takes after the lease session ended: it is not re-taken, its pass
+// is cancelled, and its release leaves the other instance's lock alone.
+func TestSchedulerLeasePostgresStolenLockCancelsPass(t *testing.T) {
+	parkOwnershipMonitor(t)
+	const ownerApp = "metapi-lease-stolen"
+	db := openLeaseTestPostgres(t, ownerApp, 3)
+	observer := openLeaseTestPostgres(t, ownerApp+"-observer", 1)
+
+	kept, acquired, err := tryAcquireSchedulerLease(context.Background(), db, "stolen-kept")
+	if err != nil || !acquired {
+		t.Fatalf("acquire kept: acquired=%v err=%v", acquired, err)
+	}
+	t.Cleanup(func() { kept.Release(context.Background()) })
+	stolen, acquired, err := tryAcquireSchedulerLease(context.Background(), db, "stolen-taken")
+	if err != nil || !acquired {
+		t.Fatalf("acquire stolen: acquired=%v err=%v", acquired, err)
+	}
+	stolenCtx, cancelStolen := context.WithCancel(context.Background())
+	t.Cleanup(cancelStolen)
+	stolen.watch(stolenCtx, cancelStolen)
+
+	terminateLeaseBackend(t, observer, ownerApp)
+	// The other instance takes the lock before this process can re-take it.
+	if _, err := observer.Exec("SELECT pg_advisory_lock($1)", stolen.key); err != nil {
+		t.Fatalf("other instance takes the lock: %v", err)
+	}
+	t.Cleanup(func() { _, _ = observer.Exec("SELECT pg_advisory_unlock($1)", stolen.key) })
+
+	// The first statement on the ended session fails and triggers the round.
+	if _, acquired, err := tryAcquireSchedulerLease(context.Background(), db, "stolen-trigger"); acquired || err == nil {
+		t.Fatalf("first lease statement after the session ended: acquired=%v err=%v, want an error", acquired, err)
+	}
+
+	if advisoryLockFree(t, observer, kept.key) {
+		t.Fatal("the other lease was not re-taken")
+	}
+	requireHeld(t, kept)
+	requireLost(t, stolen, "another instance")
+	requireCancelled(t, stolenCtx, "stolen-taken")
+	if got := advisoryLockHolders(t, observer, stolen.key); got != 1 {
+		t.Fatalf("holders of the stolen lock = %d, want only the other instance", got)
+	}
+
+	stolen.Release(context.Background())
+	if got := advisoryLockHolders(t, observer, stolen.key); got != 1 {
+		t.Fatalf("holders of the stolen lock after release = %d, want only the other instance", got)
+	}
+}
+
+// TestSchedulerLeasePostgresPassCancelledWhenLockLostMidRun runs a pass under
+// the lease, takes its lock away while it runs, and requires the pass to be
+// cancelled by the ownership monitor.
+func TestSchedulerLeasePostgresPassCancelledWhenLockLostMidRun(t *testing.T) {
+	setOwnershipCheckInterval(t, 50*time.Millisecond)
+
+	const ownerApp = "metapi-lease-midrun"
+	db := openLeaseTestPostgres(t, ownerApp, 3)
+	observer := openLeaseTestPostgres(t, ownerApp+"-observer", 1)
+	name := "midrun-" + t.Name()
+	key := schedulerLeaseKey(name)
+
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runWithSchedulerLease(context.Background(), db, name, func(passCtx context.Context) {
+			close(started)
+			<-passCtx.Done()
+			close(cancelled)
+		})
+	}()
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("pass did not start")
+	}
+
+	// End the lease session and take the key as another instance would. The
+	// pass may win the race once by re-taking its lock; then it is ended
+	// again, until the key is gone for good.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		select {
+		case <-cancelled:
+		case <-time.After(10 * time.Millisecond):
+			if time.Now().After(deadline) {
+				t.Fatal("pass was not cancelled after its lock was taken away")
+			}
+			if pid := leaseBackendPID(t, observer, ownerApp); pid != 0 {
+				if _, err := observer.Exec("SELECT pg_terminate_backend($1)", pid); err != nil {
+					t.Fatalf("terminate lease backend %d: %v", pid, err)
+				}
+			}
+			var got bool
+			if err := observer.QueryRow("SELECT pg_try_advisory_lock($1)", key).Scan(&got); err != nil {
+				t.Fatalf("other instance tries the lock: %v", err)
+			}
+			continue
+		}
+		break
+	}
+	<-done
+	if _, err := observer.Exec("SELECT pg_advisory_unlock($1)", key); err != nil {
+		t.Logf("release the key taken by the test: %v", err)
 	}
 }

@@ -83,8 +83,8 @@ func (s *ModelSyncScheduler) runJob() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), modelSyncJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runJobLocked(jobCtx, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runJobLocked(passCtx, dbw)
 	})
 }
 

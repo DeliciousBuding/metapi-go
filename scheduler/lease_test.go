@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -64,7 +65,7 @@ func TestRunWithSchedulerLeaseSkipsWhenLocalLeaseHeld(t *testing.T) {
 	defer lease.Release(context.Background())
 
 	ran := false
-	runWithSchedulerLease(context.Background(), db, name, func() {
+	runWithSchedulerLease(context.Background(), db, name, func(context.Context) {
 		ran = true
 	})
 	if ran {
@@ -181,6 +182,8 @@ func TestIsConnectionBudgetError(t *testing.T) {
 		{fmt.Errorf("ERROR: too many connections for role \"metapi\" (SQLSTATE 53300)"), true},
 		{fmt.Errorf("open lease connection: %w", fmt.Errorf("scheduler lease under connection pressure (retry in 5s)")), true},
 		{fmt.Errorf("connection refused"), false},
+		{fmt.Errorf("lease connection lost: %w", errors.Join(errors.New("dial failed"), errors.New("SQLSTATE 53300"))), true},
+		{fmt.Errorf("lease connection lost: %w", errors.Join(errors.New("dial failed"), errors.New("connection refused"))), false},
 	}
 	for _, tc := range cases {
 		if got := isConnectionBudgetError(tc.err); got != tc.want {
@@ -216,7 +219,7 @@ func TestRunWithSchedulerLeaseReleasesAfterDeadline(t *testing.T) {
 	defer cancel()
 
 	ran := false
-	runWithSchedulerLease(jobCtx, db, name, func() {
+	runWithSchedulerLease(jobCtx, db, name, func(context.Context) {
 		// Exceed the deadline so ctx.Err() == DeadlineExceeded on return.
 		time.Sleep(80 * time.Millisecond)
 		ran = true
@@ -250,7 +253,7 @@ func TestRunWithSchedulerLeaseReleasesOnBackgroundContext(t *testing.T) {
 
 	name := "test-bg-" + t.Name()
 	ran := false
-	runWithSchedulerLease(context.Background(), db, name, func() {
+	runWithSchedulerLease(context.Background(), db, name, func(context.Context) {
 		ran = true
 	})
 	if !ran {

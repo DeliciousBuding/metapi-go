@@ -112,8 +112,8 @@ func (s *RetentionScheduler) runCleanup() {
 	// lease with a fresh bounded context when this ctx is already done.
 	jobCtx, cancel := context.WithTimeout(s.ctx, retentionJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runCleanupLocked(jobCtx, dbw, retentionDays)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runCleanupLocked(passCtx, dbw, retentionDays)
 	})
 }
 

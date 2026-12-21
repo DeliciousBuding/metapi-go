@@ -138,13 +138,22 @@ func (s *ModelProbeScheduler) runProbeLocked(ctx context.Context, dbw *store.DB)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 
+schedule:
 	for _, target := range work {
 		target := target
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break schedule
+		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			// The pass starts no further probe once its lease is lost.
+			if ctx.Err() != nil {
+				return
+			}
 
 			// Boundary recovery: a panicking probe (e.g. adapter nil
 			// dereference) must not take the process down; the wg/sem

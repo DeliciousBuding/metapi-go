@@ -122,8 +122,8 @@ func (s *OAuthRefreshScheduler) runPass(ctx context.Context) {
 	// Each pass inherits the lifecycle of the generation that dispatched it.
 	jobCtx, cancel := context.WithTimeout(ctx, oauthRefreshJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runPassLocked(jobCtx)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runPassLocked(passCtx)
 	})
 }
 

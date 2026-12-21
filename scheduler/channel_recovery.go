@@ -83,8 +83,8 @@ func (s *ChannelRecoveryScheduler) runSweep() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), channelRecoveryJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runSweepLocked(jobCtx, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runSweepLocked(passCtx, dbw)
 	})
 }
 
@@ -111,6 +111,9 @@ func (s *ChannelRecoveryScheduler) runSweepLocked(ctx context.Context, dbw *stor
 	)
 
 	for _, c := range due {
+		if ctx.Err() != nil {
+			return
+		}
 		s.probeCandidate(dbw, c, nowMs)
 	}
 }

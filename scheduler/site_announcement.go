@@ -111,8 +111,8 @@ func (s *SiteAnnouncementScheduler) runSync() {
 	}
 	jobCtx, cancel := context.WithTimeout(context.Background(), siteAnnouncementJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runSyncLocked(jobCtx, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runSyncLocked(passCtx, dbw)
 	})
 }
 
@@ -128,6 +128,10 @@ func (s *SiteAnnouncementScheduler) runSyncLocked(ctx context.Context, dbw *stor
 		// insert/update into site_announcements, notifications, or events.
 		// Production wires SyncFunc via admin.SyncSiteAnnouncements.
 		s.runResidualScan(ctx, dbw)
+		return
+	}
+
+	if ctx.Err() != nil {
 		return
 	}
 

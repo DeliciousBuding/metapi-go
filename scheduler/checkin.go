@@ -35,8 +35,8 @@ func (s *CheckinScheduler) runCronJob() {
 	// lease with a fresh bounded context when this ctx is already done.
 	jobCtx, cancel := context.WithTimeout(s.ctx, checkinJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		results := checkin.CheckinAllContext(jobCtx, s.cfg, dbw, nil, "cron")
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		results := checkin.CheckinAllContext(passCtx, s.cfg, dbw, nil, "cron")
 		ok, bad := countResults(results)
 		slog.Info("checkin: cron job done", "success", ok, "failed", bad)
 	})
@@ -52,8 +52,8 @@ func (s *CheckinScheduler) runIntervalPass() {
 	// lease with a fresh bounded context when this ctx is already done.
 	jobCtx, cancel := context.WithTimeout(s.ctx, checkinJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runIntervalPassLocked(jobCtx, dbw)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runIntervalPassLocked(passCtx, dbw)
 	})
 }
 

@@ -117,8 +117,8 @@ func (s *LogCleanupScheduler) runJob(ctx context.Context) {
 	}
 	jobCtx, cancel := context.WithTimeout(ctx, logCleanupJobTimeout)
 	defer cancel()
-	runWithSchedulerLease(jobCtx, dbw, s.Name(), func() {
-		s.runJobLocked(jobCtx, dbw, rt)
+	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
+		s.runJobLocked(passCtx, dbw, rt)
 	})
 }
 
