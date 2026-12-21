@@ -14,6 +14,10 @@ import (
 type DB struct {
 	*sqlx.DB
 	Dialect string
+
+	// lease is the dedicated connection for session-level advisory locks.
+	// It is nil unless the pool was opened for PostgreSQL; see lease_conn.go.
+	lease *leaseConn
 }
 
 func (db *DB) pool() *sql.DB {
