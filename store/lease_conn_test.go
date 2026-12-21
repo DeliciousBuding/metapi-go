@@ -319,19 +319,41 @@ func TestAdvisoryLockAfterCloseIsTerminal(t *testing.T) {
 	}
 }
 
-// TestLeaseSessionSurvived classifies statement failures: a server-rejected
-// statement leaves the session usable, anything else does not.
+// TestLeaseSessionSurvived classifies statement failures: only a server
+// error that rejected the one statement leaves the session usable. A FATAL
+// or PANIC, or an error in a connection, resource, operator-intervention,
+// system, configuration or internal class, means the session cannot be
+// counted on any more.
 func TestLeaseSessionSurvived(t *testing.T) {
 	cases := []struct {
 		name string
 		err  error
 		want bool
 	}{
-		{"server rejected the statement", &pgconn.PgError{Code: "53200", Message: "out of memory"}, true},
-		{"wrapped server rejection", fmt.Errorf("x: %w", &pgconn.PgError{Code: "42501"}), true},
+		{"server rejected the statement", &pgconn.PgError{Severity: "ERROR", Code: "42501"}, true},
+		{"wrapped server rejection", fmt.Errorf("x: %w", &pgconn.PgError{Severity: "ERROR", Code: "42501"}), true},
+		{"unique violation", &pgconn.PgError{Severity: "ERROR", Code: "23505"}, true},
+		{"deadlock", &pgconn.PgError{Severity: "ERROR", Code: "40P01"}, true},
+		{"backend terminated", &pgconn.PgError{Severity: "FATAL", Code: "57P01"}, false},
+		{"backend terminated, wrapped", fmt.Errorf("x: %w", &pgconn.PgError{Severity: "FATAL", Code: "57P01"}), false},
+		{"backend terminated reported as ERROR", &pgconn.PgError{Severity: "ERROR", Code: "57P01"}, false},
+		{"crash shutdown", &pgconn.PgError{Severity: "FATAL", Code: "57P02"}, false},
+		{"cannot connect now", &pgconn.PgError{Severity: "FATAL", Code: "57P03"}, false},
+		{"database dropped", &pgconn.PgError{Severity: "FATAL", Code: "57P04"}, false},
+		{"idle session timeout", &pgconn.PgError{Severity: "FATAL", Code: "57P05"}, false},
+		{"query cancelled", &pgconn.PgError{Severity: "ERROR", Code: "57014"}, false},
+		{"connection failure", &pgconn.PgError{Severity: "FATAL", Code: "08006"}, false},
+		{"connection exception reported as ERROR", &pgconn.PgError{Severity: "ERROR", Code: "08006"}, false},
+		{"too many connections", &pgconn.PgError{Severity: "FATAL", Code: "53300"}, false},
+		{"io error", &pgconn.PgError{Severity: "ERROR", Code: "58030"}, false},
+		{"config file error", &pgconn.PgError{Severity: "FATAL", Code: "F000"}, false},
+		{"internal error", &pgconn.PgError{Severity: "ERROR", Code: "XX000"}, false},
+		{"internal error, panic", &pgconn.PgError{Severity: "PANIC", Code: "XX000"}, false},
+		{"fatal severity on an ordinary code", &pgconn.PgError{Severity: "FATAL", Code: "42501"}, false},
 		{"transport failure", io.ErrUnexpectedEOF, false},
 		{"deadline", context.DeadlineExceeded, false},
 		{"cancellation", context.Canceled, false},
+		{"plain error", errors.New("boom"), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -340,8 +362,10 @@ func TestLeaseSessionSurvived(t *testing.T) {
 			}
 		})
 	}
-	wrapped := errors.Join(errors.New("outer"), &pgconn.PgError{Code: "53200"})
-	if !leaseSessionSurvived(wrapped) {
-		t.Fatalf("leaseSessionSurvived(%v) = false, want true", wrapped)
+	if !leaseSessionSurvived(errors.Join(errors.New("outer"), &pgconn.PgError{Severity: "ERROR", Code: "42501"})) {
+		t.Fatal("leaseSessionSurvived(joined server rejection) = false, want true")
+	}
+	if leaseSessionSurvived(errors.Join(errors.New("outer"), &pgconn.PgError{Severity: "FATAL", Code: "57P01"})) {
+		t.Fatal("leaseSessionSurvived(joined session-ending error) = true, want false")
 	}
 }

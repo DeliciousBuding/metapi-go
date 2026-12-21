@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -53,8 +54,8 @@ const advisoryLockHeldQuery = `SELECT EXISTS (
 //
 // A statement that fails without a server reply leaves the session in an
 // unknown state and is never retried on it: the connection is ended, and with
-// it every lock it carried. A statement the server rejected leaves the
-// session, and the held set, untouched.
+// it every lock it carried. A statement the server rejected without ending
+// the session leaves the session, and the held set, untouched.
 type leaseConn struct {
 	mu     sync.Mutex
 	dsn    string
@@ -206,12 +207,32 @@ func (l *leaseConn) runLocked(ctx context.Context, query string, args ...any) (b
 }
 
 // leaseSessionSurvived reports whether a failed statement left the session
-// usable. A *pgconn.PgError is the server rejecting that one statement; any
-// other error (transport failure, deadline, closed connection) leaves the
-// session in an unknown state.
+// usable. Only a server error that rejected this one statement counts: its
+// severity is ERROR, and its SQLSTATE class is none of connection, resource,
+// operator-intervention, system, configuration or internal errors. A backend
+// that was terminated, restarted, failed over or timed out answers the next
+// statement with a FATAL (57P01 on PostgreSQL 16, where other versions drop
+// the connection without a reply), and the session is gone with it. Any other
+// error (transport failure, deadline, closed connection) leaves the session in
+// an unknown state.
 func leaseSessionSurvived(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr)
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	if pgErr.Severity != "ERROR" {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(pgErr.Code, "08"), // connection exception
+		strings.HasPrefix(pgErr.Code, "53"), // insufficient resources
+		strings.HasPrefix(pgErr.Code, "57"), // operator intervention
+		strings.HasPrefix(pgErr.Code, "58"), // system error
+		strings.HasPrefix(pgErr.Code, "F0"), // configuration file error
+		strings.HasPrefix(pgErr.Code, "XX"): // internal error
+		return false
+	}
+	return true
 }
 
 // pinnedLocked returns the connection every advisory lock is taken on,

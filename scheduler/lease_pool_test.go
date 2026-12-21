@@ -357,12 +357,16 @@ func TestSchedulerLeasePostgresReacquiresLocksAfterConnectionLoss(t *testing.T) 
 	if _, acquired, err := tryAcquireSchedulerLease(context.Background(), db, late); err == nil || acquired {
 		t.Fatalf("first lease statement after the connection ended: acquired=%v err=%v, want an error", acquired, err)
 	}
-	// The leases that are still held were re-taken on the replacement.
+	// The leases that are still held were re-taken on the replacement, and
+	// the store counts what the server holds.
 	for i, name := range names {
 		if advisoryLockFree(t, observer, schedulerLeaseKey(name)) {
 			t.Fatalf("lease %s lost its advisory lock with the connection", name)
 		}
 		requireHeld(t, leases[i])
+		if held, err := db.HoldsAdvisoryLock(context.Background(), leases[i].key); err != nil || !held {
+			t.Fatalf("lease %s after re-acquire: held=%v err=%v, want held", name, held, err)
+		}
 	}
 	lease, acquired, err := tryAcquireSchedulerLease(context.Background(), db, late)
 	if err != nil || !acquired || lease == nil {
