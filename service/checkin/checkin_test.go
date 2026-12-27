@@ -39,9 +39,9 @@ func TestShouldAttemptAutoRelogin_Checkin(t *testing.T) {
 	}
 }
 
-// ---- IsSiteDisabled Tests ----
+// ---- isDisabled Tests ----
 
-func TestIsSiteDisabled(t *testing.T) {
+func TestIsDisabled(t *testing.T) {
 	tests := []struct {
 		status string
 		want   bool
@@ -54,9 +54,9 @@ func TestIsSiteDisabled(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.status, func(t *testing.T) {
-			got := IsSiteDisabled(tt.status)
+			got := isDisabled(tt.status)
 			if got != tt.want {
-				t.Errorf("IsSiteDisabled(%q) = %v, want %v", tt.status, got, tt.want)
+				t.Errorf("isDisabled(%q) = %v, want %v", tt.status, got, tt.want)
 			}
 		})
 	}

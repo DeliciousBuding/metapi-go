@@ -24,11 +24,7 @@ type CheckinAllResult struct {
 	Result    CheckinResult
 }
 
-// CheckinAll performs checkin for all eligible accounts.
-// Mirrors TS checkinAll(). Per-account failure notifications are suppressed
-// here (SkipNotification) and aggregated into ONE round notification sent at
-// the end (issue #667): a 50-account failure burst now yields a single
-// "Checkin round <id>: N ok, M failed" alert instead of 50 separate ones.
+// A batch reports failures and recoveries once per round.
 func CheckinAll(cfg *config.Config, db *store.DB, accountIDs []int64, scheduleMode string) []CheckinAllResult {
 	return CheckinAllContext(context.Background(), cfg, db, accountIDs, scheduleMode)
 }
@@ -52,15 +48,11 @@ func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, ac
 		return nil
 	}
 
-	// Filter by accountIDs if provided
-	scopedIDs := make(map[int64]bool)
-	if len(accountIDs) > 0 {
-		for _, id := range accountIDs {
-			scopedIDs[id] = true
-		}
+	scopedIDs := make(map[int64]bool, len(accountIDs))
+	for _, id := range accountIDs {
+		scopedIDs[id] = true
 	}
 
-	// Group by siteId
 	grouped := make(map[int64][]int)
 	for i, row := range rows {
 		if len(scopedIDs) > 0 && !scopedIDs[row.ID] {
@@ -81,12 +73,6 @@ func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, ac
 			defer wg.Done()
 			for i, idx := range indices {
 				if i > 0 {
-					// Same-site pacing: space consecutive checkins on the same site
-					// to avoid tripping upstream rate limits (429). Cross-site
-					// parallelism is preserved by the per-site goroutine above.
-					// The wait is cancellable so a finished round ctx stops the
-					// site here instead of paying the delay plus the next
-					// account's upstream call.
 					if err := sleepCtx(ctx, sameSitePacingDelay()); err != nil {
 						slog.Warn("CheckinAll: round context ended during same-site pacing; stopping this site",
 							"siteID", siteID, "accountsLeft", len(indices)-i, "error", err)
@@ -124,7 +110,7 @@ func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, ac
 	}
 	wg.Wait()
 
-	sendCheckinRoundNotification(cfg, results)
+	sendCheckinRoundNotification(results)
 
 	return results
 }
@@ -141,8 +127,6 @@ func sameSitePacingDelay() time.Duration {
 // counts and message contents without touching real notification channels.
 var notifySend = notifypkg.SendNotification
 
-// checkinFailure captures a single failed account within a checkin round, for
-// inclusion in the aggregated round notification.
 type checkinFailure struct {
 	accountID   int64
 	accountName string
@@ -150,9 +134,6 @@ type checkinFailure struct {
 	error       string
 }
 
-// checkinRoundResult is the aggregated outcome of one CheckinAll round: the
-// round identifier, the collected failures, and the success count. It backs
-// the single consolidated notification that replaces N per-account alerts.
 type checkinRoundResult struct {
 	roundID   string
 	failures  []checkinFailure
@@ -161,9 +142,6 @@ type checkinRoundResult struct {
 	recovered []string
 }
 
-// accountLabel resolves a display name for a CheckinAllResult, falling back
-// to an ID-based label when the username is empty (mirrors orUsername but
-// works off the already-resolved string carried by CheckinAllResult).
 func accountLabel(username string, id int64) string {
 	if strings.TrimSpace(username) != "" {
 		return username
@@ -171,14 +149,9 @@ func accountLabel(username string, id int64) string {
 	return fmt.Sprintf("ID:%d", id)
 }
 
-// firstLine returns the first line of a message, trimmed of surrounding
-// whitespace. Keeps the aggregated notification body compact when an adapter
-// returns a multi-line error blob.
 func firstLine(message string) string {
-	if idx := strings.IndexByte(message, '\n'); idx >= 0 {
-		return strings.TrimSpace(message[:idx])
-	}
-	return strings.TrimSpace(message)
+	line, _, _ := strings.Cut(message, "\n")
+	return strings.TrimSpace(line)
 }
 
 // Notify on a new failure, a request for manual verification or a recovery.
@@ -225,8 +198,9 @@ func buildCheckinRoundResult(results []CheckinAllResult) *checkinRoundResult {
 	return &checkinRoundResult{
 		roundID:   time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		successes: successes,
-		skipped:   skipped, recovered: recovered,
-		failures: failures,
+		skipped:   skipped,
+		recovered: recovered,
+		failures:  failures,
 	}
 }
 
@@ -272,7 +246,7 @@ func (rr *checkinRoundResult) notificationBody() string {
 }
 
 // Each round produces at most one notification, including mixed recoveries.
-func sendCheckinRoundNotification(cfg *config.Config, results []CheckinAllResult) {
+func sendCheckinRoundNotification(results []CheckinAllResult) {
 	round := buildCheckinRoundResult(results)
 	if round == nil {
 		return

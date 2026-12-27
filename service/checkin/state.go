@@ -42,14 +42,14 @@ type DayStatus struct {
 	TotalCheckins *int64                   `json:"totalCheckins"`
 	TotalQuota    *int64                   `json:"totalQuota"`
 	Records       []platform.CheckinRecord `json:"records"`
-	CoveredBefore map[string]string        `json:"coveredBefore"`
 }
 
 type snapshot struct {
 	DayStatus
-	Binding      string
-	Alert        string
-	RunningUntil int64
+	CoveredBefore map[string]string `json:"coveredBefore"`
+	Binding       string
+	Alert         string
+	RunningUntil  int64
 }
 type accountState struct {
 	snapshot
@@ -147,6 +147,19 @@ func (s *accountState) observe(stats *platform.CheckinStats, now time.Time) {
 	s.Records = records
 }
 
+func (s *accountState) begin(now time.Time, standard bool) {
+	s.Attempts++
+	s.LastAttempt = now.Unix()
+	s.RunningUntil = now.Add(2*time.Minute).Unix()
+	s.Status = stateFailed
+	s.row.NextRetryAt = 0
+	// A crash after POST leaves only a status read due.
+	if standard {
+		s.Status = statePending
+		s.retryLater(now)
+	}
+}
+
 func (s *accountState) retryLater(now time.Time) {
 	s.row.NextRetryAt = 0
 	if s.Attempts >= maxAttempts || s.Attempts < 1 {
@@ -171,7 +184,7 @@ func (s *accountState) canStart(mode string, now time.Time) bool {
 		return s.row.NextRetryAt > 0 && s.row.NextRetryAt <= now.Unix() && s.Attempts < maxAttempts && (s.Status == stateFailed || s.Status == statePending)
 	case "failed":
 		return s.Status == stateFailed
-	case "interval", "catchup", "cron":
+	case "interval", "catchup", "cron", "window":
 		if s.Status == stateConfirmed && s.VerifiedAt > 0 {
 			return false
 		}

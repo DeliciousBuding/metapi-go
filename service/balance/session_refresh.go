@@ -2,12 +2,11 @@ package balance
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"sync"
 
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -60,7 +59,7 @@ func refreshSub2ApiManagedSessionSingleflight(ctx context.Context, cfg *config.C
 	sub2apiRefreshMu.Lock()
 	if p, ok := sub2apiRefreshInFlight[accountID]; ok {
 		sub2apiRefreshMu.Unlock()
-		if p.db != db || !sameBalanceTarget(&p.target, aws) {
+		if p.db != db || !service.SameAccountTarget(&p.target, aws) {
 			return "", errBalanceTargetChanged
 		}
 		result := p.wait(ctx)
@@ -100,52 +99,10 @@ func shouldAttemptAutoReloginBalance(message string) bool {
 		strings.Contains(text, "not logged")
 }
 
-// tryAutoReloginBalance attempts re-login for balance refresh.
 func tryAutoReloginBalance(ctx context.Context, cfg *config.Config, db *store.DB, aws *service.AccountWithSite) (string, error) {
-	account, site := &aws.Account, &aws.Site
-	adp := platform.GetAdapter(site.Platform)
-	if adp == nil {
-		return "", fmt.Errorf("no adapter for platform %s", site.Platform)
-	}
-
-	relogin := service.GetAutoReloginConfig(account.ExtraConfig)
-	if relogin == nil {
-		return "", fmt.Errorf("no auto-relogin config")
-	}
-
-	password := service.DecryptPassword(cfg, relogin.PasswordCipher)
-	if password == "" {
-		return "", fmt.Errorf("failed to decrypt password")
-	}
-
-	// The failed probe may already be obsolete. Do not start another login
-	// with the old password in that case. Check again when publishing below.
-	current, err := service.GetAccountWithSiteByID(db, account.ID)
-	if err != nil {
-		return "", err
-	}
-	if !sameBalanceTarget(aws, current) {
+	token, err := service.ReloginAccount(ctx, cfg, db, aws)
+	if errors.Is(err, service.ErrAccountTargetChanged) {
 		return "", errBalanceTargetChanged
 	}
-	proxyConfig := service.BuildPlatformProxyConfig(cfg, account, site)
-
-	result, err := platform.LoginReusingCredential(adp, ctx, site.URL, relogin.Username, password, nil, proxyConfig, account.AccessToken)
-	if err != nil || !result.Success || result.AccessToken == "" {
-		if err != nil {
-			return "", err
-		}
-		return "", fmt.Errorf("login failed: %s", result.Message)
-	}
-
-	err = withBalanceTarget(ctx, db, aws, nil, func(tx *store.Tx, current *service.AccountWithSite) error {
-		updates := map[string]any{"accessToken": result.AccessToken}
-		if current.Account.Status == "expired" {
-			updates["status"] = "active"
-		}
-		return service.UpdateAccountFieldsTx(tx, account.ID, updates)
-	})
-	if err != nil {
-		return "", err
-	}
-	return result.AccessToken, nil
+	return token, err
 }

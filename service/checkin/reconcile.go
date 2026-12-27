@@ -52,7 +52,7 @@ func Reconcile(ctx context.Context, cfg *config.Config, db *store.DB, id int64) 
 	if err != nil {
 		return stateUnknown, err
 	}
-	if IsSiteDisabled(aws.Site.Status) || isAccountDisabled(aws.Account.Status) {
+	if isDisabled(aws.Site.Status) || isDisabled(aws.Account.Status) {
 		return stateDisabled, errors.New("account or site disabled")
 	}
 	if protocol(&aws.Site, &aws.Account) != "new-api" {
@@ -69,7 +69,7 @@ func Reconcile(ctx context.Context, cfg *config.Config, db *store.DB, id int64) 
 	defer cancel()
 	out, err := s.reconcile(ctx, cfg, db, aws, false)
 	if out.Recovered && err == nil {
-		sendCheckinRoundNotification(cfg, []CheckinAllResult{accountResult(aws, out)})
+		sendCheckinRoundNotification([]CheckinAllResult{accountResult(aws, out)})
 	}
 	return s.Status, err
 }
@@ -105,9 +105,7 @@ func (s *accountState) reconcile(ctx context.Context, cfg *config.Config, db *st
 			s.Status = stateAuth
 			s.ReadAccess = "denied"
 			s.row.NextRetryAt = 0
-		case pending:
-			s.retryLater(now)
-		default:
+		case !pending:
 			s.ReadAccess = "unknown"
 		}
 	} else {
@@ -119,7 +117,6 @@ func (s *accountState) reconcile(ctx context.Context, cfg *config.Config, db *st
 			out = CheckinResult{Status: CheckinSuccess, Success: true, Message: "already checked in today"}
 			s.transition(&out)
 		case pending:
-			s.retryLater(now)
 			out.Message = platform.CheckinUnconfirmed
 		case s.Status == stateFailed || s.Status == stateManual || s.WriteAccess == "denied":
 			// A GET cannot demonstrate that the failed write is fixed.
@@ -128,16 +125,21 @@ func (s *accountState) reconcile(ctx context.Context, cfg *config.Config, db *st
 		}
 	}
 	if retry && !out.Success {
+		if s.Status == statePending {
+			s.retryLater(now)
+		}
 		s.transition(&out)
 	}
-	// Persist the observation and recovery together. Never assign the upstream
-	// reward again when a missing response is later confirmed by a read.
-	if out.Recovered || (pending && out.Success) {
-		err := s.persistRecovery(ctx, db, now)
-		if err != nil {
-			return stateError(err), err
+	err := service.WithAccountTarget(ctx, db, aws, func(tx *store.Tx, _ *service.AccountWithSite) error {
+		if err := s.save(ctx, tx); err != nil {
+			return err
 		}
-	} else if err := s.save(ctx, db); err != nil {
+		if out.Recovered || (pending && out.Success) {
+			return s.persistRecovery(ctx, tx, now)
+		}
+		return nil
+	})
+	if err != nil {
 		return stateError(err), err
 	}
 	return out, readErr
@@ -148,23 +150,9 @@ func stateError(err error) CheckinResult {
 	return CheckinResult{Status: CheckinFailed, Message: "could not persist or read check-in state"}
 }
 
-func (s *accountState) persistRecovery(ctx context.Context, db *store.DB, now time.Time) error {
-	tx, err := db.BeginTxx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	current, err := service.GetAccountWithSiteByIDForUpdate(tx, s.row.AccountID)
-	if err != nil {
-		return err
-	}
-	if binding(&current.Site, &current.Account) != s.Binding || isAccountDisabled(current.Account.Status) || IsSiteDisabled(current.Site.Status) {
-		return store.ErrCheckinChanged
-	}
+// A read-back confirms the claim without crediting the reward twice.
+func (s *accountState) persistRecovery(ctx context.Context, tx *store.Tx, now time.Time) error {
 	if err := service.SetAccountRuntimeHealth(tx, s.row.AccountID, service.RuntimeHealthEntry{State: service.HealthHealthy, Source: service.HealthSourceCheckin, Reason: "already checked in today"}); err != nil {
-		return err
-	}
-	if err := s.save(ctx, tx); err != nil {
 		return err
 	}
 	stamp := now.UTC().Format(time.RFC3339)
@@ -174,5 +162,5 @@ func (s *accountState) persistRecovery(ctx context.Context, db *store.DB, now ti
 	if _, err := tx.ExecContext(ctx, `INSERT INTO checkin_logs(account_id,status,message,reward,created_at) VALUES(?,'success','already checked in today (verified by status)','',?)`, s.row.AccountID, stamp); err != nil {
 		return fmt.Errorf("write recovery log: %w", err)
 	}
-	return tx.Commit()
+	return nil
 }

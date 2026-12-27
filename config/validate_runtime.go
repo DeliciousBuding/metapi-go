@@ -250,8 +250,11 @@ func ValidateCronExpr(expr string) bool {
 
 // ParseSchedule accepts both five-field and seconds-first expressions.
 func ParseSchedule(expr string) (cron.Schedule, error) {
-	fields := strings.Fields(expr)
-	if len(fields) == 5 {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return nil, fmt.Errorf("empty cron expression")
+	}
+	if len(strings.Fields(expr)) == 5 {
 		expr = "0 " + expr
 	}
 	parser := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)

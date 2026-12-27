@@ -76,12 +76,12 @@ func (s *accountState) overview(site *store.Site, a *store.Account, rt *config.R
 	}
 	if item.Protocol == "new-api" {
 		item.Missed = s.missedDays(local, a.CreatedAt)
-		item.CanReconcile = !IsSiteDisabled(site.Status) && !isAccountDisabled(a.Status) && s.RunningUntil <= now.Unix()
+		item.CanReconcile = !isDisabled(site.Status) && !isDisabled(a.Status) && s.RunningUntil <= now.Unix()
 	}
 	switch {
 	case item.Protocol == "none":
 		item.Status = stateUnsupported
-	case !a.CheckinEnabled || IsSiteDisabled(site.Status) || isAccountDisabled(a.Status):
+	case !a.CheckinEnabled || isDisabled(site.Status) || isDisabled(a.Status):
 		item.Status = stateDisabled
 	case strings.EqualFold(a.Status, "expired"):
 		item.Status = stateAuth
@@ -133,6 +133,7 @@ func (s *accountState) missedDays(today time.Time, created string) []string {
 		return nil
 	}
 	first := start.In(today.Location()).Format(time.DateOnly)
+	first = max(first, time.Date(today.Year(), today.Month()-2, 1, 0, 0, 0, 0, today.Location()).Format(time.DateOnly))
 	visited := make(map[string]bool, len(s.Records))
 	for _, r := range s.Records {
 		visited[r.Date] = true
@@ -140,7 +141,7 @@ func (s *accountState) missedDays(today time.Time, created string) []string {
 	missed := []string{}
 	for date := today.AddDate(0, 0, -1); ; date = date.AddDate(0, 0, -1) {
 		day := date.Format(time.DateOnly)
-		if day < first || day < today.AddDate(0, 0, -93).Format(time.DateOnly) {
+		if day < first {
 			break
 		}
 		if day < s.CoveredBefore[day[:7]] && !visited[day] {

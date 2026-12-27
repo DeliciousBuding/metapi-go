@@ -106,11 +106,17 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			cfg := &config.Config{}
 			sent := swapNotifySend(t)
 			var profile, reads, posts atomic.Int32
-			var confirmed atomic.Bool
+			var confirmed, rebind atomic.Bool
+			var siteID, id int64
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
 				case "GET /api/user/self":
 					profile.Add(1)
+					if rebind.Swap(false) {
+						if _, err := db.Exec("UPDATE accounts SET access_token='nap_replaced', extra_config=NULL WHERE id=?", id); err != nil {
+							t.Error(err)
+						}
+					}
 					fmt.Fprint(w, `{"success":true,"data":{"id":42,"username":"demo","quota":10}}`)
 				case "GET /api/user/checkin":
 					reads.Add(1)
@@ -124,7 +130,6 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			}))
 			defer srv.Close()
 			now := time.Now().UTC()
-			var siteID, id int64
 			if err := db.QueryRow("INSERT INTO sites(name,url,platform,status,created_at,updated_at) VALUES(?,?,'anyrouter','active',?,?) RETURNING id", "demo", srv.URL, now.Format(time.RFC3339), now.Format(time.RFC3339)).Scan(&siteID); err != nil {
 				t.Fatal(err)
 			}
@@ -163,6 +168,10 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			if err := store.SaveCheckinState(ctx, db, &stale); !errors.Is(err, store.ErrCheckinChanged) {
 				t.Fatal("late writer overwrote newer state")
 			}
+			// Looking at an unconfirmed claim must not postpone a due retry.
+			if status, err := Reconcile(ctx, cfg, db, id); err != nil || status != statePending {
+				t.Fatalf("manual check: %s %v", status, err)
+			}
 			ids, err := store.DueCheckinIDs(ctx, db, now.Unix())
 			if err != nil || len(ids) != 1 || ids[0] != id {
 				t.Fatalf("due after restart %v %v", ids, err)
@@ -172,7 +181,7 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			}
 			confirmed.Store(true)
 			after := CheckinAllContext(ctx, cfg, db, ids, "retry")
-			if len(after) != 1 || !after[0].Result.Recovered || posts.Load() != 1 || reads.Load() != 4 {
+			if len(after) != 1 || !after[0].Result.Recovered || posts.Load() != 1 || reads.Load() != 5 {
 				t.Fatalf("read-only recovery %+v reads=%d posts=%d", after, reads.Load(), posts.Load())
 			}
 			if calls := sent.snapshot(); len(calls) != 2 || calls[1].level != "info" || !strings.Contains(calls[1].title, "1 recovered") {
@@ -192,6 +201,22 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			var credited int
 			if err := db.Get(&credited, "SELECT COUNT(*) FROM checkin_logs WHERE account_id=? AND status='success' AND COALESCE(reward,'')=''", id); err != nil || credited != 1 {
 				t.Fatalf("recovery log count %d %v", credited, err)
+			}
+			// A delayed response for the old identity cannot credit its replacement.
+			if _, err := db.Exec("UPDATE accounts SET last_checkin_at=NULL WHERE id=?", id); err != nil {
+				t.Fatal(err)
+			}
+			rebind.Store(true)
+			out := CheckinAccount(cfg, db, id, &CheckinOptions{ScheduleMode: "manual", SkipEvent: true, SkipNotification: true})
+			current, err := service.GetAccountWithSiteByID(db, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Success || rebind.Load() || current.Account.LastCheckinAt != nil || current.Account.ExtraConfig != nil {
+				t.Fatalf("stale result changed the new binding: status=%s", out.Status)
+			}
+			if err := db.Get(&credited, "SELECT COUNT(*) FROM checkin_logs WHERE account_id=? AND status='success'", id); err != nil || credited != 1 {
+				t.Fatalf("old response created a reward: %d %v", credited, err)
 			}
 			if _, err := db.Exec("DELETE FROM accounts WHERE id=?", id); err != nil {
 				t.Fatal(err)
