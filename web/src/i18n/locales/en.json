@@ -446,7 +446,10 @@
       "viewsLabel": "Log views",
       "viewHelp": "About these records",
       "historyHint": "Attempt records are not request outcomes. Unlinked historical records have an unknown request outcome.",
-      "backToRequests": "Back to usage logs",
+      "backToRequests": "View request outcome",
+      "attemptDetail": "View attempt details",
+      "unlinked": "Request outcome unknown. This attempt has no linked gateway request.",
+      "missingAttempt": "The selected attempt is missing from this request’s records.",
       "observedHint": "Completion is based on protocol outcomes recorded by the gateway.",
       "detailTitle": "Request details",
       "copyId": "Copy internal request ID",
@@ -470,9 +473,10 @@
       "wsTurn": "WebSocket turn",
       "attempts": "Attempts",
       "attemptsTitle": "Upstream attempts ({{count}})",
-      "attemptsHint": "Each attempt keeps its own usage and estimated cost, including failed attempts. Missing values are unknown; these are not additional requests.",
+      "attemptsHint": "Retries belong to this request. Failed attempts can also incur costs.",
       "attempt": "Attempt {{ordinal}}",
-      "noAttempts": "No upstream dispatch. Check the request outcome and reason above, then inspect the current route configuration.",
+      "retryOrdinal": "Retry {{ordinal}}",
+      "noAttempts": "No upstream dispatch.",
       "partialAttempts": "Only {{recorded}} of {{expected}} attempts are available. The recorded history is incomplete.",
       "estimatedCost": "Estimated cost",
       "openDetail": "Open request details",
@@ -481,7 +485,7 @@
       "searchPlaceholder": "Search model, request ID or reason…",
       "loadError": "Could not load requests: {{message}}",
       "detailError": "Could not load request details: {{message}}",
-      "attemptError": "Could not load attempt billing details: {{message}}",
+      "attemptError": "Could not load attempt details: {{message}}",
       "emptyTitle": "No model calls in this view",
       "emptyDescription": "Try another time range or review model routing. Ordinary API access is excluded.",
       "coverage": "Model call records since {{time}}; earlier data is in historical attempts.",
@@ -509,7 +513,20 @@
         "gateway_failed": "Gateway failed"
       },
       "reproduceInTester": "Reproduce in Model Tester",
-      "copyAttemptError": "Copy attempt error",
+      "copyDiagnostics": "Copy redacted diagnostics",
+      "copyHint": "Copy outcomes, HTTP codes, timings and usage for an issue. Identifiers and error text are excluded.",
+      "diagnosticsCopied": "Redacted diagnostics copied",
+      "diagnosticsFailed": "Copy failed. Check clipboard permissions and try again.",
+      "retryCopy": "Retry copying diagnostics",
+      "guidance": {
+        "completed": "The gateway observed a normal end. Client receipt is unconfirmed.",
+        "upstream_failed": "Check the failed attempts and their upstream accounts or channels.",
+        "output_interrupted": "Output began but ended early. Check what the client received before retrying.",
+        "client_cancelled": "The client cancelled or disconnected. Check client timeouts and connection logs.",
+        "rejected_no_route": "Check current route availability for the requested model and interface.",
+        "rejected_policy": "Check the reason code, request limits and downstream key policy.",
+        "gateway_failed": "Use the internal request ID to find the corresponding gateway logs."
+      },
       "prevRecord": "Previous record",
       "nextRecord": "Next record",
       "waterfall": {
@@ -547,6 +564,8 @@
       "cliproxyapi": "CLIProxyAPI management key and proxy credentials."
     },
     "dataTable": {
+      "scrollRegion": "Scrollable table",
+      "staleRows": "Showing previously loaded data.",
       "summary": "Showing {{start}}-{{end}} of {{total}} rows",
       "bulkActions": {
         "announcement": "{{count}} {{entityName}} selected. Bulk actions toolbar is available.",
@@ -770,6 +789,16 @@
       }
     },
     "models": {
+      "calls": {
+        "title": "Recent calls",
+        "logs": "Search usage logs",
+        "modelScope": "Gateway records for this model across keys and endpoints.",
+        "keyScope": "Gateway records for this model and key #{{id}} across endpoints.",
+        "latest": "Latest",
+        "issue": "Last failure or rejection",
+        "error": "Call history unavailable.",
+        "none": "No exact model match in the latest {{limit}} search results. Availability is unknown."
+      },
       "supply": {
         "title": "Supply sources",
         "description": "Stored supply and route bindings. Dispatch also depends on protocol, runtime state, and downstream key permissions.",
@@ -785,6 +814,8 @@
         "configured": "Configured supply; not an inference verification result.",
         "availability": "Availability record; may come from discovery or manual configuration.",
         "observed": "Historical requests: {{success}} succeeded · {{failure}} failed",
+        "openAccount": "Account #{{id}}",
+        "openUpstream": "Upstream #{{id}}",
         "routeBinding": "Configured route binding",
         "routeDisabled": "Route disabled",
         "groupDisabled": "Group disabled",
@@ -826,7 +857,7 @@
         "outputPrice": "out ${{price}}/M",
         "unknownUser": "Unknown user",
         "availableAccounts": "Available accounts",
-        "openTester": "Open tester",
+        "openTester": "Channel diagnostics",
         "copyName": "Copy model name"
       },
       "columns": {
@@ -881,6 +912,13 @@
       }
     },
     "modelTester": {
+      "followUp": {
+        "unlisted": "{{model}} is missing from the catalog. Choose the upstream model before sending.",
+        "alias": "The probe sends {{model}} directly. Usage logs and route checks use the client name {{publicModel}}.",
+        "output": "A channel returned output. Check the downstream key and confirm the result in your client.",
+        "inconclusive": "No usable response. Check channel details and the requested model before retrying.",
+        "inspect": "Check routing and key access"
+      },
       "form": {
         "model": "Model",
         "modelLoading": "Loading models…",
@@ -1516,7 +1554,7 @@
       "sections": {
         "overview": {
           "title": "Overview",
-          "description": "Downstream requests, upstream reliability and usage cost."
+          "description": "Current issues, model calls and costs."
         },
         "traffic": {
           "title": "Income & spend",
@@ -1560,7 +1598,6 @@
           "title": "Scheduled tasks",
           "description": "Health of background jobs (check-in, balance refresh, log cleanup).",
           "editSchedule": "Edit schedule",
-          "viewCheckinLogs": "View check-in logs",
           "jobLabels": {
             "checkin": "Check-in",
             "balance-refresh": "Balance refresh",
@@ -1593,33 +1630,40 @@
           "runSuccess": "Completed",
           "runFailed": "Failed",
           "runTargets": "{{count}} targets",
-          "runCounts": "ok {{success}} / failed {{failed}} / inconclusive {{inconclusive}} / skipped {{skipped}}"
+          "runCounts": "ok {{success}} / failed {{failed}} / inconclusive {{inconclusive}} / skipped {{skipped}}",
+          "reviewCheckin": "Review check-in accounts"
         }
       },
       "onboarding": {
-        "title": "Welcome to Metapi",
-        "description": "Configure an upstream, a public model route and a downstream key. These counts describe configuration, not a verified request.",
-        "createAccount": "Add account",
+        "title": "Make your first model call",
+        "connectUpstream": "Connect upstream",
         "createRoute": "Add route",
         "createKey": "Issue key",
-        "stepDone": "Configured",
+        "verifyCall": "Verify with a key",
+        "configured": "Configured · {{value}}",
         "stepPending": "To do",
+        "pending": "No completed call recorded",
+        "unknown": "Call history unavailable",
+        "historyError": "Could not check earlier model calls. {{message}}",
+        "inventoryError": "Could not load setup progress. {{message}}",
         "steps": {
           "upstreams": {
-            "title": "Upstreams",
-            "hint": "Use a direct API key, a site account or OAuth. A site account is optional."
+            "title": "Upstream",
+            "hint": "Connect a direct API key, a site account or OAuth."
           },
           "routes": {
-            "title": "Routes",
-            "hint": "Choose the client model name and its upstream candidates."
+            "title": "Model route",
+            "hint": "Map the model name your client will use to an upstream."
           },
           "keys": {
-            "title": "Keys",
-            "hint": "Issue a downstream API key — clients call /v1 with it."
+            "title": "Downstream key",
+            "hint": "Issue an API key for your client to call this gateway."
+          },
+          "verify": {
+            "title": "Downstream call",
+            "hint": "Use the example to call a model from your client. The gateway must record a completed call."
           }
-        },
-        "connectUpstream": "Connect upstream",
-        "sendFirstTest": "Send first test request"
+        }
       },
       "traffic": {
         "loadError": "Failed to load income/spend data.",
@@ -1741,8 +1785,6 @@
       },
       "overviewInsights": {
         "attentionTitle": "Needs attention",
-        "attentionDescription": "Current account, balance and operational notices",
-        "attentionEmpty": "No account or operational notices.",
         "allAttention": "View all notices",
         "critical": "Critical",
         "warning": "Warning",
@@ -1770,14 +1812,16 @@
         "estimatedCost": "Estimated cost",
         "tokens": "Tokens",
         "callCount": "{{value}} requests",
-        "otherModels": "Other models"
+        "otherModels": "Other models",
+        "unread": "Unread notifications",
+        "checkinFailures": "Failed check-ins today · {{count}} · Review accounts"
       },
       "operations": {
         "serviceOverview": "Downstream service",
         "rolling24h": "Rolling 24 hours · all recorded requests",
         "requests": "Requests",
         "success": "Success rate",
-        "tokens": "Token usage",
+        "tokens": "Effective tokens",
         "cost": "Estimated call cost",
         "recordedRequests": "Open the requests in this window",
         "failures": "{{count}} failed last attempts · inspect attempt logs",
@@ -1785,15 +1829,13 @@
         "requestHint": "Recorded attempts grouped by requestId",
         "requestSuccess": "Last-attempt success rate",
         "requestOutcomeBasis": "Based on each request's last recorded attempt; requests that were never dispatched are not counted.",
-        "attempts": "Attempts",
-        "attemptHint": "All upstream dispatch attempts, including retries",
+        "attempts": "Upstream attempts incl. retries",
         "noCorrelatedRequests": "No request-level records with requestId in this period",
         "requestTrend": "Request volume & reliability",
         "requestTrendTotal": "{{value}} client requests in the displayed period",
         "requestLegacyAttempts": "{{count}} legacy attempts without requestId are excluded from request-level metrics",
-        "tokensHint": "Effective tokens recorded in request logs",
         "costHint": "Estimated usage cost, not revenue",
-        "avgLatency": "Avg latency",
+        "avgLatency": "Avg attempt latency",
         "avgFirstByte": "Avg TTFB",
         "loadError": "Unable to load request data: {{message}}",
         "trend": "Request volume & reliability",
@@ -3069,7 +3111,7 @@
     "accounts": {
       "page": {
         "title": "Account management",
-        "description": "Manage site connections: Session accounts for check-in/balance, API Key accounts for proxy forwarding.",
+        "description": "Connect a site, check its credentials and manage model access.",
         "addButton": "Add account",
         "addDisabledHint": "Add a site first, then create an account",
         "loadError": "Failed to load accounts: {{message}}",
@@ -3084,7 +3126,9 @@
         "deleteTitle": "Delete account",
         "deleteDescription": "Delete account \"{{name}}\"? This action cannot be undone, and associated tokens will be removed.",
         "emptyImport": "Import sites",
-        "toolbarImport": "Import sites"
+        "toolbarImport": "Import sites",
+        "missing": "This account could not be found. Check the link or retry.",
+        "lookupError": "Could not load this account. Retry to check its credentials."
       },
       "bulk": {
         "entityName": "account",
@@ -3105,7 +3149,7 @@
         "editTitle": "Edit account",
         "addTitle": "Add account",
         "editDescription": "Update account credentials and configuration. Empty credential fields will remain unchanged.",
-        "addDescription": "Connect a site account: Session / Password modes for check-in and balance, API Key mode for proxy forwarding.",
+        "addDescription": "Select a site to see which credentials to use.",
         "site": "Site",
         "sitePlaceholder": "Select a site",
         "siteEmpty": "No sites available, please add a site first",
@@ -3120,37 +3164,46 @@
         "statusDisabled": "Disabled",
         "statusExpired": "Expired",
         "checkinEnabled": "Enable check-in",
-        "checkinEnabledHint": "Daily automatic check-in to maintain balance",
+        "checkinEnabledHint": "Include this account in scheduled check-ins. Saving only reads the status.",
         "unitCost": "Unit cost (optional)",
         "proxyUrl": "Proxy URL (optional)",
         "tags": "Tags (optional)",
         "tagsHint": "Separate multiple tags with commas",
         "save": "Save changes",
-        "create": "Add account"
+        "create": "Add account",
+        "modePersonal": "Personal token",
+        "loginRetry": "Check the site, username and password, then retry. If the site requires an interactive challenge, use a personal token.",
+        "saveRetry": "Check the selected site and credential type. Verify the credential or retry saving.",
+        "unconfirmed": "No account ID was returned. Check the account list before trying again."
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
         "accessTokenPlaceholder": "Paste a dashboard access token or cookie",
-        "accessTokenHint": "For New API and AnyRouter, use a personal access token (nap_…). Leave blank when editing to keep the existing credential.",
+        "accessTokenHint": "Use the session credential from the site dashboard.",
         "platformUserId": "User ID (optional)",
         "platformUserIdPlaceholder": "Required by some sites",
         "refreshToken": "Refresh Token (Sub2API optional)",
         "refreshTokenPlaceholder": "Leave empty to keep the existing refresh token",
         "tokenExpiresAt": "Token expiry timestamp (ms, optional)",
-        "tokenExpiresAtPlaceholder": "Millisecond timestamp"
+        "tokenExpiresAtPlaceholder": "Millisecond timestamp",
+        "personalToken": "Personal access token",
+        "personalPlaceholder": "Paste a dashboard token (nap_…)",
+        "personalHint": "Use a dashboard token (nap_…) with profile:read for identity, wallet:read for status and wallet:write to check in."
       },
       "formApiKey": {
         "apiKey": "API Key",
         "apiKeyPlaceholder": "Paste the site's API Key (sk-...)",
         "skipModelFetch": "Skip model fetch",
-        "skipModelFetchHint": "Do not verify the Key's available models (quick add)"
+        "skipModelFetchHint": "Do not verify the Key's available models (quick add)",
+        "hint": "For model requests only. An API key cannot sign in or check in."
       },
       "formPassword": {
         "username": "Username",
         "usernamePlaceholder": "Site login username",
         "password": "Password",
         "passwordPlaceholder": "Site login password",
-        "hint": "Sign in with username and password; the session token is fetched and bound automatically."
+        "hint": "The password is stored encrypted for sign-in. New accounts start with check-in enabled. Reconnecting keeps the existing setting.",
+        "anyRouterHint": "Sign in to obtain a personal token. Your password is stored encrypted for future sign-ins. Reconnecting keeps your check-in setting. If an interactive challenge appears, use a personal token instead."
       },
       "columns": {
         "healthHealthy": "Healthy",
@@ -3207,20 +3260,45 @@
         "lastCheckin": "Last check-in",
         "healthReason": "Health detail",
         "refreshBalance": "Refresh balance",
-        "configureRoutes": "Next: configure routes"
+        "configureRoutes": "Next: configure routes",
+        "editCredentials": "Edit credentials"
       },
       "created": {
         "title": "Account added",
-        "description": "Next step: configure routes for this account to make it usable.",
         "action": "Configure routes"
       },
-      "tokenSync": {
-        "syncedDescription_one": "{{count}} upstream token synced. Next step: configure routes for this account to make it usable.",
-        "syncedDescription_other": "{{count}} upstream tokens synced. Next step: configure routes for this account to make it usable.",
-        "emptyDescription": "No upstream tokens were found for this account yet. Next step: configure routes for this account to make it usable.",
-        "partialTitle": "Account added, but token sync failed",
-        "loginPartialTitle": "Account bound, but token sync failed",
-        "partialDescription": "{{message}} The account is saved; you can retry the sync from its token panel."
+      "setup": {
+        "description": "Results at setup. No check-in or model request was submitted.",
+        "identity": "Site identity",
+        "verified": "Verified",
+        "apiKey": "API key only",
+        "read": "Check-in status",
+        "write": "Check-in submission",
+        "unverified": "Not verified",
+        "confirmed": "Read successfully. Already checked in today.",
+        "due": "Read successfully. Not checked in today.",
+        "pending": "An earlier submission awaits confirmation. Check its status before retrying.",
+        "auth": "Access denied. Check the login and wallet:read permission.",
+        "failed": "Previous check-in failed. Review the check-in details.",
+        "manual": "Manual verification required on the site.",
+        "running": "In progress. Check the status later.",
+        "disabled": "Account or site disabled",
+        "unsupported": "Not supported",
+        "legacy": "This site has no status check.",
+        "unknown": "Unknown",
+        "sync": "API key sync",
+        "synced_one": "Synced {{count}} key",
+        "synced_other": "Synced {{count}} keys",
+        "empty": "No upstream keys found. Add a key in account details.",
+        "syncFailed": "Sync failed. Check key permissions and retry in account details.",
+        "skipped": "Skipped",
+        "inventory": "Model list",
+        "listed_one": "Found {{count}} model",
+        "listed_other": "Found {{count}} models",
+        "discoveryFailed": "Refresh failed. Retry in account details.",
+        "call": "Model calls",
+        "viewCheckin": "View check-in status",
+        "manage": "Manage account and keys"
       },
       "toast": {
         "updated": "Account updated",
@@ -3249,14 +3327,20 @@
         "accessTokenRequired": "Please enter the Access Token / Cookie",
         "apiKeyRequired": "Please enter the API Key",
         "usernameRequired": "Please enter the site username",
-        "passwordRequired": "Please enter the site password"
+        "passwordRequired": "Please enter the site password",
+        "positiveInteger": "Enter a positive whole number"
       },
       "verify": {
         "button": "Verify",
-        "verified": "Verified — {{tokenType}} ({{modelCount}} models)",
+        "verified": "Verified the site account identity. Check-in access is still unknown.",
         "failed": "Verification failed",
         "siteRequired": "Select a site first",
-        "tokenRequired": "Enter a credential to verify"
+        "tokenRequired": "Enter a credential to verify",
+        "keyVerified": "Verified the API key. Model calls remain untested.",
+        "retry": "Retry verification",
+        "retryHint": "Check the site, credential and permissions, then retry.",
+        "switchKey": "This is a model API key. Select API Key.",
+        "switchSession": "Use the session or personal token tab for this credential."
       },
       "tokens": {
         "title": "Access tokens",
@@ -3384,6 +3468,14 @@
         "noKey": "Skip key check",
         "clientIp": "Client IP (optional)",
         "check": "Check call path",
+        "verify": "Verify in client",
+        "draft": "Inputs changed. Check again to see results for this configuration.",
+        "keysError": "Unable to load downstream keys. Key permissions are unknown without a key check.",
+        "invalidKey": "Invalid key ID. Select a key again.",
+        "ipUnchecked": "This key has IP rules. Enter the client IP and check again.",
+        "denied": "Resolve the admission blockers first. Candidates are shown for diagnosis only.",
+        "mapped": "Key policy maps {{model}} to {{mapped}} before routing.",
+        "noKeyMatch": "No match under this key. Check allowed models and routes as well as the route configuration.",
         "adminBoundary": "No downstream key selected: administrator route preview only; request admission is not evaluated.",
         "keyBoundary": "Downstream key selected: read-only admission and candidate evaluation under that key's policy; no upstream request is sent.",
         "error": "Call-path check failed. Please retry.",
@@ -3526,6 +3618,9 @@
         "matchedRoute": "Matched route",
         "noMatch": "No enabled route matched",
         "strategy": "Configured strategy",
+        "withKey": "Check with downstream key",
+        "openChannel": "Channel #{{id}}",
+        "untested": "Upstream availability and request length limits are checked only on a real call.",
         "noSelection": "No candidate was selected; selection probability was not calculated.",
         "protocolUnknown": "Protocol was not specified: candidate eligibility is not fully evaluated.",
         "conversion": "Generation protocol conversion is allowed only within the candidate's configured endpoints and grants.",
@@ -3739,12 +3834,12 @@
     "checkin": {
       "overview": {
         "logs": "Run history",
-        "accounts": "Account status",
+        "accounts": "Accounts",
         "all": "All",
         "attention": "Needs attention",
         "status": {
-          "confirmed": "Checked in today",
-          "due": "Not checked in",
+          "confirmed": "Checked in",
+          "due": "Due",
           "pending": "Unconfirmed",
           "failed": "Failed",
           "auth": "Check credentials",
@@ -3775,34 +3870,48 @@
         "total": "Lifetime check-ins",
         "quota": "Lifetime quota awarded",
         "verified": "Last verified",
-        "coverage": "Dates and quota units come from the upstream. Gaps cover only observed months in the last three months, from account creation through yesterday.",
+        "coverage": "✓ Check-in recorded. Select a date for its quota. × Confirmed gap. Unmarked dates have no data.",
         "noHistory": "No upstream history available.",
-        "missed": "{{count}} missing days",
-        "attempts": "Runs today · {{count}}",
+        "missed": "Missed",
+        "attempts": "Runs today",
         "last": "Last run",
         "retryAt": "Next retry",
         "next": "Expected run",
         "verifyAccount": "Verify {{name}} on {{site}}",
         "verify": "Verify",
         "hint": {
-          "auth": "Check the account identity and the profile:read, wallet:read and wallet:write permissions. Automatic retries are paused.",
-          "manual": "Complete verification on the upstream site, then verify today's record.",
-          "failed": "See the run history for details. Retry failed accounts excludes unconfirmed, blocked and disabled accounts.",
-          "pending": "Submission not confirmed. Automatic retries only read the upstream status."
+          "auth": "Check your account and credential permissions. Automatic retries are paused.",
+          "manualLegacy": "Complete verification and check-in on the site. This integration cannot verify the result.",
+          "manual": "Complete verification and check-in on the site, then verify today’s record.",
+          "pending": "Verification reads today’s record without resubmitting."
         },
-        "history": "Upstream history and permissions",
+        "history": "Rewards",
         "operationError": "The response did not confirm the result.",
         "loading": "Loading check-in status",
         "error": "Could not load check-in status",
         "retry": "Retry failed accounts ({{count}})",
-        "policy": "Up to {{max}} automatic runs per day. Transient failures retry after 15 and 60 minutes. Times use your browser’s time zone.",
-        "disabled": "Automatic check-in is off. Manual actions are still available.",
-        "empty": "No matching accounts."
+        "disabled": "Automatic check-in is off. You can still check in manually.",
+        "empty": "No matching accounts.",
+        "today": "Today's check-ins",
+        "schedule": "Next run {{time}}",
+        "clock": "Times in {{zone}}",
+        "clearAccount": "Account #{{id}} · Show all",
+        "missing": "Account #{{id}} was not found.",
+        "failedRound": "Failed in this run",
+        "submit": "Check in now",
+        "retryOne": "Retry",
+        "viewReason": "View reason",
+        "update": "Update credentials",
+        "rewards": "View rewards",
+        "failure": "Latest failure",
+        "unknownReason": "Reason unknown",
+        "previous": "Previous month with records",
+        "following": "Next month with records",
+        "runScope": "This runs every active account with check-in enabled, including accounts already checked in today or awaiting manual action. To retry only failures, cancel and choose Retry failed accounts.",
+        "openSite": "Open site"
       },
       "page": {
-        "title": "Check-in records",
-        "description": "View check-in execution logs and failure reasons; supports manual single-account or all-account check-in.",
-        "manualCheckin": "Manual check-in",
+        "title": "Check-ins",
         "manageAccounts": "Manage accounts",
         "runAll": "Run all check-ins",
         "loadError": "Failed to load check-in records: {{message}}",
@@ -3834,7 +3943,6 @@
         "statusFailed": "Failed",
         "rowActions": "Check-in record actions",
         "viewDetails": "View details",
-        "triggerCheckin": "Trigger check-in",
         "createdAt": "Check-in time",
         "account": "Account",
         "site": "Site",
@@ -3920,13 +4028,6 @@
             "detail": "No specific error type recognized; investigate using the raw message."
           }
         }
-      },
-      "manual": {
-        "title": "Manual check-in",
-        "description": "Select an account that supports check-in to trigger a check-in immediately.",
-        "accountPlaceholder": "Select account",
-        "accountEmpty": "No accounts support check-in",
-        "trigger": "Check in now"
       },
       "toast": {
         "success": "Check-in succeeded",
@@ -4480,7 +4581,7 @@
         "dashboard": "Dashboard",
         "sites": "Sites",
         "accounts": "Account management",
-        "checkin": "Check-in records",
+        "checkin": "Check-ins",
         "proxyLogs": "Usage logs",
         "siteAnnouncements": "Site Announcements",
         "observability": "Observability",
@@ -4492,7 +4593,7 @@
         "about": "About",
         "priceCompare": "Price Compare",
         "channels": "Channels",
-        "downstreamKeys": "API Keys"
+        "downstreamKeys": "Downstream keys"
       },
       "backToHome": "Back to Home"
     },
@@ -4795,7 +4896,7 @@
       },
       "page": {
         "title": "Channels",
-        "description": "Channels generated from sites, accounts, tokens, and OAuth accounts, with read-only route health.",
+        "description": "Manage direct providers and inspect routing for site and OAuth accounts.",
         "loadError": "Failed to load channels: {{message}}"
       },
       "empty": {
@@ -5243,6 +5344,17 @@
           "conversation": "Conversation conversion order",
           "video": "Video format order"
         }
+      },
+      "connect": {
+        "title": "Add upstream",
+        "description": "Choose how to connect your provider.",
+        "direct": "Provider API key",
+        "directHint": "Connect a provider endpoint and select its models.",
+        "account": "Site account",
+        "accountHint": "Use a password or personal token for balance and check-in.",
+        "oauth": "OAuth",
+        "oauthHint": "Authorize a supported provider in your browser.",
+        "missing": "This upstream is no longer available."
       }
     },
     "probeHealth": {
@@ -5328,7 +5440,15 @@
         "invalidResponsesResponse": "The gateway did not return a valid Responses API response with assistant text. Check the gateway URL, reverse proxy, and key logs.",
         "invalidMessagesResponse": "The gateway did not return a valid Anthropic Messages response with assistant text. Check the gateway URL, reverse proxy, and key logs.",
         "timeout": "Request timed out or network error",
-        "viewLogs": "View this key's logs"
+        "viewLogs": "View this key's logs",
+        "selected": "Verify {{model}} with this key. Unlocking only opens the setup. You choose when to send a request.",
+        "keyUnavailable": "This key is missing or disabled. Select an active key to test.",
+        "missingModel": "{{model}} is not in this key’s model list. Check routing or select another model.",
+        "viewRequest": "Find this request in logs",
+        "example": "Try from your terminal",
+        "exampleHint": "Set METAPI_API_KEY in your shell. Running this command uses quota.",
+        "copyExample": "Copy cURL example",
+        "copied": "Example copied without the key."
       },
       "toast": {
         "keyCopied": "API key copied",
@@ -5421,8 +5541,8 @@
         "review": "Review migrated key"
       },
       "page": {
-        "title": "API Keys",
-        "description": "Issue and manage API keys for calling the LLM."
+        "title": "Downstream keys",
+        "description": "Issue client keys, check access and verify a model call."
       }
     },
     "stringMapEditor": {

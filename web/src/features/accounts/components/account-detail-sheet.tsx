@@ -43,6 +43,7 @@ interface AccountDetailSheetProps {
   account: Account | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  onEdit?: (account: Account) => void
 }
 
 function checkinLabel(account: Account) {
@@ -57,17 +58,17 @@ export function AccountDetailSheet({
   account,
   open,
   onOpenChange,
+  onEdit,
 }: AccountDetailSheetProps) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const refreshMutation = useRefreshAccount()
   const locale = toBcp47(i18n.language || 'en')
 
-  // Dirty state of the embedded token form (reported by TokensPanel). Both
-  // the sheet close and the "configure routes" CTA confirm before discarding.
+  // The sheet close, credential repair and route actions all respect unsaved
+  // token edits reported by TokensPanel.
   const [tokensFormDirty, setTokensFormDirty] = useState(false)
-  const [confirmNavigateOpen, setConfirmNavigateOpen] = useState(false)
-  const [routeTokenId, setRouteTokenId] = useState<number | undefined>()
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null)
 
   const { handleOpenChange: guardedOpenChange, guard: dirtyCloseGuard } =
     useDirtyDialogClose({
@@ -97,14 +98,15 @@ export function AccountDetailSheet({
     onOpenChange(false)
   }
 
-  const handleConfigureRoutes = (tokenId?: number) => {
-    setRouteTokenId(tokenId)
+  const leaveDetails = (action: () => void) => {
     if (tokensFormDirty) {
-      setConfirmNavigateOpen(true)
+      setPendingAction(() => action)
       return
     }
-    navigateToTokenRoutes(tokenId)
+    action()
   }
+  const handleConfigureRoutes = (tokenId?: number) =>
+    leaveDetails(() => navigateToTokenRoutes(tokenId))
 
   const handleRefresh = async () => {
     try {
@@ -250,7 +252,21 @@ export function AccountDetailSheet({
             </div>
           )}
 
-          <div className='flex justify-end'>
+          <div className='flex flex-wrap justify-end gap-2'>
+            {onEdit && (
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() =>
+                  leaveDetails(() => {
+                    onOpenChange(false)
+                    onEdit(account)
+                  })
+                }
+              >
+                {t('accounts.detail.editCredentials')}
+              </Button>
+            )}
             <Button
               variant='outline'
               size='sm'
@@ -292,18 +308,18 @@ export function AccountDetailSheet({
         {dirtyCloseGuard}
 
         <ConfirmDialog
-          open={confirmNavigateOpen}
+          open={pendingAction !== null}
           title={t('settings.common.unsavedTitle')}
           description={t('settings.common.unsavedDescription')}
           confirmLabel={t('settings.common.discardChanges')}
           cancelLabel={t('settings.common.keepEditing')}
           destructive
           onConfirm={() => {
-            setConfirmNavigateOpen(false)
+            setPendingAction(null)
             setTokensFormDirty(false)
-            navigateToTokenRoutes(routeTokenId)
+            pendingAction?.()
           }}
-          onCancel={() => setConfirmNavigateOpen(false)}
+          onCancel={() => setPendingAction(null)}
         />
       </SheetContent>
     </Sheet>

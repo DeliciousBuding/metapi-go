@@ -446,7 +446,10 @@
       "viewsLabel": "日志视图",
       "viewHelp": "记录口径说明",
       "historyHint": "尝试记录不代表请求终态。未关联的历史记录，其请求结果未知。",
-      "backToRequests": "返回使用日志",
+      "backToRequests": "查看请求结果",
+      "attemptDetail": "查看尝试详情",
+      "unlinked": "本次尝试未关联网关请求，请求结果未知。",
+      "missingAttempt": "此请求的记录中没有找到所选尝试。",
       "observedHint": "完成率按网关记录的协议处理结果统计。",
       "detailTitle": "请求详情",
       "copyId": "复制内部请求 ID",
@@ -470,9 +473,10 @@
       "wsTurn": "WebSocket 轮次",
       "attempts": "尝试次数",
       "attemptsTitle": "上游尝试（{{count}}）",
-      "attemptsHint": "每次尝试独立保留用量和估算费用，失败尝试也可能计费。缺失值保持未知；这些不是额外的客户端请求。",
+      "attemptsHint": "重试属于同一次请求。失败的尝试也可能计费。",
       "attempt": "尝试 {{ordinal}}",
-      "noAttempts": "未派发上游。请查看上方请求结果与原因，再检查当前路由配置。",
+      "retryOrdinal": "第 {{ordinal}} 次重试",
+      "noAttempts": "未派发上游。",
       "partialAttempts": "仅可读取 {{expected}} 次尝试中的 {{recorded}} 次，记录不完整。",
       "estimatedCost": "估算费用",
       "openDetail": "打开请求详情",
@@ -481,7 +485,7 @@
       "searchPlaceholder": "搜索模型、请求 ID 或原因…",
       "loadError": "无法加载请求：{{message}}",
       "detailError": "无法加载请求详情：{{message}}",
-      "attemptError": "无法加载尝试计费详情：{{message}}",
+      "attemptError": "无法加载尝试详情：{{message}}",
       "emptyTitle": "暂无模型调用记录",
       "emptyDescription": "尝试调整时间范围，或查看路由配置。普通 API 访问不计入模型调用。",
       "coverage": "模型调用记录起点：{{time}}；更早的数据见历史尝试。",
@@ -509,7 +513,20 @@
         "gateway_failed": "网关失败"
       },
       "reproduceInTester": "在 Model Tester 中复现",
-      "copyAttemptError": "复制尝试错误",
+      "copyDiagnostics": "复制脱敏诊断",
+      "copyHint": "复制结果、状态码、耗时和用量，供提交 Issue 使用。已排除身份标识和错误原文。",
+      "diagnosticsCopied": "已复制脱敏诊断",
+      "diagnosticsFailed": "复制失败，请检查剪贴板权限后重试。",
+      "retryCopy": "重试复制诊断",
+      "guidance": {
+        "completed": "网关观察到协议正常结束，无法确认客户端是否收齐。",
+        "upstream_failed": "展开失败的尝试，检查对应的上游账号或渠道。",
+        "output_interrupted": "输出已开始，但提前中断。重试前请先核对客户端已收到的内容。",
+        "client_cancelled": "客户端取消了请求或断开连接。请检查客户端超时设置和连接日志。",
+        "rejected_no_route": "请检查请求模型和接口当前是否有可用路由。",
+        "rejected_policy": "请核对原因分类、请求限制和下游密钥的准入策略。",
+        "gateway_failed": "可用内部请求 ID 查找对应的网关运行日志。"
+      },
       "prevRecord": "上一条",
       "nextRecord": "下一条",
       "waterfall": {
@@ -547,6 +564,8 @@
       "cliproxyapi": "CLIProxyAPI 管理密钥与代理凭据。"
     },
     "dataTable": {
+      "scrollRegion": "可滚动表格",
+      "staleRows": "下方显示的是上次加载的数据。",
       "summary": "显示第 {{start}}-{{end}} 条，共 {{total}} 条",
       "bulkActions": {
         "announcement": "已选择 {{count}} 个{{entityName}}，批量操作工具栏可用。",
@@ -770,6 +789,16 @@
       }
     },
     "models": {
+      "calls": {
+        "title": "最近调用",
+        "logs": "按模型查使用日志",
+        "modelScope": "以下为该模型在各密钥、各接口的网关记录。",
+        "keyScope": "以下为密钥 #{{id}} 调用该模型的网关记录，涵盖各接口。",
+        "latest": "最近一次",
+        "issue": "最近失败或拒绝",
+        "error": "无法读取调用记录。",
+        "none": "最近 {{limit}} 条搜索结果中没有同名模型的调用记录，当前可用性未知。"
+      },
       "supply": {
         "title": "供给来源",
         "description": "展示供给记录与路由绑定；实际调用还取决于协议、运行状态和下游密钥权限。",
@@ -785,6 +814,8 @@
         "configured": "已配置供给，尚不能据此判断推理验证结果。",
         "availability": "已有可用性记录，可能来自模型发现或手动配置。",
         "observed": "历史请求：成功 {{success}} · 失败 {{failure}}",
+        "openAccount": "账号 #{{id}}",
+        "openUpstream": "上游 #{{id}}",
         "routeBinding": "已配置路由绑定",
         "routeDisabled": "路由已禁用",
         "groupDisabled": "分组已禁用",
@@ -826,7 +857,7 @@
         "outputPrice": "输出 ${{price}}/M",
         "unknownUser": "未知用户",
         "availableAccounts": "可用账号",
-        "openTester": "打开测试器",
+        "openTester": "渠道诊断",
         "copyName": "复制模型名"
       },
       "columns": {
@@ -881,6 +912,13 @@
       }
     },
     "modelTester": {
+      "followUp": {
+        "unlisted": "模型清单中没有 {{model}}。发送前请选定上游模型。",
+        "alias": "渠道诊断将直接发送 {{model}}。使用日志和路由检查仍按客户端名称 {{publicModel}} 查询。",
+        "output": "渠道返回了内容。请检查下游密钥权限，再用客户端确认调用结果。",
+        "inconclusive": "未获得可用响应。请检查渠道详情和请求的模型名，再重试。",
+        "inspect": "检查路由和密钥权限"
+      },
       "form": {
         "model": "模型",
         "modelLoading": "加载模型中…",
@@ -1516,7 +1554,7 @@
       "sections": {
         "overview": {
           "title": "概览",
-          "description": "下游请求表现、上游可靠性与调用成本。"
+          "description": "待处理事项、模型调用与费用。"
         },
         "traffic": {
           "title": "收支",
@@ -1560,7 +1598,6 @@
           "title": "定时任务",
           "description": "后台任务健康（签到、余额刷新与日志清理）。",
           "editSchedule": "编辑调度",
-          "viewCheckinLogs": "查看签到记录",
           "jobLabels": {
             "checkin": "签到",
             "balance-refresh": "余额刷新",
@@ -1593,33 +1630,40 @@
           "runSuccess": "完成",
           "runFailed": "失败",
           "runTargets": "{{count}} 个目标",
-          "runCounts": "成功 {{success}} / 失败 {{failed}} / 不确定 {{inconclusive}} / 跳过 {{skipped}}"
+          "runCounts": "成功 {{success}} / 失败 {{failed}} / 不确定 {{inconclusive}} / 跳过 {{skipped}}",
+          "reviewCheckin": "查看待处理账号"
         }
       },
       "onboarding": {
-        "title": "欢迎使用 Metapi",
-        "description": "接入上游、配置公共模型路由、发下游 Key。清单仅表示配置已创建，不代表实际调用已验证。",
-        "createAccount": "添加账号",
+        "title": "完成首次模型调用",
+        "connectUpstream": "接入上游",
         "createRoute": "添加路由",
         "createKey": "签发密钥",
-        "stepDone": "已配置",
-        "stepPending": "待完成",
+        "verifyCall": "用密钥验证",
+        "configured": "已配置 · {{value}}",
+        "stepPending": "待配置",
+        "pending": "暂无完成记录",
+        "unknown": "调用结果未知",
+        "historyError": "无法核对历史调用。{{message}}",
+        "inventoryError": "无法加载配置进度。{{message}}",
         "steps": {
           "upstreams": {
             "title": "上游连接",
-            "hint": "可使用直接 API Key、站点账号或 OAuth；站点账号不是必选项。"
+            "hint": "选择直连 API 密钥、站点账号或 OAuth 接入上游。"
           },
           "routes": {
-            "title": "路由",
-            "hint": "配置客户端填写的模型名及其上游候选。"
+            "title": "模型路由",
+            "hint": "为客户端使用的模型名选择上游。"
           },
           "keys": {
-            "title": "密钥",
-            "hint": "签发下游 API 密钥，客户端用它调用 /v1。"
+            "title": "下游密钥",
+            "hint": "签发一把供客户端调用网关的 API 密钥。"
+          },
+          "verify": {
+            "title": "下游调用验证",
+            "hint": "参考示例从客户端调用模型，以网关记录的已完成请求为准。"
           }
-        },
-        "connectUpstream": "接入上游",
-        "sendFirstTest": "发送首次测试请求"
+        }
       },
       "traffic": {
         "loadError": "加载收支数据失败。",
@@ -1741,8 +1785,6 @@
       },
       "overviewInsights": {
         "attentionTitle": "待处理事项",
-        "attentionDescription": "当前账户、余额与运行通知",
-        "attentionEmpty": "暂无账户或运行通知。",
         "allAttention": "查看全部事项",
         "critical": "紧急",
         "warning": "注意",
@@ -1770,14 +1812,16 @@
         "estimatedCost": "估算成本",
         "tokens": "Token 数",
         "callCount": "{{value}} 次请求",
-        "otherModels": "其他模型"
+        "otherModels": "其他模型",
+        "unread": "未读通知",
+        "checkinFailures": "今日签到失败 {{count}} 次，查看待处理账号"
       },
       "operations": {
         "serviceOverview": "下游服务表现",
         "rolling24h": "最近 24 小时 · 全部已记录请求",
         "requests": "请求数",
         "success": "成功率",
-        "tokens": "Token 用量",
+        "tokens": "有效 Token",
         "cost": "估算调用成本",
         "recordedRequests": "查看这一时段的全部请求",
         "failures": "末次尝试失败 {{count}} 次 · 查看尝试日志",
@@ -1785,16 +1829,14 @@
         "requestHint": "按 requestId 归组的已记录尝试",
         "requestSuccess": "末次尝试成功率",
         "requestOutcomeBasis": "按每个请求最后一次已记录尝试统计，未派发的请求不计入。",
-        "attempts": "尝试数",
-        "attemptHint": "全部上游派发尝试（含重试）",
+        "attempts": "上游尝试（含重试）",
         "noCorrelatedRequests": "这一时段没有可关联的请求级记录",
         "requestTrend": "请求级调用量与成功率",
         "requestTrendTotal": "图示时段共 {{value}} 个客户端请求",
         "requestLegacyAttempts": "另有 {{count}} 条旧尝试缺少 requestId，未计入请求级统计",
-        "tokensHint": "按请求日志记录的有效 Token 汇总",
         "costHint": "调用费用估算，不代表营收",
-        "avgLatency": "平均延迟",
-        "avgFirstByte": "平均首字延迟",
+        "avgLatency": "平均尝试耗时",
+        "avgFirstByte": "平均首字节耗时",
         "loadError": "请求数据加载失败：{{message}}",
         "trend": "调用量与成功率趋势",
         "trendScope": "最近 7 个 UTC 自然日 · 含今天",
@@ -3069,7 +3111,7 @@
     "accounts": {
       "page": {
         "title": "账号管理",
-        "description": "管理站点连接：Session 账号用于签到/余额，API Key 账号用于代理转发。",
+        "description": "接入站点账号，核对凭据，管理模型访问。",
         "addButton": "添加账号",
         "addDisabledHint": "请先添加站点，再创建账号",
         "loadError": "加载账号失败：{{message}}",
@@ -3084,7 +3126,9 @@
         "deleteTitle": "删除账号",
         "deleteDescription": "确定删除账号「{{name}}」？该操作不可撤销，相关令牌将一并清除。",
         "emptyImport": "导入站点",
-        "toolbarImport": "导入站点"
+        "toolbarImport": "导入站点",
+        "missing": "未找到这个账号，请检查链接或重试。",
+        "lookupError": "无法读取这个账号。请重试后检查凭据。"
       },
       "bulk": {
         "entityName": "账号",
@@ -3105,14 +3149,14 @@
         "editTitle": "编辑账号",
         "addTitle": "添加账号",
         "editDescription": "更新账号凭证与配置。留空的凭证字段将保持不变。",
-        "addDescription": "连接一个站点账号：Session / 密码登录模式用于签到与余额，API Key 模式用于代理转发。",
+        "addDescription": "选择站点后，按用途填写凭据。",
         "site": "站点",
         "sitePlaceholder": "选择站点",
         "siteEmpty": "暂无站点，请先添加站点",
         "credentialMode": "凭证模式",
         "modeSession": "Session",
         "modeApiKey": "API Key",
-        "modePassword": "Password",
+        "modePassword": "密码登录",
         "connectionName": "连接名称（可选）",
         "connectionNamePlaceholder": "留空则使用站点用户名",
         "status": "状态",
@@ -3120,37 +3164,46 @@
         "statusDisabled": "停用",
         "statusExpired": "已过期",
         "checkinEnabled": "启用签到",
-        "checkinEnabledHint": "每日自动签到维护余额",
+        "checkinEnabledHint": "将此账号加入定时签到。保存时只读取签到状态。",
         "unitCost": "单位成本（可选）",
         "proxyUrl": "代理地址（可选）",
         "tags": "标签（可选）",
         "tagsHint": "逗号分隔多个标签",
         "save": "保存修改",
-        "create": "添加账号"
+        "create": "添加账号",
+        "modePersonal": "个人令牌",
+        "loginRetry": "请确认站点、用户名和密码后重试。若站点要求交互验证，可改用个人令牌。",
+        "saveRetry": "请核对站点和凭据类型，可以先验证凭据或重新保存。",
+        "unconfirmed": "未收到账号 ID，请先检查账号列表，再决定是否重试。"
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
         "accessTokenPlaceholder": "粘贴面板访问令牌或 Cookie",
-        "accessTokenHint": "New API 和 AnyRouter 可填个人访问令牌（nap_…）。编辑时留空可保留原凭证。",
+        "accessTokenHint": "填写站点控制台的会话凭据。",
         "platformUserId": "用户 ID（可选）",
         "platformUserIdPlaceholder": "部分站点需要",
         "refreshToken": "Refresh Token（Sub2API 可选）",
         "refreshTokenPlaceholder": "留空将保持原有 refresh token",
         "tokenExpiresAt": "Token 过期时间戳（ms，可选）",
-        "tokenExpiresAtPlaceholder": "毫秒时间戳"
+        "tokenExpiresAtPlaceholder": "毫秒时间戳",
+        "personalToken": "个人访问令牌",
+        "personalPlaceholder": "粘贴控制台个人令牌（nap_…）",
+        "personalHint": "控制台个人令牌（nap_…）需要 profile:read 核对身份、wallet:read 读取签到状态、wallet:write 提交签到。"
       },
       "formApiKey": {
         "apiKey": "API Key",
         "apiKeyPlaceholder": "粘贴站点的 API Key（sk-...）",
         "skipModelFetch": "跳过模型获取",
-        "skipModelFetchHint": "不验证 Key 的可用模型（快速添加）"
+        "skipModelFetchHint": "不验证 Key 的可用模型（快速添加）",
+        "hint": "用于转发模型请求。API Key 无法登录控制台或签到。"
       },
       "formPassword": {
         "username": "用户名",
         "usernamePlaceholder": "站点登录用户名",
         "password": "密码",
         "passwordPlaceholder": "站点登录密码",
-        "hint": "使用用户名和密码登录站点，系统会自动获取并绑定会话 Token。"
+        "hint": "密码加密保存，用于重新登录。新账号默认开启签到，重新绑定保留原设置。",
+        "anyRouterHint": "登录获取个人令牌，密码加密保存。新账号默认开启签到，重新绑定保留原设置。遇到交互验证时，请使用个人令牌。"
       },
       "columns": {
         "healthHealthy": "健康",
@@ -3207,20 +3260,45 @@
         "lastCheckin": "最近签到",
         "healthReason": "健康详情",
         "refreshBalance": "刷新余额",
-        "configureRoutes": "下一步：配置路由"
+        "configureRoutes": "下一步：配置路由",
+        "editCredentials": "修复凭据"
       },
       "created": {
         "title": "账号已添加",
-        "description": "下一步：为这个账号配置路由，让它真正可用。",
         "action": "配置路由"
       },
-      "tokenSync": {
-        "syncedDescription_one": "已从上游同步 {{count}} 个令牌。下一步：为这个账号配置路由，让它真正可用。",
-        "syncedDescription_other": "已从上游同步 {{count}} 个令牌。下一步：为这个账号配置路由，让它真正可用。",
-        "emptyDescription": "暂未发现该账号的上游令牌。下一步：为这个账号配置路由，让它真正可用。",
-        "partialTitle": "账号已添加，但令牌同步失败",
-        "loginPartialTitle": "账号已绑定，但令牌同步失败",
-        "partialDescription": "{{message}} 账号已保存，可在其令牌面板重试同步。"
+      "setup": {
+        "description": "以下是接入时的检查结果。本次未提交签到，也未发起模型调用。",
+        "identity": "站点身份",
+        "verified": "已核验",
+        "apiKey": "仅保存模型密钥",
+        "read": "签到状态读取",
+        "write": "签到提交权限",
+        "unverified": "尚未核验",
+        "confirmed": "已读取，今天已签到。",
+        "due": "已读取，今天尚未签到。",
+        "pending": "上次提交待确认，请先核对状态再重试。",
+        "auth": "读取受限，请检查登录凭据和 wallet:read 权限。",
+        "failed": "上次签到失败，请查看签到详情。",
+        "manual": "需前往站点手动验证。",
+        "running": "处理中，请稍后查看。",
+        "disabled": "账号或站点已停用",
+        "unsupported": "不支持",
+        "legacy": "此站点不提供独立的状态读取。",
+        "unknown": "未知",
+        "sync": "API Key 同步",
+        "synced_one": "已同步 {{count}} 个密钥",
+        "synced_other": "已同步 {{count}} 个密钥",
+        "empty": "未发现上游密钥，可到账号详情添加。",
+        "syncFailed": "同步失败，请检查密钥权限并在账号详情重试。",
+        "skipped": "已跳过",
+        "inventory": "模型列表",
+        "listed_one": "发现 {{count}} 个模型",
+        "listed_other": "发现 {{count}} 个模型",
+        "discoveryFailed": "刷新失败，可到账号详情重试。",
+        "call": "模型调用",
+        "viewCheckin": "查看签到状态",
+        "manage": "管理账号和密钥"
       },
       "toast": {
         "updated": "账号已更新",
@@ -3249,14 +3327,20 @@
         "accessTokenRequired": "请填写 Access Token / Cookie",
         "apiKeyRequired": "请填写 API Key",
         "usernameRequired": "请填写站点用户名",
-        "passwordRequired": "请填写站点密码"
+        "passwordRequired": "请填写站点密码",
+        "positiveInteger": "请输入正整数"
       },
       "verify": {
         "button": "验证",
-        "verified": "验证通过 — {{tokenType}}（{{modelCount}} 个模型）",
+        "verified": "已核验站点账号身份，签到权限尚未核验。",
         "failed": "验证失败",
         "siteRequired": "请先选择站点",
-        "tokenRequired": "请先输入凭证"
+        "tokenRequired": "请先输入凭证",
+        "keyVerified": "已核验 API Key，尚未测试模型调用。",
+        "retry": "重新验证",
+        "retryHint": "请核对站点、凭据及权限后重试。",
+        "switchKey": "检测到模型密钥，请切换到 API Key。",
+        "switchSession": "请在会话或个人令牌模式下使用此凭据。"
       },
       "tokens": {
         "title": "访问令牌",
@@ -3384,6 +3468,14 @@
         "noKey": "不检查 Key",
         "clientIp": "客户端 IP（可选）",
         "check": "检查调用链",
+        "verify": "用客户端验证",
+        "draft": "输入已变更，请重新检查调用路径。",
+        "keysError": "无法加载下游密钥列表。未检查的密钥权限未知。",
+        "invalidKey": "密钥 ID 无效，请重新选择。",
+        "ipUnchecked": "此密钥有 IP 限制。填入客户端 IP 后重新检查。",
+        "denied": "请先处理准入阻断。下方候选仅供排查。",
+        "mapped": "密钥策略在选路前将 {{model}} 映射为 {{mapped}}。",
+        "noKeyMatch": "此密钥下未匹配路由。请核对密钥允许的模型、路由及路由配置。",
         "adminBoundary": "未选择下游 Key：仅做管理员路由预览，不评估请求准入。",
         "keyBoundary": "已选择下游 Key：只读评估准入链与该 Key 权限下的候选，不发送上游请求。",
         "error": "调用链检查失败，请稍后重试。",
@@ -3526,6 +3618,9 @@
         "matchedRoute": "命中路由",
         "noMatch": "未命中启用的路由",
         "strategy": "配置的路由策略",
+        "withKey": "检查下游密钥权限",
+        "openChannel": "渠道 #{{id}}",
+        "untested": "须通过实际请求确认上游可用性和请求长度限制。",
         "noSelection": "本次没有选择候选，也没有计算选择概率。",
         "protocolUnknown": "未指定协议，候选资格尚未完整评估。",
         "conversion": "生成协议可在候选已配置的端点与授权范围内自动转换。",
@@ -3739,12 +3834,12 @@
     "checkin": {
       "overview": {
         "logs": "执行记录",
-        "accounts": "账号签到",
+        "accounts": "签到账号",
         "all": "全部",
         "attention": "待处理",
         "status": {
           "confirmed": "今日已签",
-          "due": "今日未签",
+          "due": "待签到",
           "pending": "待确认",
           "failed": "签到失败",
           "auth": "检查凭据",
@@ -3775,34 +3870,48 @@
         "total": "累计签到",
         "quota": "累计奖励（额度）",
         "verified": "上次核验",
-        "coverage": "按上游日期展示最近三个月已读取的记录。仅检查添加账号后、今天之前的漏签，奖励使用上游原始额度。",
+        "coverage": "✓ 已签，选择日期查看奖励额度。× 为已核实的漏签，未标记日期无可用记录。",
         "noHistory": "暂无可核对的上游记录。",
-        "missed": "缺少 {{count}} 天记录",
-        "attempts": "今日 {{count}} 轮",
+        "missed": "漏签",
+        "attempts": "今日执行次数",
         "last": "上次执行",
         "retryAt": "下次重试",
         "next": "预计执行",
         "verifyAccount": "核验 {{site}} 的 {{name}}",
         "verify": "核验",
         "hint": {
-          "auth": "请核对账号身份和个人令牌的 profile:read、wallet:read、wallet:write 权限。自动重试已暂停。",
-          "manual": "请到上游站点完成人工验证，再核验今日记录。",
-          "failed": "查看执行记录中的失败原因。仅重试失败账号会排除待确认、需人工处理和已停用的账号。",
-          "pending": "请求已提交，仍需核对上游记录。自动重试只读取状态。"
+          "auth": "请核对账号身份和凭据权限，自动重试已暂停。",
+          "manualLegacy": "请在上游站点完成人工验证和签到。此接口不支持核验。",
+          "manual": "请先在上游站点完成人工验证和签到，再核验今日记录。",
+          "pending": "只核验今日记录，不会重复提交。"
         },
-        "history": "上游记录与权限",
+        "history": "奖励月历",
         "operationError": "响应异常，无法确认结果。",
         "loading": "正在读取签到状态",
         "error": "无法读取签到状态",
-        "retry": "仅重试失败账号（{{count}}）",
-        "policy": "每天最多自动执行 {{max}} 轮。暂时性失败分别在 15、60 分钟后重试。时间按浏览器时区显示。",
+        "retry": "仅重试失败（{{count}}）",
         "disabled": "自动签到已关闭，仍可手动操作。",
-        "empty": "没有符合条件的账号。"
+        "empty": "没有符合条件的账号。",
+        "today": "今日签到概况",
+        "schedule": "下次预计执行 {{time}}",
+        "clock": "执行时间按 {{zone}} 显示",
+        "clearAccount": "账号 #{{id}} · 显示全部",
+        "missing": "找不到账号 #{{id}}。",
+        "failedRound": "本轮失败账号",
+        "submit": "立即签到",
+        "retryOne": "重试",
+        "viewReason": "查看原因",
+        "update": "更新凭据",
+        "rewards": "查看奖励",
+        "failure": "最近失败原因",
+        "unknownReason": "原因未知",
+        "previous": "上个有记录的月份",
+        "following": "下个有记录的月份",
+        "runScope": "将对所有已启用签到的活动账号执行一轮，包括今天已签和需要人工处理的账号。只想重试失败账号时，请取消并选择“仅重试失败”。",
+        "openSite": "前往站点"
       },
       "page": {
-        "title": "签到记录",
-        "description": "查看签到执行日志与失败原因，支持手动触发单账号或全部签到。",
-        "manualCheckin": "手动签到",
+        "title": "签到管理",
         "manageAccounts": "管理账号",
         "runAll": "运行所有签到",
         "loadError": "加载签到记录失败：{{message}}",
@@ -3834,7 +3943,6 @@
         "statusFailed": "失败",
         "rowActions": "签到记录操作",
         "viewDetails": "查看详情",
-        "triggerCheckin": "触发签到",
         "createdAt": "签到时间",
         "account": "账号",
         "site": "站点",
@@ -3920,13 +4028,6 @@
             "detail": "未能识别具体错误类型；请结合原始信息排查。"
           }
         }
-      },
-      "manual": {
-        "title": "手动签到",
-        "description": "选择一个支持签到的账号，立即触发一次签到。",
-        "accountPlaceholder": "选择账号",
-        "accountEmpty": "暂无支持签到的账号",
-        "trigger": "立即签到"
       },
       "toast": {
         "success": "签到成功",
@@ -4480,7 +4581,7 @@
         "dashboard": "仪表盘",
         "sites": "站点",
         "accounts": "账号管理",
-        "checkin": "签到记录",
+        "checkin": "签到管理",
         "proxyLogs": "使用日志",
         "siteAnnouncements": "站点公告",
         "observability": "可观测性",
@@ -4492,7 +4593,7 @@
         "about": "关于",
         "priceCompare": "价格对比",
         "channels": "通道",
-        "downstreamKeys": "API 密钥"
+        "downstreamKeys": "下游密钥"
       },
       "backToHome": "返回首页"
     },
@@ -4795,7 +4896,7 @@
       },
       "page": {
         "title": "通道",
-        "description": "由站点、账号、令牌与 OAuth 账号生成的通道，及其只读路由健康状态。",
+        "description": "管理直连上游，查看站点账号和 OAuth 账号的路由状态。",
         "loadError": "加载通道失败：{{message}}"
       },
       "empty": {
@@ -5243,6 +5344,17 @@
           "conversation": "对话转换顺序",
           "video": "视频格式顺序"
         }
+      },
+      "connect": {
+        "title": "添加上游",
+        "description": "选择你已有的接入方式。",
+        "direct": "供应商 API 密钥",
+        "directHint": "直连模型服务，配置接口和可用模型。",
+        "account": "站点账号",
+        "accountHint": "使用账号密码或个人令牌，管理余额和签到。",
+        "oauth": "OAuth 授权",
+        "oauthHint": "在支持的服务商页面完成授权。",
+        "missing": "找不到该上游连接，请刷新后重试。"
       }
     },
     "probeHealth": {
@@ -5328,7 +5440,15 @@
         "invalidResponsesResponse": "网关未返回包含助手文本的有效 Responses API 响应，请检查网关地址、反向代理与此密钥的日志。",
         "invalidMessagesResponse": "网关未返回包含助手文本的有效 Anthropic Messages 响应，请检查网关地址、反向代理与此密钥的日志。",
         "timeout": "请求超时或网络错误",
-        "viewLogs": "查看此密钥的日志"
+        "viewLogs": "查看此密钥的日志",
+        "selected": "使用此密钥验证 {{model}}。解锁后由你决定是否发送请求。",
+        "keyUnavailable": "该密钥不存在或已停用，请选择可用密钥。",
+        "missingModel": "此密钥的列表里没有 {{model}}。请核对路由与权限，或手动选择其他模型。",
+        "viewRequest": "在日志中查找本次请求",
+        "example": "在终端试用",
+        "exampleHint": "请先在终端设置 METAPI_API_KEY。执行命令会消耗额度。",
+        "copyExample": "复制 cURL 示例",
+        "copied": "已复制示例，不含密钥。"
       },
       "toast": {
         "keyCopied": "API Key 已复制",
@@ -5421,8 +5541,8 @@
         "review": "查看迁入密钥"
       },
       "page": {
-        "title": "API 密钥",
-        "description": "签发并管理用于调用 LLM 的 API 密钥。"
+        "title": "下游密钥",
+        "description": "给客户端签发密钥，检查权限并验证模型调用。"
       }
     },
     "stringMapEditor": {

@@ -11,14 +11,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type { Account } from '@/features/accounts'
+import { useAccounts } from '@/features/accounts'
 
 import type { useCheckinUrlState } from './use-checkin-url-state'
 
 const ACCOUNT_FILTER_ALL = 'all'
 
 export function CheckinFilterBar({
-  accountOptions,
   accountId,
   from,
   to,
@@ -26,7 +25,6 @@ export function CheckinFilterBar({
   hasActiveFilters,
   handleResetFilters,
 }: {
-  accountOptions: Account[]
   accountId?: number
   from: string
   to: string
@@ -35,6 +33,8 @@ export function CheckinFilterBar({
   handleResetFilters: () => void
 }) {
   const { t } = useTranslation()
+  const { data } = useAccounts()
+  const accountOptions = data?.accounts ?? []
   return (
     <div className='flex flex-wrap items-center gap-2'>
       {/* Native datetime controls render in the BROWSER's locale (not

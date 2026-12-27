@@ -18,8 +18,10 @@ import type { AccountFormValues } from '../lib/accounts-schema'
 // and stores autoRelogin config on the account).
 export function PasswordFields({
   form,
+  anyRouter,
 }: {
   form: UseFormReturn<AccountFormValues>
+  anyRouter: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -58,7 +60,13 @@ export function PasswordFields({
                 value={field.value ?? ''}
               />
             </FormControl>
-            <FormDescription>{t('accounts.formPassword.hint')}</FormDescription>
+            <FormDescription>
+              {t(
+                anyRouter
+                  ? 'accounts.formPassword.anyRouterHint'
+                  : 'accounts.formPassword.hint'
+              )}
+            </FormDescription>
             <FormMessage />
           </FormItem>
         )}

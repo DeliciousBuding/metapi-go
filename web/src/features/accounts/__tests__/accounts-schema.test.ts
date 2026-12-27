@@ -367,6 +367,16 @@ describe('transformAccountToFormValues', () => {
     expect(form.proxyUrl).toBe('http://proxy.example')
   })
 
+  it('keeps the saved discovery setting when editing an API key', () => {
+    const form = transformAccountToFormValues(
+      sampleAccount({
+        credentialMode: 'apikey',
+        extraConfig: '{"skipModelFetch":true}',
+      })
+    )
+    expect(form.skipModelFetch).toBe(true)
+  })
+
   it('returns an empty proxyUrl when extraConfig is not JSON', () => {
     const form = transformAccountToFormValues(
       sampleAccount({ extraConfig: 'not-json' })

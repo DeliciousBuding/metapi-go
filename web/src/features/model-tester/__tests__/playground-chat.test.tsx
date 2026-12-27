@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from '@tanstack/react-router'
+import {
   cleanup,
   fireEvent,
   render,
@@ -18,11 +24,13 @@ const network = vi.hoisted(() => ({ testChatSync: vi.fn() }))
 const searchState = vi.hoisted(() => ({
   value: { model: 'test-model' } as {
     model?: string
+    publicModel?: string
     targetFormat?: 'openai' | 'claude' | 'responses' | 'gemini'
     channelId?: number
   },
 }))
-vi.mock('@tanstack/react-router', () => ({
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   useSearch: () => searchState.value,
 }))
 vi.mock('@/lib/api', () => ({ api: { testChatSync: network.testChatSync } }))
@@ -94,10 +102,16 @@ function success(content: string) {
 }
 
 async function openChat(selectChannel = true) {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ['/model-tester'] }),
+  })
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ModelTesterPage />
-    </QueryClientProvider>
+    <RouterContextProvider router={router}>
+      <QueryClientProvider client={new QueryClient()}>
+        <ModelTesterPage />
+      </QueryClientProvider>
+    </RouterContextProvider>
   )
   if (!selectChannel) return screen.getByRole('textbox', { name: 'Prompt' })
   fireEvent.click(screen.getByRole('button', { name: 'Chat settings' }))
@@ -118,6 +132,41 @@ async function openChat(selectChannel = true) {
 }
 
 describe('chat playground', () => {
+  it('probes the channel model only on submit and keeps the public alias out of the request body', async () => {
+    searchState.value = {
+      model: 'test-model',
+      publicModel: 'client/alias',
+      targetFormat: 'responses',
+      channelId: 1,
+    }
+    network.testChatSync.mockResolvedValue(success('probe output'))
+    const prompt = await openChat(false)
+    expect(
+      await screen.findByText(/The probe sends test-model directly/)
+    ).toBeVisible()
+    expect(network.testChatSync).not.toHaveBeenCalled()
+    fireEvent.change(prompt, { target: { value: 'sample' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    const link = await screen.findByRole('link', {
+      name: 'Check routing and key access',
+    })
+    expect(link).toHaveAttribute(
+      'href',
+      '/token-routes?workspaceModel=client%2Falias&workspaceEndpoint=%2Fv1%2Fresponses'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Search usage logs' })
+    ).toHaveAttribute('href', '/proxy-logs?q=client%2Falias')
+    expect(network.testChatSync).toHaveBeenCalledOnce()
+    expect(network.testChatSync.mock.calls[0][0]).toMatchObject({
+      model: 'test-model',
+      targetFormat: 'responses',
+      channelId: 1,
+    })
+    expect(network.testChatSync.mock.calls[0][0]).not.toHaveProperty(
+      'publicModel'
+    )
+  })
   it('explains the diagnosis boundary before and after a response', async () => {
     network.testChatSync.mockResolvedValue(success('diagnostic response'))
     const prompt = await openChat()
@@ -227,9 +276,25 @@ describe('chat playground', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Upstream unavailable'
     )
+    expect(screen.getByText(/No usable response/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Channel #1' })).toHaveAttribute(
+      'href',
+      '/channels?channelId=1'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Check routing and key access' })
+    ).toHaveAttribute(
+      'href',
+      '/token-routes?workspaceModel=test-model&workspaceEndpoint=%2Fv1%2Fchat%2Fcompletions'
+    )
     expect(prompt).toHaveValue('Retry me')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await screen.findByText('Recovered')
+    expect(screen.getByText(/A channel returned output/)).toBeVisible()
+    expect(screen.queryByText(/No usable response/)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Search usage logs' })
+    ).toHaveAttribute('href', '/proxy-logs?q=test-model')
     expect(network.testChatSync.mock.calls[1][0].messages).toEqual([
       { role: 'user', content: 'Retry me' },
     ])

@@ -14,6 +14,7 @@ import {
 import { useDelayedSpin } from '@/hooks/use-quiet-refresh'
 import { api, type OverviewPeriod } from '@/lib/api'
 import { formatCurrency, formatInt } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import { AnnouncementBanner } from '../../components/announcement-banner'
 import { OnboardingChecklist } from '../../components/onboarding-checklist'
@@ -79,30 +80,59 @@ export function OverviewSection() {
   const hasRefreshError = Boolean(report.isError || snapshot.isError)
   const data = snapshot.data
   const accounts = data?.totalAccounts ?? data?.accountCount
+  const results = report.data
+  const gateway = results?.gatewayRequestSummary
+  const requestCount =
+    gateway?.totalCount ?? results?.requestSummary?.totalCount
+  const noTraffic =
+    !report.isError && results?.summary?.totalCount === 0 && requestCount === 0
+  const unconfigured =
+    noTraffic &&
+    accounts === 0 &&
+    data?.upstreamChannelCount === 0 &&
+    !gateway?.coverageStartedAt
+  const showTrend = !report.isError && (requestCount ?? 0) > 0
+  const showAttempts =
+    !report.isError && (results?.summary?.totalCount ?? 0) > 0
   return (
     <div className='flex flex-col gap-4'>
-      <AnnouncementBanner />
-      <OnboardingChecklist
-        siteCount={data?.siteCount ?? undefined}
-        accountCount={accounts ?? undefined}
-        upstreamChannelCount={data?.upstreamChannelCount ?? undefined}
+      <AttentionPanel
+        checkinFailures={
+          snapshot.isError ? undefined : data?.todayCheckin?.failed
+        }
       />
+      <QueryErrorBanner
+        error={snapshot.error}
+        messageKey='dashboard.overview.error.snapshotLoad'
+        onRetry={() => void snapshot.refetch()}
+        isRetrying={snapshot.isFetching}
+      />
+      {results && data && !hasRefreshError && (
+        <OnboardingChecklist
+          report={results}
+          accountCount={accounts ?? undefined}
+          upstreamChannelCount={data.upstreamChannelCount ?? undefined}
+        />
+      )}
+      <AnnouncementBanner />
       <div className='flex min-w-0 flex-wrap items-center gap-2'>
-        <SegmentedControl
-          aria-label={t('dashboard.operations.rangeLabel')}
-          className='grid min-w-0 flex-1 grid-cols-4 sm:inline-flex sm:flex-none'
-        >
-          {PERIODS.map((value) => (
-            <SegmentedControlItem
-              key={value}
-              active={period === value}
-              onClick={() => selectPeriod(value)}
-              className='h-auto min-w-0 shrink px-1.5 whitespace-normal sm:px-3 sm:whitespace-nowrap'
-            >
-              {t(`dashboard.operations.period.${value}`)}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        {!unconfigured && (
+          <SegmentedControl
+            aria-label={t('dashboard.operations.rangeLabel')}
+            className='grid min-w-0 flex-1 grid-cols-4 sm:inline-flex sm:flex-none'
+          >
+            {PERIODS.map((value) => (
+              <SegmentedControlItem
+                key={value}
+                active={period === value}
+                onClick={() => selectPeriod(value)}
+                className='h-auto min-w-0 shrink px-1.5 whitespace-normal sm:px-3 sm:whitespace-nowrap'
+              >
+                {t(`dashboard.operations.period.${value}`)}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        )}
         <Button
           variant='outline'
           size='icon'
@@ -119,62 +149,78 @@ export function OverviewSection() {
         </Button>
         <QuietRefreshStatus updatedAt={updatedAt} hasError={hasRefreshError} />
       </div>
-      <RequestMetrics period={period} />
-      <div className='grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]'>
-        <RequestTrend period={period} />
-        <ModelUsagePanel period={period} />
-      </div>
-      <div className='grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]'>
-        <UpstreamHealthPanel period={period} />
-        <AttentionPanel />
-      </div>
-      <section
-        className='space-y-2 rounded-lg border px-4 py-3'
-        aria-label={t('dashboard.operations.resources')}
-      >
-        <QueryErrorBanner
-          error={snapshot.error}
-          messageKey='dashboard.overview.error.snapshotLoad'
-          onRetry={() => void snapshot.refetch()}
-          isRetrying={snapshot.isFetching}
-        />
-        <div className='text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 text-xs'>
-          <span className='text-foreground font-medium'>
-            {t('dashboard.operations.resources')}
-          </span>
-          <Link to='/sites' className='hover:text-primary'>
-            {t('dashboard.operations.siteCount', {
-              value: formatInt(data?.siteCount ?? null),
-            })}
-          </Link>
-          <Link to='/accounts' className='hover:text-primary'>
-            {t('dashboard.operations.accountCount', {
-              value: formatInt(accounts ?? null),
-              active: formatInt(data?.activeAccounts ?? null),
-            })}
-          </Link>
-          <Link to='/channels' className='hover:text-primary'>
-            {t('dashboard.operations.upstreamChannelCount', {
-              value: formatInt(data?.upstreamChannelCount ?? null),
-            })}
-          </Link>
-          <Link to='/accounts' className='hover:text-primary'>
-            {t('dashboard.operations.balance', {
-              value:
-                data?.totalBalance == null
-                  ? '—'
-                  : formatCurrency(data.totalBalance),
-            })}
-          </Link>
-          <Link to='/checkin' className='hover:text-primary'>
-            {t('dashboard.operations.checkin', {
-              success: formatInt(data?.todayCheckin?.success ?? null),
-              total: formatInt(data?.todayCheckin?.total ?? null),
-            })}
-          </Link>
+      {noTraffic ? (
+        !unconfigured && (
+          <p className='text-muted-foreground text-sm'>
+            {t('dashboard.operations.noRequests')}
+          </p>
+        )
+      ) : (
+        <RequestMetrics period={period} />
+      )}
+      {(showTrend || showAttempts) && (
+        <div
+          className={cn(
+            'grid min-w-0 gap-4',
+            showTrend &&
+              showAttempts &&
+              'xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]'
+          )}
+        >
+          {showTrend && <RequestTrend period={period} />}
+          {showAttempts && <ModelUsagePanel period={period} />}
         </div>
-      </section>
-      <MaintenancePanel />
+      )}
+      {showAttempts && <UpstreamHealthPanel period={period} />}
+      {!unconfigured && !report.isPending && !snapshot.isPending && (
+        <>
+          <section
+            className='space-y-2 rounded-lg border px-4 py-3'
+            aria-label={t('dashboard.operations.resources')}
+          >
+            <div className='text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 text-xs'>
+              <span className='text-foreground font-medium'>
+                {t('dashboard.operations.resources')}
+              </span>
+              <Link to='/sites' className='hover:text-primary'>
+                {t('dashboard.operations.siteCount', {
+                  value: formatInt(data?.siteCount ?? null),
+                })}
+              </Link>
+              <Link to='/accounts' className='hover:text-primary'>
+                {t('dashboard.operations.accountCount', {
+                  value: formatInt(accounts ?? null),
+                  active: formatInt(data?.activeAccounts ?? null),
+                })}
+              </Link>
+              <Link to='/channels' className='hover:text-primary'>
+                {t('dashboard.operations.upstreamChannelCount', {
+                  value: formatInt(data?.upstreamChannelCount ?? null),
+                })}
+              </Link>
+              <Link to='/accounts' className='hover:text-primary'>
+                {t('dashboard.operations.balance', {
+                  value:
+                    data?.totalBalance == null
+                      ? '—'
+                      : formatCurrency(data.totalBalance),
+                })}
+              </Link>
+              <Link
+                to='/checkin'
+                search={{ view: 'accounts', focus: 'attention' }}
+                className='hover:text-primary'
+              >
+                {t('dashboard.operations.checkin', {
+                  success: formatInt(data?.todayCheckin?.success ?? null),
+                  total: formatInt(data?.todayCheckin?.total ?? null),
+                })}
+              </Link>
+            </div>
+          </section>
+          <MaintenancePanel />
+        </>
+      )}
     </div>
   )
 }

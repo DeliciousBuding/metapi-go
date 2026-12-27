@@ -23,12 +23,12 @@ describe('ROOT_NAVIGATION', () => {
       )
     ).toEqual([
       '/',
+      '/channels',
       '/sites',
       '/accounts',
       '/checkin',
       '/site-announcements',
       '/oauth',
-      '/channels',
       '/token-routes',
       '/models',
       '/model-tester',

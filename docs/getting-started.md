@@ -69,8 +69,12 @@ and are not repeated here. Coming from the TypeScript version? Follow
 
 ## 2. Connect an upstream
 
-For an API key, open **通道 (Channels)** at `/channels` and choose **接入平台
-(Connect platform)**. Select the product, paste its key, and supply a Base URL
+Open **上游 → 渠道 → 添加上游 (Add upstream)** at `/channels?connect=true`.
+Choose **供应商 API 密钥 (Provider API key)** for a direct endpoint, **站点账号
+(Site account)** for a dashboard login or personal token, or **OAuth** for a
+provider authorization.
+
+For a direct endpoint, select the product, paste its key and supply a Base URL
 if it is self-hosted. Product variants such as pay-as-you-go and Coding Plan
 have different endpoints and model catalogs; select the one your key belongs to.
 
@@ -181,14 +185,13 @@ not gain balance/check-in management from this option.
 
 ## 5. Make your first proxied request
 
-Open **访问 → API 密钥** at `/downstream-keys`, create a downstream key and
+Open **访问 → 下游密钥** at `/downstream-keys`, create a downstream key and
 grant it the intended models or routes. The **连接 (Connect)** dialog opens
 after creation; you can reopen it from the key's row action. Enter your admin
 token to unlock it, check the model list, select a conversational model, then
 send a test chat in **验证调用 (Test request)**. Use **配置客户端 (Client setup)**
 for client imports and configuration exports.
-The generation uses real quota. This verifies one non-streaming Chat request;
-test your client's protocol, streaming and tools separately.
+The generation uses real quota. This verifies one non-streaming request with the selected protocol. Test streaming and tools separately.
 
 The model tester uses an administrator test context. It does not establish that
 this downstream key is allowed to call the same model. Use the key's permission
@@ -207,10 +210,10 @@ curl http://localhost:4000/v1/chat/completions \
 ```
 
 The router selects an eligible candidate according to the route's strategy.
-Check **请求与诊断 → 代理日志 (Proxy logs)** for status, latency, tokens and
-estimated cost. The default **请求记录 (Requests)** view shows one row
+Check **请求与诊断 → 使用日志 (Usage logs)** for status, latency, tokens and
+estimated cost. The default **请求结果 (Requests)** view shows one row
 per request, including denials before upstream dispatch. Open its detail for
-recorded upstream attempts, or open **尝试记录 (Attempt records)** to
+recorded upstream attempts, or open **尝试明细 (Attempt records)** to
 inspect individual attempts. Older logs without a request record remain in
 the attempts view.
 
@@ -224,14 +227,14 @@ the current configuration, not the decision made by an earlier request.
 Everything that speaks the OpenAI protocol now only needs:
 
 - **Base URL**: `http://<your-host>:4000/v1`
-- **API key**: a downstream access token from **API 密钥 (API Keys)** in the sidebar
+- **API key**: a downstream access token from **下游密钥 (Downstream keys)** in the sidebar
 
 Per-client walkthroughs (Cursor, Claude Code, Codex, Open WebUI, client
 config export) live in [`client-integration.md`](client-integration.md).
 
 ## What to explore next
 
-- **签到 (Check-in)** — enable per-account auto check-in to collect daily rewards.
+- **签到管理 (Check-ins)** — verify pending submissions, inspect the reward calendar or update credentials. See [check-in recovery](api/checkin.md).
 - **模型广场 (Models)** — cross-site coverage, price comparison, live tester.
 - **告警 (Settings → Notifications)** — balance-low and failure alerts via
   Telegram / Bark / Webhook / SMTP and more.
@@ -243,7 +246,7 @@ config export) live in [`client-integration.md`](client-integration.md).
 
 | Symptom                          | First check                                            |
 | :------------------------------- | :----------------------------------------------------- |
-| `401` on `/v1`                   | `Authorization: Bearer` uses an access token from API Keys |
+| `401` on `/v1`                   | `Authorization: Bearer` uses an access token from Downstream keys |
 | `503` from the proxy             | No route/channel configured for the model, or upstream unconfigured |
 | `503 No available channels: 未匹配到启用的路由` | No **enabled route** matches that model: add one or enable optional automatic creation and rebuild (§4). Existing disabled routes are not re-enabled |
 | Models were listed, then went empty / relay started failing | The stored credential aged out. Session/password account: re-bind with **Add account**, same site + username. API-key account: **Edit** the account and paste the new key (§3) |

@@ -2,10 +2,12 @@
 // i18n: all user-visible strings migrated to t() calls.
 
 import type { ColumnDef } from '@tanstack/react-table'
+import type { TFunction } from 'i18next'
 import {
   Eye as EyeIcon,
   MoreHorizontal as MoreHorizontalIcon,
 } from 'lucide-react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableColumnHeader } from '@/components/data-table'
@@ -31,7 +33,15 @@ export function useProxyLogsColumns(
 ): ColumnDef<ProxyLog>[] {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
-  const columns: ColumnDef<ProxyLog>[] = [
+  return useMemo(() => buildColumns(t, locale, actions), [actions, t, locale])
+}
+
+function buildColumns(
+  t: TFunction,
+  locale: string,
+  actions: ProxyLogsColumnActions
+): ColumnDef<ProxyLog>[] {
+  return [
     ...identityColumns(t, locale),
     ...outcomeColumns(t, locale),
     {
@@ -125,6 +135,7 @@ export function useProxyLogsColumns(
               <DropdownMenuTrigger
                 render={
                   <Button
+                    id={`attempt-log-${log.id}`}
                     variant='ghost'
                     size='icon-sm'
                     className='data-popup-open:bg-accent'
@@ -146,5 +157,4 @@ export function useProxyLogsColumns(
       },
     },
   ]
-  return columns
 }

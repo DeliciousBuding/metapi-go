@@ -23,8 +23,10 @@ import type { AccountFormValues } from '../lib/accounts-schema'
 
 export function AccountParameterFields({
   form,
+  showCheckin,
 }: {
   form: UseFormReturn<AccountFormValues>
+  showCheckin: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -71,23 +73,28 @@ export function AccountParameterFields({
       />
 
       {/* Checkin toggle */}
-      <FormField
-        control={form.control}
-        name='checkinEnabled'
-        render={({ field }) => (
-          <FormItem className='flex flex-row items-center justify-between rounded-lg border p-3'>
-            <div className='space-y-0.5'>
-              <FormLabel>{t('accounts.form.checkinEnabled')}</FormLabel>
-              <FormDescription>
-                {t('accounts.form.checkinEnabledHint')}
-              </FormDescription>
-            </div>
-            <FormControl>
-              <Switch checked={field.value} onCheckedChange={field.onChange} />
-            </FormControl>
-          </FormItem>
-        )}
-      />
+      {showCheckin && (
+        <FormField
+          control={form.control}
+          name='checkinEnabled'
+          render={({ field }) => (
+            <FormItem className='flex flex-row items-center justify-between rounded-lg border p-3'>
+              <div className='space-y-0.5'>
+                <FormLabel>{t('accounts.form.checkinEnabled')}</FormLabel>
+                <FormDescription>
+                  {t('accounts.form.checkinEnabledHint')}
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      )}
 
       {/* Unit cost */}
       <FormField

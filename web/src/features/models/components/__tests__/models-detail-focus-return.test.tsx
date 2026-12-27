@@ -40,6 +40,7 @@ let queryClient: QueryClient
 beforeEach(async () => {
   await i18n.changeLanguage('zhCN')
   window.history.replaceState({}, '', '/models')
+  vi.spyOn(api, 'getGatewayRequests').mockRejectedValue(new Error('Forbidden'))
   vi.spyOn(api, 'getModelsMarketplace').mockResolvedValue({
     items: [model],
     total: 1,

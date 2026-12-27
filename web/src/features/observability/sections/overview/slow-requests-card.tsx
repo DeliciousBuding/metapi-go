@@ -115,7 +115,6 @@ function renderSlowRequestsBody(
       <TableBody>
         {items.map((item) => {
           const gatewayRequestId = item.gatewayRequestId?.trim() || ''
-          const queryTerm = item.requestId?.trim() || item.model?.trim() || ''
           const logSearch = gatewayRequestId
             ? {
                 view: 'requests' as const,
@@ -123,7 +122,7 @@ function renderSlowRequestsBody(
               }
             : {
                 view: 'attempts' as const,
-                ...(queryTerm ? { q: queryTerm } : {}),
+                attemptId: item.id,
                 ...(item.siteId && item.siteId > 0
                   ? { siteId: item.siteId }
                   : {}),

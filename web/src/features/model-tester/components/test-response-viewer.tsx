@@ -10,6 +10,7 @@ import { toast } from '@/lib/toast'
 
 import type { ChatMessage } from '../types'
 import { Message, MessageContent, MessageResponse } from './message'
+import { ProbeNextStep } from './probe-next-step'
 
 type TestResponseViewerProps = {
   messages: ChatMessage[]
@@ -250,6 +251,21 @@ export function TestResponseViewer(props: TestResponseViewerProps) {
           {props.messages.map((message) => (
             <TurnBlock key={message.id} message={message} />
           ))}
+          {!props.isRunning &&
+            lastMessage?.role === 'assistant' &&
+            lastMessage.model &&
+            lastMessage.targetFormat && (
+              <ProbeNextStep
+                model={lastMessage.publicModel || lastMessage.model}
+                channelId={lastMessage.channelId}
+                targetFormat={lastMessage.targetFormat}
+                hasOutput={Boolean(
+                  lastMessage.response &&
+                  !lastMessage.response.empty &&
+                  !lastMessage.error
+                )}
+              />
+            )}
           {hasLiveRound && (
             <div
               className='text-muted-foreground flex items-center gap-2 text-sm'

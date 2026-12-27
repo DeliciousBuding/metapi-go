@@ -183,9 +183,14 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   const handleSearchKeyDown = (
     event: React.KeyboardEvent<HTMLInputElement>
   ) => {
-    if (event.key !== 'Enter') return
+    if (
+      event.key !== 'Enter' ||
+      composing ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    )
+      return
     event.preventDefault()
-    setComposing(false)
     commitSearchValue(searchValue)
   }
 
@@ -197,8 +202,9 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
 
   const handleReset = () => {
     clearSearchValue()
-    props.table.resetColumnFilters()
+    props.table.resetColumnFilters(true)
     props.onReset?.()
+    searchInputRef.current?.focus()
   }
 
   // Press `/` anywhere outside editable controls and open dialogs to focus the
@@ -300,7 +306,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
               onClick={handleReset}
               className='text-muted-foreground hover:text-foreground gap-1 px-2'
             >
-              {t('Reset')}
+              {t('common.resetFilters')}
               <Cross2Icon />
             </Button>
           )}

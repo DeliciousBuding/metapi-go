@@ -23,6 +23,8 @@ import { stringSearchParam } from '@/lib/helpers/searchParams'
 // stale `?model=123` arrives as a number and must not throw a route error.
 export const modelTesterSearchSchema = z.object({
   model: stringSearchParam,
+  // Original client alias for follow-up navigation only, never the probe body.
+  publicModel: stringSearchParam,
   targetFormat: z
     .enum(['openai', 'claude', 'responses', 'gemini'])
     .optional()

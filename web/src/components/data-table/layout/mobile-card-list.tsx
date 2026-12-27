@@ -2,8 +2,7 @@
 //
 // Not a grid of cards: rows sit in one bordered container separated by dividers,
 // because at phone width the gaps between separate cards cost more vertical space
-// than they add clarity. Per-row content is `CardRowContent`, shared with the
-// desktop card grid so the two cannot drift.
+// than they add clarity. Per-row content is `CardRowContent`.
 //
 // Selection stays on the explicit checkbox. A tap on the card surface must not
 // select a row (or expose bulk actions) at the end of a touch scroll.
@@ -126,14 +125,14 @@ export function MobileCardList<TData>(props: MobileCardListProps<TData>) {
   }
 
   return (
-    <div className='divide-y overflow-hidden rounded-lg border'>
+    <ul className='divide-y overflow-hidden rounded-lg border'>
       {rows.map((row) => {
         const isSelected = row.getIsSelected()
         const selectCell = hasSelectColumn
           ? row.getVisibleCells().find((cell) => cell.column.id === 'select')
           : undefined
         return (
-          <div
+          <li
             key={row.id}
             data-mobile-card-row
             data-state={isSelected ? 'selected' : undefined}
@@ -166,9 +165,9 @@ export function MobileCardList<TData>(props: MobileCardListProps<TData>) {
                 {props.rowDisclosure.renderContent(row)}
               </RowDisclosureContent>
             )}
-          </div>
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }

@@ -170,7 +170,12 @@ export function ChannelsPage() {
     }
     navigate({
       to: '/channels',
-      search: { ...search, channelId: undefined },
+      search: {
+        ...search,
+        channelId: undefined,
+        upstreamId: undefined,
+        connect: undefined,
+      },
       replace: true,
     })
   }, [search, channelsQuery.isLoading, channelsQuery.data, navigate])
@@ -246,6 +251,15 @@ export function ChannelsPage() {
         }
         accountsLoading={channelsPageQuery.isLoading}
         forceAccounts={Boolean(search.channelId || search.status)}
+        connect={search.connect && !search.channelId}
+        upstreamId={search.channelId ? undefined : search.upstreamId}
+        onIntentConsumed={() =>
+          void navigate({
+            to: '/channels',
+            replace: true,
+            search: { ...search, connect: undefined, upstreamId: undefined },
+          })
+        }
       >
         {/* The main list-query error is owned by DataTablePage (replace
           placement); the error-summary strip only shows when the list itself

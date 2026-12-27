@@ -177,6 +177,7 @@ describe('overview operational insights', () => {
       'http://localhost'
     )
     expect(Object.fromEntries(url.searchParams)).toEqual({
+      view: 'attempts',
       siteId: '3',
       status: 'failed',
       ...reportFixture().window,
@@ -219,6 +220,7 @@ describe('overview operational insights', () => {
     const link = await screen.findByRole('link', { name: 'gpt-test' })
     const url = new URL(link.getAttribute('href') ?? '', 'http://localhost')
     expect(Object.fromEntries(url.searchParams)).toEqual({
+      view: 'attempts',
       q: 'gpt-test',
       to: '2026-10-06T04:00:00Z',
     })
@@ -226,6 +228,65 @@ describe('overview operational insights', () => {
       screen.queryByRole('link', { name: 'Other models' })
     ).not.toBeInTheDocument()
   })
+  it('keeps unread announcements separate and avoids a second check-in warning', async () => {
+    vi.mocked(api.getAttention).mockResolvedValue({
+      total: 2,
+      items: [
+        {
+          category: 'site_announcement',
+          severity: 'warning',
+          target: '/site-announcements',
+          label: 'New models',
+        },
+        {
+          category: 'event',
+          severity: 'critical',
+          target: '/settings/system-info/program-logs',
+          label: 'checkin failed',
+        },
+      ],
+    })
+    mount(<AttentionPanel checkinFailures={3} />)
+    const warning = await screen.findByRole('link', {
+      name: /Failed check-ins today/,
+    })
+    expect(warning).toHaveAttribute(
+      'href',
+      '/checkin?view=accounts&focus=attention'
+    )
+    expect(
+      await screen.findByRole('link', { name: 'New models' })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    expect(
+      screen.getByRole('heading', { name: 'Unread notifications' })
+    ).toBeInTheDocument()
+  })
+
+  it('links an unread check-in failure to recovery without counting it as an active problem', async () => {
+    vi.mocked(api.getAttention).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          category: 'event',
+          severity: 'critical',
+          target: '/settings/system-info/program-logs',
+          label: 'checkin failed',
+        },
+      ],
+    })
+    mount(<AttentionPanel />)
+    expect(
+      await screen.findByRole('heading', { name: 'Unread notifications' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Needs attention' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('listitem')).getByRole('link')
+    ).toHaveAttribute('href', '/checkin?view=accounts&focus=attention')
+  })
+
   it('localizes current notices and links to their actual entity', async () => {
     vi.mocked(api.getAttention).mockResolvedValue({
       total: 1,
@@ -390,6 +451,14 @@ describe('overview operational insights', () => {
     const { queryClient } = mount(<AttentionPanel />)
 
     expect(await screen.findByText('×2')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Needs attention' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Unread notifications' })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('ops')
+    expect(screen.queryByText('3')).not.toBeInTheDocument()
     expect(api.getAttention).toHaveBeenCalledWith(20)
     expect(queryClient.getQueryData(['dashboard-attention', 20])).toBeDefined()
 

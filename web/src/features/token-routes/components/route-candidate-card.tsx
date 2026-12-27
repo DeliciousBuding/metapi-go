@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import {
   ChevronDown,
   CircleAlert,
@@ -10,15 +11,17 @@ import { useTranslation } from 'react-i18next'
 
 import { ExpandableText } from '@/components/common/expandable-text'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import { ModelSourceLink } from '@/features/models'
 import { formatRemainingCooldown } from '@/hooks/use-cooldown-clock'
 import { toBcp47 } from '@/i18n/languages'
 import { formatDateTime } from '@/lib/format'
+import { buildModelTesterSearch } from '@/lib/helpers/model-tester-link'
 
 import {
   stateLabelKey,
@@ -56,6 +59,8 @@ function statusIconForState(state: EvaluatedState) {
 export function RouteCandidateCard({
   item: { candidate, index, state },
   now,
+  model,
+  endpoint,
   matchedRouteId,
   onEditRoute,
   blockerText,
@@ -63,6 +68,8 @@ export function RouteCandidateCard({
   onClearCooldown,
 }: {
   item: IndexedCandidate
+  model?: string
+  endpoint?: string
   now: number
   matchedRouteId?: number | null
   onEditRoute?: (id: number) => void
@@ -78,6 +85,22 @@ export function RouteCandidateCard({
   const status = t(stateLabelKey(state))
   const StatusIcon = statusIconForState(state)
   const ref = candidate.candidateRef
+  // Direct channel IDs identify upstream connections. Only an account
+  // binding or an OAuth unit's route channel can open channel diagnostics.
+  let channelId: number | undefined
+  if (ref?.kind === 'account') channelId = ref.id
+  if (ref?.kind === 'oauth_unit') channelId = ref.channelId
+  // The forced-channel probe sends its model verbatim. Preserve the original
+  // client alias separately for routing checks and usage searches.
+  const probeModel = candidate.actualModel?.trim() || model
+  const tester =
+    channelId &&
+    channelId > 0 &&
+    endpoint !== '/v1/messages/count_tokens' &&
+    model &&
+    !/[*?]/.test(model)
+      ? buildModelTesterSearch({ model: probeModel, endpoint, channelId })
+      : null
   const canEditRoute =
     onEditRoute &&
     matchedRouteId &&
@@ -122,6 +145,41 @@ export function RouteCandidateCard({
         <p className='break-words'>
           {t('tokenRoutes.preview.upstreamModel')}: {candidate.actualModel}
         </p>
+      )}
+      {ref && (
+        <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+          {ref.kind === 'account' && (
+            <ModelSourceLink kind='account' id={ref.accountId} />
+          )}
+          {ref.kind === 'direct' && (
+            <ModelSourceLink kind='direct' id={ref.channelId} />
+          )}
+          {channelId && channelId > 0 ? (
+            <Link
+              to='/channels'
+              search={{ channelId }}
+              className={buttonVariants({
+                size: 'sm',
+                variant: 'link',
+                className: 'px-0',
+              })}
+            >
+              {t('tokenRoutes.preview.openChannel', { id: channelId })}
+            </Link>
+          ) : null}
+          {tester && (
+            <Link
+              to='/model-tester'
+              search={{
+                ...tester,
+                publicModel: probeModel !== model ? model : undefined,
+              }}
+              className={buttonVariants({ size: 'sm', variant: 'outline' })}
+            >
+              {t('modelTester.page.title')}
+            </Link>
+          )}
+        </div>
       )}
       {(candidate.priority != null || candidate.weight != null) && (
         <div className='text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums'>
@@ -177,6 +235,7 @@ export function RouteCandidateCard({
                         {t(memberEligibilityKey(member.eligibility))}
                       </Badge>
                     </div>
+                    <ModelSourceLink kind='account' id={member.accountId} />
                     {member.blockers.map((blocker) => (
                       <ExpandableText
                         key={blocker.code}

@@ -1,5 +1,22 @@
 import type { OverviewReport } from '@/lib/api'
 
+export function gatewayFixture(
+  overrides: Partial<NonNullable<OverviewReport['gatewayRequestSummary']>> = {}
+) {
+  return reportFixture({
+    gatewayRequestSummary: {
+      totalCount: 0,
+      completedCount: 0,
+      failedCount: 0,
+      cancelledCount: 0,
+      rejectedCount: 0,
+      coverageStartedAt: null,
+      ...overrides,
+    },
+    gatewayRequestPoints: [],
+  })
+}
+
 export function reportFixture(
   overrides: Partial<OverviewReport> = {}
 ): OverviewReport {

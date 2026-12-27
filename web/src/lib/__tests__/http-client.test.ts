@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import i18n from '@/i18n/config'
 
+import { accountsApi } from '../api/accounts'
 import {
   apiClient,
   extractApiErrorBody,
@@ -175,6 +176,36 @@ describe('apiClient auth interceptor', () => {
     // Client-side session metadata is cleared.
     expect(storage.has(SESSION_META_KEY)).toBe(false)
   })
+
+  it.each([
+    ['upstreamLoginFailed', false],
+    ['authSessionExpired', true],
+    ['authMissingCredential', true],
+    [undefined, true],
+  ] as const)(
+    'handles password binding 401 with code %s without replay',
+    async (errorCode, expires) => {
+      const storage = memoryStorage({ [SESSION_META_KEY]: 'fixture' })
+      vi.stubGlobal('localStorage', storage as unknown as Storage)
+      const calls: unknown[] = []
+      const data = { errorCode, error: 'Login failed' }
+      installStatusAdapter(calls, 401, data)
+
+      await expect(
+        accountsApi.loginAccount({
+          siteId: 1,
+          username: 'fixture',
+          password: 'synthetic-password',
+        })
+      ).rejects.toMatchObject({ response: { status: 401, data } })
+
+      expect(calls).toHaveLength(1)
+      expect(storage.has(SESSION_META_KEY)).toBe(!expires)
+      expect(replaceMock).toHaveBeenCalledTimes(expires ? 1 : 0)
+      expect(toastErrorMock).toHaveBeenCalledTimes(1)
+      if (!expires) expect(toastErrorMock.mock.calls[0][0]).toBe(data.error)
+    }
+  )
 
   it('redirects without replay when no valid token remains', async () => {
     vi.stubGlobal('localStorage', memoryStorage() as unknown as Storage)

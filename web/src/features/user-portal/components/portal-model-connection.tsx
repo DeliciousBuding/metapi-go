@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toBcp47 } from '@/i18n/languages'
+import { connectionExample } from '@/lib/connection-example'
 import { formatNumber } from '@/lib/format'
 
 import type { PersonalModel } from '../api'
@@ -16,7 +17,6 @@ import {
   readModelContext,
   type PersonalProtocol,
 } from '../connection-context'
-import { connectionExample } from '../connection-example'
 import { CopyValue } from './portal-keys'
 
 function ReferencePrice({ model }: { model: PersonalModel }) {

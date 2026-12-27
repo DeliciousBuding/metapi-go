@@ -27,5 +27,7 @@ export const channelsSearchSchema = z.object({
   // One-shot drilldown from the proxy-log detail sheet: open the detail
   // view for this channel, then the page strips the param (same consume
   // pattern as the accounts `create`/`siteId` deep link).
+  connect: z.literal(true).optional().catch(undefined),
+  upstreamId: z.coerce.number().int().positive().optional().catch(undefined),
   channelId: z.coerce.number().int().positive().optional().catch(undefined),
 })

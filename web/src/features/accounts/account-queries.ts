@@ -88,7 +88,10 @@ export async function fetchAccountsPage(params: {
   const items = Array.isArray(response.items)
     ? (response.items as object[])
     : []
-  const sites = Array.isArray(response.sites) ? (response.sites as Site[]) : []
+  // Only a confirmed empty site list may send a create link to site setup.
+  if (!Array.isArray(response.sites))
+    throw new Error('Failed to load account sites')
+  const sites = response.sites as Site[]
   return {
     items,
     sites,

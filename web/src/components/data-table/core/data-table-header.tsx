@@ -5,9 +5,9 @@
 //
 //   rendering   each `th` gets its column's content, its `aria-sort`, and the
 //               class its column resolves to (pinning lives there, not here).
-//               Widths are not this file's business: the fixed-height shell lays
-//               them out through `data-table-colgroup` so header and body agree,
-//               and the plain shell leaves the table to auto-layout.
+//               Widths are not this file's business: the fixed-height shell
+//               and resizable tables use `data-table-colgroup` so header and
+//               body agree.
 //               Content-sized columns get no resizer — resizing `actions` is
 //               meaningless when its width is defined by its content.
 //   resizing    pointer drag (TanStack's own handler), plus a keyboard path the
@@ -24,7 +24,7 @@ import {
   type Header,
   type Table as TanstackTable,
 } from '@tanstack/react-table'
-import type { KeyboardEvent } from 'react'
+import { useId, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -47,50 +47,65 @@ export function DataTableHeader<TData>({
   getColumnClassName,
 }: DataTableHeaderProps<TData>) {
   const { t } = useTranslation()
+  const id = useId()
 
   return (
     <TableHeader className={className}>
       {table.getHeaderGroups().map((headerGroup) => (
         <TableRow key={headerGroup.id}>
-          {headerGroup.headers.map((header) => (
-            <TableHead
-              key={header.id}
-              colSpan={header.colSpan}
-              scope={header.colSpan > 1 ? 'colgroup' : 'col'}
-              data-column-id={header.column.id}
-              aria-sort={getAriaSort(header)}
-              className={cn(
-                'relative',
-                getColumnClassName?.(header.column.id, 'header')
-              )}
-            >
-              {renderHeaderContent(header)}
-              {shouldRenderColumnResizer(table, header) && (
-                <div
-                  role='separator'
-                  aria-orientation='vertical'
-                  aria-label={t('Resize column')}
-                  aria-valuenow={Math.round(header.getSize())}
-                  data-column-resizer
-                  tabIndex={0}
-                  onDoubleClick={(event) => {
-                    event.preventDefault()
-                    autoSizeColumn(event.currentTarget, table, header)
-                  }}
-                  onMouseDown={header.getResizeHandler()}
-                  onTouchStart={header.getResizeHandler()}
-                  onKeyDown={(event) =>
-                    handleColumnResizeKeyDown(event, table, header)
-                  }
-                  className={cn(
-                    'absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none select-none',
-                    'after:bg-border hover:after:bg-primary after:absolute after:top-2 after:right-0 after:h-[calc(100%-1rem)] after:w-px after:transition-colors',
-                    header.column.getIsResizing() && 'after:bg-primary'
-                  )}
-                />
-              )}
-            </TableHead>
-          ))}
+          {headerGroup.headers.map((header) => {
+            // Use the rendered label even for custom headers. The handle's
+            // name must not become part of the column's own name.
+            const resizable = shouldRenderColumnResizer(table, header)
+            const labelId = `${id}-${header.depth}-${header.index}`
+            const handleId = `${labelId}-resize`
+            return (
+              <TableHead
+                key={header.id}
+                aria-labelledby={resizable ? labelId : undefined}
+                colSpan={header.colSpan}
+                scope={header.colSpan > 1 ? 'colgroup' : 'col'}
+                data-column-id={header.column.id}
+                aria-sort={getAriaSort(header)}
+                className={cn(
+                  'relative',
+                  getColumnClassName?.(header.column.id, 'header')
+                )}
+              >
+                {resizable ? (
+                  <div id={labelId}>{renderHeaderContent(header)}</div>
+                ) : (
+                  renderHeaderContent(header)
+                )}
+                {resizable && (
+                  <div
+                    id={handleId}
+                    role='separator'
+                    aria-orientation='vertical'
+                    aria-label={t('Resize column')}
+                    aria-labelledby={`${handleId} ${labelId}`}
+                    aria-valuenow={Math.round(header.getSize())}
+                    data-column-resizer
+                    tabIndex={0}
+                    onDoubleClick={(event) => {
+                      event.preventDefault()
+                      autoSizeColumn(event.currentTarget, table, header)
+                    }}
+                    onMouseDown={header.getResizeHandler()}
+                    onTouchStart={header.getResizeHandler()}
+                    onKeyDown={(event) =>
+                      handleColumnResizeKeyDown(event, table, header)
+                    }
+                    className={cn(
+                      'absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none select-none',
+                      'after:bg-border hover:after:bg-primary after:absolute after:top-2 after:right-0 after:h-[calc(100%-1rem)] after:w-px after:transition-colors',
+                      header.column.getIsResizing() && 'after:bg-primary'
+                    )}
+                  />
+                )}
+              </TableHead>
+            )
+          })}
         </TableRow>
       ))}
     </TableHeader>

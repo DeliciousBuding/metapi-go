@@ -2,6 +2,8 @@ package checkin
 
 import (
 	"context"
+	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,16 +15,19 @@ import (
 
 type AccountOverview struct {
 	DayStatus
-	AccountID    int64    `json:"accountId"`
-	Username     string   `json:"username"`
-	Site         string   `json:"site"`
-	Protocol     string   `json:"protocol"`
-	Credential   string   `json:"credential"`
-	NextRetry    int64    `json:"nextRetry"`
-	NextRun      int64    `json:"nextRun"`
-	Missed       []string `json:"missed"`
-	CanRetry     bool     `json:"canRetry"`
-	CanReconcile bool     `json:"canReconcile"`
+	SiteOrigin      string            `json:"siteOrigin,omitempty"`
+	AccountID       int64             `json:"accountId"`
+	Username        string            `json:"username"`
+	Site            string            `json:"site"`
+	Protocol        string            `json:"protocol"`
+	Credential      string            `json:"credential"`
+	DayTimeZone     string            `json:"dayTimeZone"`
+	LastFailureCode FailureReasonCode `json:"lastFailureCode,omitempty"`
+	NextRetry       int64             `json:"nextRetry"`
+	NextRun         int64             `json:"nextRun"`
+	Missed          []string          `json:"missed"`
+	CanRetry        bool              `json:"canRetry"`
+	CanReconcile    bool              `json:"canReconcile"`
 }
 
 type Overview struct {
@@ -35,16 +40,20 @@ type Overview struct {
 // every configured site or disclose a saved credential.
 func Accounts(ctx context.Context, db *store.DB, now time.Time) (Overview, error) {
 	var rows []struct {
-		Account store.Account      `db:"a"`
-		Site    store.Site         `db:"s"`
-		State   store.CheckinState `db:"r"`
+		Account    store.Account      `db:"a"`
+		Site       store.Site         `db:"s"`
+		State      store.CheckinState `db:"r"`
+		LastReason *string            `db:"last_reason"`
 	}
 	err := db.SelectContext(ctx, &rows, `SELECT a.id AS "a.id",a.site_id AS "a.site_id",a.username AS "a.username",
  a.access_token AS "a.access_token",a.api_token AS "a.api_token",a.extra_config AS "a.extra_config",
  a.checkin_enabled AS "a.checkin_enabled",a.status AS "a.status",a.created_at AS "a.created_at",
  a.last_checkin_at AS "a.last_checkin_at",s.name AS "s.name",s.platform AS "s.platform",s.url AS "s.url",s.status AS "s.status",
  a.id AS "r.account_id",COALESCE(r.payload,'') AS "r.payload",COALESCE(r.revision,0) AS "r.revision",
- COALESCE(r.next_retry_at,0) AS "r.next_retry_at" FROM accounts a JOIN sites s ON s.id=a.site_id
+ COALESCE(r.next_retry_at,0) AS "r.next_retry_at",
+ (SELECT l.failure_reason FROM checkin_logs l WHERE l.account_id=a.id
+  ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS last_reason
+ FROM accounts a JOIN sites s ON s.id=a.site_id
  LEFT JOIN account_checkin_state r ON r.account_id=a.id ORDER BY s.name,a.id`)
 	if err != nil {
 		return Overview{}, err
@@ -57,7 +66,19 @@ func Accounts(ctx context.Context, db *store.DB, now time.Time) (Overview, error
 		if err != nil {
 			return Overview{}, err
 		}
-		overview.Items = append(overview.Items, s.overview(&r.Site, &r.Account, rt, now))
+		item := s.overview(&r.Site, &r.Account, rt, now)
+		// Only project the classifier code. Never attach an old binding's
+		// diagnostics or a raw log message to a fresh account.
+		if r.LastReason != nil && s.LastAttempt > 0 {
+			switch item.Status {
+			case stateFailed, stateManual, statePending, stateAuth:
+				var reason FailureReason
+				if err := json.Unmarshal([]byte(*r.LastReason), &reason); err == nil {
+					item.LastFailureCode = reason.Code
+				}
+			}
+		}
+		overview.Items = append(overview.Items, item)
 	}
 	return overview, nil
 }
@@ -65,6 +86,10 @@ func Accounts(ctx context.Context, db *store.DB, now time.Time) (Overview, error
 func (s *accountState) overview(site *store.Site, a *store.Account, rt *config.RuntimeSettings, now time.Time) AccountOverview {
 	local := siteTime(site.Platform, now)
 	item := AccountOverview{DayStatus: s.DayStatus, AccountID: a.ID, Site: site.Name, Protocol: protocol(site, a), Credential: string(service.ResolveStoredCredentialMode(a))}
+	item.DayTimeZone = "UTC"
+	if _, offset := local.Zone(); offset != 0 {
+		item.DayTimeZone = local.Format("UTC-07:00")
+	}
 	if a.Username != nil {
 		item.Username = *a.Username
 	}
@@ -90,6 +115,12 @@ func (s *accountState) overview(site *store.Site, a *store.Account, rt *config.R
 	case s.row.Revision == 0 && a.LastCheckinAt != nil:
 		if at, err := time.Parse(time.RFC3339, *a.LastCheckinAt); err == nil && siteTime(site.Platform, at).Format(time.DateOnly) == s.Day {
 			item.Status = stateConfirmed
+		}
+	}
+	if item.Status == stateManual {
+		// Give the operator a landing page, never a credential-bearing endpoint.
+		if u, err := url.Parse(site.URL); err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http") {
+			item.SiteOrigin = u.Scheme + "://" + u.Host
 		}
 	}
 	item.CanRetry = item.Status == stateFailed && a.Status == "active"

@@ -119,7 +119,7 @@ Supported upstreams:
 The recommended deployment is a pre-built Docker image pulled from GHCR: no Go,
 Bun, or source compilation is needed on the deployment host. Release binaries
 and source builds remain alternatives. Set `AUTH_TOKEN` to sign in, then create
-a downstream access token in **API Keys**. Existing root keys move there
+a downstream access token in **Downstream keys**. Existing root keys move there
 automatically on upgrade.
 
 ### Option 1: GHCR Docker image (recommended)
@@ -201,11 +201,10 @@ Open `http://localhost:4000` and sign in with `AUTH_TOKEN`. Data lives in
 
 ## Your first proxied request
 
-Add an upstream site and account in the UI. Create a route for the model you want
-to expose, or enable **Automatically create model routes** in **Settings → Operations → Scheduling**
-and rebuild (off by default). Channels bind from account model availability.
-Create an access token in **API Keys** and set `DOWNSTREAM_API_KEY` to its value.
-See the [getting-started walkthrough](docs/getting-started.md), then call Metapi like OpenAI:
+1. Open **Upstream → Channels → Add upstream**. Choose a provider API key, a site account or OAuth. For a site account, review today's status under **Check-ins**.
+2. Open **Routes** and confirm the public model name and eligible candidates. A direct connection may already have created the route.
+3. Issue a key under **Downstream keys** and grant access to the model. Open **Connect**, check the model list and send a test request when ready. This consumes quota.
+4. Check the result and upstream attempts under **Usage logs**. To test from a terminal, set `DOWNSTREAM_API_KEY` to the client key and use the command below.
 
 ```bash
 curl http://localhost:4000/v1/chat/completions \
@@ -217,9 +216,7 @@ curl http://localhost:4000/v1/chat/completions \
   }'
 ```
 
-Metapi picks the cheapest healthy channel across all of your upstream sites;
-failed channels cool down automatically and the request retries on the next one.
-With no routes configured, you get an honest 503:
+Metapi selects eligible channels according to the routing policy. When none are available, you may receive HTTP 503.
 
 ```json
 { "error": { "message": "No available channels", "type": "server_error", "request_id": "…" } }
@@ -238,7 +235,7 @@ owned by the [configuration reference](docs/configuration.md);
 [`.env.example`](.env.example) is the copyable template. If no admin token is
 set, the first start generates one and writes it to `DATA_DIR/admin-token`;
 production should also set a dedicated upstream credential encryption key.
-Manage downstream keys in **API Keys**; the legacy root key is imported once
+Manage downstream keys in **Downstream keys**; the legacy root key is imported once
 during upgrade.
 
 **Health checks**: `GET /health` (liveness), `GET /ready` (readiness, checks the

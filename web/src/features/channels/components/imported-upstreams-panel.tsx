@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cable, RefreshCw, Search, Users, Plus, Puzzle } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
@@ -28,6 +28,7 @@ import { useUpstreamClock } from '../hooks/use-upstream-clock'
 import { upstreamKeys } from '../lib/upstream-config'
 import type { UpstreamDetailTab } from '../lib/upstream-view'
 import { ChannelPluginManager } from './channel-plugin-manager'
+import { UpstreamChoice } from './upstream-choice'
 import { UpstreamConnectionCard } from './upstream-connection-card'
 import { UpstreamCreateSheet } from './upstream-create-sheet'
 import { UpstreamDetailSheet } from './upstream-detail-sheet'
@@ -37,6 +38,9 @@ export function ImportedUpstreamsPanel(props: {
   accountCount?: number
   accountsLoading?: boolean
   forceAccounts?: boolean
+  connect?: boolean
+  upstreamId?: number
+  onIntentConsumed?: () => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -50,7 +54,30 @@ export function ImportedUpstreamsPanel(props: {
   const [search, setSearch] = useState('')
   const [detailId, setDetailId] = useState<number | null>(null)
   const [detailTab, setDetailTab] = useState<UpstreamDetailTab>('connection')
-  const [creating, setCreating] = useState(false)
+  const [adding, setAdding] = useState<'choose' | 'direct' | null>(null)
+  const { connect, upstreamId, onIntentConsumed } = props
+  const consumed = useRef(false)
+  useEffect(() => {
+    if (!connect && !upstreamId) {
+      consumed.current = false
+      return
+    }
+    if (consumed.current) return
+    if (connect) {
+      setAdding('choose')
+    } else {
+      if (!query.data || query.isError) return
+      setSelectedTab('upstreams')
+      // Direct IDs are independent of account channel IDs.
+      const match = query.data.items.find((item) => item.id === upstreamId)
+      if (match) {
+        setDetailTab('connection')
+        setDetailId(match.id)
+      } else toast.error(t('channels.connect.missing'))
+    }
+    consumed.current = true
+    onIntentConsumed?.()
+  }, [connect, upstreamId, query.data, query.isError, onIntentConsumed, t])
   const mutation = useMutation({
     mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
       api.setImportedUpstreamEnabled(id, enabled),
@@ -138,9 +165,9 @@ export function ImportedUpstreamsPanel(props: {
               {t('channels.plugins.title')}
             </TabsTrigger>
           </TabsList>
-          <Button size='sm' onClick={() => setCreating(true)}>
+          <Button size='sm' onClick={() => setAdding('choose')}>
             <Plus aria-hidden='true' className='size-4' />
-            {t('channels.create.title')}
+            {t('channels.connect.title')}
           </Button>
         </div>
         <TabsContent value='accounts' className='flex min-h-0 flex-col gap-3'>
@@ -224,7 +251,7 @@ export function ImportedUpstreamsPanel(props: {
                     </EmptyDescription>
                   </EmptyHeader>
                   <EmptyContent>
-                    <Button size='sm' onClick={() => setCreating(true)}>
+                    <Button size='sm' onClick={() => setAdding('direct')}>
                       <Plus aria-hidden='true' className='size-4' />
                       {t('channels.upstream.emptyAction')}
                     </Button>
@@ -268,11 +295,17 @@ export function ImportedUpstreamsPanel(props: {
         />
       )}
       {deletion.dialog}
-      {creating && (
+      {adding === 'choose' && (
+        <UpstreamChoice
+          onDirect={() => setAdding('direct')}
+          onClose={() => setAdding(null)}
+        />
+      )}
+      {adding === 'direct' && (
         <UpstreamCreateSheet
-          onClose={() => setCreating(false)}
+          onClose={() => setAdding(null)}
           onCreated={(id) => {
-            setCreating(false)
+            setAdding(null)
             setSelectedTab('upstreams')
             setDetailTab('models')
             setDetailId(id)

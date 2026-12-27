@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Activity, Coins, Repeat, ShieldCheck, Zap } from 'lucide-react'
+import { Activity, Coins, ShieldCheck, Timer } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
@@ -49,43 +49,6 @@ export function RequestMetrics({ period = '7d' }: { period?: OverviewPeriod }) {
         })
       : t('requestLogs.noRequests')
   }
-  const metrics = [
-    {
-      title: 'requests',
-      value: displayedCount !== undefined ? formatInt(displayedCount) : '—',
-      hint: useGatewayOutcomes ? null : t('dashboard.operations.requestHint'),
-      icon: Activity,
-      failed: false,
-    },
-    {
-      title: 'requestSuccess',
-      value: success,
-      hint: successHint,
-      icon: ShieldCheck,
-      failed: true,
-    },
-    {
-      title: 'attempts',
-      value: summary ? formatInt(summary.totalCount) : '—',
-      hint: t('dashboard.operations.attemptHint'),
-      icon: Repeat,
-      failed: false,
-    },
-    {
-      title: 'tokens',
-      value: summary ? formatInt(summary.totalTokensAll) : '—',
-      hint: t('dashboard.operations.tokensHint'),
-      icon: Zap,
-      failed: false,
-    },
-    {
-      title: 'cost',
-      value: summary ? formatCurrency(summary.totalCost) : '—',
-      hint: t('dashboard.operations.costHint'),
-      icon: Coins,
-      failed: false,
-    },
-  ]
   const hasAttempts = (summary?.totalCount ?? 0) > 0
   const avgLatencyText =
     hasAttempts && summary?.averageLatencyMs != null
@@ -103,7 +66,51 @@ export function RequestMetrics({ period = '7d' }: { period?: OverviewPeriod }) {
           spaced: true,
         })
       : '—'
-  const showLatencyStrip = !query.isLoading && !query.error && summary != null
+
+  const metrics = [
+    {
+      title: useGatewayOutcomes
+        ? 'requestLogs.requestCount'
+        : 'dashboard.operations.requests',
+      value: displayedCount !== undefined ? formatInt(displayedCount) : '—',
+      hint: useGatewayOutcomes ? null : t('dashboard.operations.requestHint'),
+      isRate: false,
+      icon: Activity,
+      view: useGatewayOutcomes ? 'requests' : 'attempts',
+    },
+    {
+      title: useGatewayOutcomes
+        ? 'requestLogs.completionRate'
+        : 'dashboard.operations.requestSuccess',
+      value: success,
+      hint: successHint,
+      icon: ShieldCheck,
+      view: useGatewayOutcomes ? 'requests' : 'attempts',
+      isRate: true,
+    },
+    {
+      title: 'dashboard.operations.avgLatency',
+      value: avgLatencyText,
+      hint: (
+        <>
+          {t('dashboard.operations.avgFirstByte')}{' '}
+          <span>{avgFirstByteText}</span>
+        </>
+      ),
+      isRate: false,
+      icon: Timer,
+      view: 'attempts',
+    },
+    {
+      title: 'dashboard.operations.cost',
+      value:
+        summary?.totalCost != null ? formatCurrency(summary.totalCost) : '—',
+      hint: t('dashboard.operations.costHint'),
+      isRate: false,
+      icon: Coins,
+      view: 'attempts',
+    },
+  ] as const
 
   return (
     <section
@@ -116,53 +123,42 @@ export function RequestMetrics({ period = '7d' }: { period?: OverviewPeriod }) {
         onRetry={() => void query.refetch()}
         isRetrying={query.isFetching}
       />
-      <div className='bg-card grid grid-cols-2 overflow-hidden rounded-xl border xl:grid-cols-5'>
+      <div className='bg-card grid grid-cols-2 overflow-hidden rounded-xl border xl:grid-cols-4'>
         {metrics.map((metric) => {
           const Icon = metric.icon
-          let label = `dashboard.operations.${metric.title}`
-          if (useGatewayOutcomes && metric.title === 'requests')
-            label = 'requestLogs.requestCount'
-          if (useGatewayOutcomes && metric.failed)
-            label = 'requestLogs.completionRate'
+          const isRate = metric.isRate
           return (
             <Link
               key={metric.title}
               to='/proxy-logs'
               search={{
                 ...query.data?.window,
-                ...(useGatewayOutcomes &&
-                (metric.title === 'requests' || metric.failed)
-                  ? {
-                      view: 'requests' as const,
-                      ...(metric.failed &&
-                      (gatewaySummary?.failedCount ?? 0) > 0
-                        ? { requestStatus: 'upstream_failed' as const }
-                        : {}),
-                    }
-                  : {
-                      view: 'attempts' as const,
-                      ...(metric.failed ? { status: 'failed' as const } : {}),
-                    }),
+                view: metric.view,
+                // Gateway failures include interrupted output and gateway
+                // errors. No single status represents the whole rate.
+                ...(!useGatewayOutcomes && isRate
+                  ? { status: 'failed' as const }
+                  : {}),
               }}
-              className='hover:bg-muted/40 focus-visible:ring-ring flex min-w-0 flex-col gap-2 border-b p-4 transition-colors outline-none last:col-span-2 last:border-r-0 last:border-b-0 odd:border-r focus-visible:ring-2 focus-visible:ring-inset xl:gap-3 xl:border-r xl:border-b-0 xl:p-5 xl:last:col-span-1'
+              className='hover:bg-muted/40 focus-visible:ring-ring flex min-w-0 flex-col gap-2 border-b p-4 transition-colors outline-none last:border-r-0 odd:border-r focus-visible:ring-2 focus-visible:ring-inset xl:border-r xl:border-b-0 [&:nth-last-child(-n+2)]:border-b-0'
             >
               <div className='flex min-h-7 items-center gap-2 text-xs font-medium sm:text-sm xl:min-h-8'>
                 <Icon
                   aria-hidden='true'
                   className={
-                    metric.failed &&
+                    isRate &&
                     hasRequests &&
                     (gatewaySummary?.failedCount ?? requestSummary?.failedCount)
                       ? 'text-warning-soft-fg size-4 shrink-0'
                       : 'text-muted-foreground size-4 shrink-0'
                   }
                 />
-                {t(label)}
+                {t(metric.title)}
               </div>
               {query.isLoading ? (
                 <Skeleton className='h-8 w-24' />
               ) : (
-                <KpiValue className='text-2xl xl:text-3xl'>
+                <KpiValue className='text-2xl wrap-anywhere xl:text-3xl'>
                   {metric.value}
                 </KpiValue>
               )}
@@ -176,21 +172,25 @@ export function RequestMetrics({ period = '7d' }: { period?: OverviewPeriod }) {
         })}
       </div>
       <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-xs leading-5'>
-        {showLatencyStrip && (
-          <div className='flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums'>
+        {summary && (
+          <Link
+            to='/proxy-logs'
+            search={{ ...query.data?.window, view: 'attempts' }}
+            className='hover:text-primary flex flex-wrap gap-x-4 gap-y-1 tabular-nums hover:underline'
+          >
             <span>
-              {t('dashboard.operations.avgLatency')}:{' '}
+              {t('dashboard.operations.attempts')}{' '}
               <span className='text-foreground font-medium'>
-                {avgLatencyText}
+                {formatInt(summary.totalCount)}
               </span>
             </span>
             <span>
-              {t('dashboard.operations.avgFirstByte')}:{' '}
+              {t('dashboard.operations.tokens')}{' '}
               <span className='text-foreground font-medium'>
-                {avgFirstByteText}
+                {formatInt(summary.totalTokensAll)}
               </span>
             </span>
-          </div>
+          </Link>
         )}
         {gatewaySummary && (
           <p>

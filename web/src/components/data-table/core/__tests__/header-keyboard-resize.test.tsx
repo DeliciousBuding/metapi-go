@@ -66,6 +66,11 @@ describe('DataTableHeader keyboard resize', () => {
 
     const handles = screen.getAllByRole('separator')
     expect(handles).toHaveLength(1)
+    expect(handles[0]).toHaveAccessibleName('Resize column Name')
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+      'scope',
+      'col'
+    )
     expect(handles[0].closest('th')?.getAttribute('data-column-id')).toBe(
       'name'
     )

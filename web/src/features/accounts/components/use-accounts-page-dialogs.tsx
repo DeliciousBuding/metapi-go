@@ -22,16 +22,21 @@ import {
 import type { Account, CredentialMode } from '../types'
 import { AccountDetailSheet } from './account-detail-sheet'
 import { AccountFormDialog } from './account-form-dialog'
+import { AccountLookup } from './account-lookup'
 
 export function useAccountsPageDialogs(
   accounts: Account[],
   {
     data,
     isLoading,
+    isFetching,
+    error,
     refetch,
   }: {
     data: AccountsPageData | undefined
     isLoading: boolean
+    isFetching: boolean
+    error: Error | null
     refetch: () => Promise<unknown>
   }
 ) {
@@ -74,8 +79,19 @@ export function useAccountsPageDialogs(
   const deepLinkConsumed = useRef(false)
   const deepLinkRefetchAttempts = useRef(0)
   useEffect(() => {
-    if (deepLinkConsumed.current || search.create !== true) return
-    if (isLoading || !data) return
+    if (search.create !== true) {
+      deepLinkConsumed.current = false
+      deepLinkRefetchAttempts.current = 0
+      return
+    }
+    if (deepLinkConsumed.current || isLoading || isFetching || error || !data)
+      return
+
+    if (search.siteId === undefined && data.sites.length === 0) {
+      deepLinkConsumed.current = true
+      void navigate({ to: '/sites', search: { create: true }, replace: true })
+      return
+    }
 
     const stripDeepLink = () => {
       deepLinkConsumed.current = true
@@ -83,6 +99,7 @@ export function useAccountsPageDialogs(
         to: '/accounts',
         search: {
           ...search,
+          accountId: undefined,
           siteId: undefined,
           create: undefined,
           segment: undefined,
@@ -96,9 +113,9 @@ export function useAccountsPageDialogs(
       search.siteId,
       data?.sites ?? []
     )
-    if (resolvedSiteId !== null) {
+    if (search.siteId === undefined || resolvedSiteId !== null) {
       const resolvedMode = resolveDeepLinkCredentialMode(search.segment)
-      setPreselectedSiteId(resolvedSiteId)
+      setPreselectedSiteId(resolvedSiteId ?? undefined)
       setPreselectedCredentialMode(resolvedMode ?? undefined)
       setFormMode('create')
       setEditAccount(null)
@@ -118,36 +135,36 @@ export function useAccountsPageDialogs(
       // Fetch failures fall through; the next data change re-runs this
       // effect and eventually the retry bound consumes the link.
     })
-  }, [search, isLoading, data, refetch, navigate])
+  }, [search, isLoading, isFetching, error, data, refetch, navigate])
 
-  // Consume the one-shot attention deep link exactly once (dashboard
-  // attention items link `/accounts?accountId=N` for expired / low-balance
-  // accounts): resolve the referenced id against the loaded snapshot, open
-  // the detail sheet with the same state the row "view detail" action uses,
-  // then strip the transient param so a refetch or remount never reopens
-  // the sheet. Waits for the snapshot so a stale or unknown id is cleared
-  // silently instead of opening a blank sheet — mirrors the channels page's
-  // `channelId` drilldown. The `useRef` guard survives the strict-mode
-  // double-invoke and the post-navigate re-render.
-  const accountDeepLinkConsumed = useRef(false)
+  // The server page may exclude a newly bound account or a filtered-out row.
+  // Only a miss needs the unpaged snapshot. Never change the table filters.
+  const targetId =
+    !search.create && !isLoading && !isFetching && !error && data
+      ? search.accountId
+      : undefined
+  const target = accounts.find((account) => account.id === targetId)
+  const consumedId = useRef<number | undefined>(undefined)
+  const consumeAccount = useCallback(
+    (account?: Account) => {
+      if (!targetId || consumedId.current === targetId) return
+      consumedId.current = targetId
+      if (account) {
+        setDetailAccount(account)
+        setDetailOpen(true)
+      }
+      void navigate({
+        to: '/accounts',
+        search: { ...search, accountId: undefined },
+        replace: true,
+      })
+    },
+    [navigate, search, targetId]
+  )
   useEffect(() => {
-    if (accountDeepLinkConsumed.current || !search.accountId) return
-    if (isLoading) return
-
-    const targetAccount = accounts.find(
-      (account) => account.id === search.accountId
-    )
-    accountDeepLinkConsumed.current = true
-    if (targetAccount) {
-      setDetailAccount(targetAccount)
-      setDetailOpen(true)
-    }
-    navigate({
-      to: '/accounts',
-      search: { ...search, accountId: undefined },
-      replace: true,
-    })
-  }, [search, isLoading, accounts, navigate])
+    if (!search.accountId) consumedId.current = undefined
+    if (target) consumeAccount(target)
+  }, [search.accountId, target, consumeAccount])
 
   const openEdit = useCallback((account: Account) => {
     setFormMode('edit')
@@ -180,6 +197,10 @@ export function useAccountsPageDialogs(
     openDelete,
     openDetail,
     openImport: () => setImportOpen(true),
+    lookup:
+      targetId && !target ? (
+        <AccountLookup accountId={targetId} onResolved={consumeAccount} />
+      ) : null,
     dialogs: (
       <>
         <ImportWizardDialog open={importOpen} onOpenChange={setImportOpen} />
@@ -200,6 +221,7 @@ export function useAccountsPageDialogs(
           account={detailAccount}
           open={detailOpen}
           onOpenChange={setDetailOpen}
+          onEdit={openEdit}
         />
 
         {/* Delete confirmation (Dialog) */}

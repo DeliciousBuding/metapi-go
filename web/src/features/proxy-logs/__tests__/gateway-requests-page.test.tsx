@@ -14,6 +14,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import {
   afterEach,
@@ -141,6 +142,235 @@ function renderPage(entry = '/proxy-logs', workspace = false) {
 }
 
 describe('request list navigation and read states', () => {
+  it('finds a just-sent verification request after the log batch is committed', async () => {
+    const keyId = 7
+    const id = 'req-' + 'b'.repeat(32)
+    vi.mocked(api.getGatewayRequests).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      coverageStartedAt: null,
+      summary: {
+        totalCount: 0,
+        completedCount: 0,
+        failedCount: 0,
+        cancelledCount: 0,
+        rejectedCount: 0,
+      },
+    })
+    renderPage('/proxy-logs?q=' + id + '&downstreamKeyId=' + keyId)
+    await waitFor(
+      () => expect(api.getGatewayRequests).toHaveBeenCalledTimes(2),
+      { timeout: 4000 }
+    )
+    expect(api.getGatewayRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: 'usage',
+        search: id,
+        downstreamKeyId: keyId,
+      })
+    )
+    expect(api.getGatewayRequest).not.toHaveBeenCalled()
+  })
+
+  it('returns keyboard focus to the attempt row when closing a deep link', async () => {
+    vi.mocked(api.getProxyLogsQuery).mockResolvedValue({
+      items: [await api.getProxyLogDetail(17)],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    })
+    renderPage('/proxy-logs?view=attempts&attemptId=17', true)
+    const sheet = await screen.findByRole('dialog')
+    await screen.findByText(/Request outcome unknown/)
+    fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' })[0])
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Row actions' })).toHaveFocus()
+    )
+  })
+
+  it('opens an off-page attempt, follows its internal request ID and restores the original location on Back', async () => {
+    vi.mocked(api.getProxyLogDetail).mockResolvedValue({
+      id: 17,
+      gatewayRequestId: 'synthetic-request-1',
+      requestId: 'external-reused-id',
+      modelRequested: 'synthetic-model',
+      modelActual: 'upstream-model',
+      createdAt: '2026-10-16T01:00:00Z',
+      status: 'failed',
+      httpStatus: 200,
+      latencyMs: 80,
+      retryCount: 0,
+      totalTokens: null,
+      accountId: 23,
+    })
+    const { router } = renderPage(
+      '/proxy-logs?view=attempts&attemptId=17&status=failed&siteId=6&channelId=8&client=sample&latencyMin=0&latencyMax=500&q=test&downstreamKeyId=7&from=2026-10-16T00%3A00&page=3&pageSize=50',
+      true
+    )
+    const outcome = await screen.findByRole('link', {
+      name: 'View request outcome',
+    })
+    const before = router.state.location.href
+    expect(api.getProxyLogsQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        offset: 150,
+        limit: 50,
+        status: 'failed',
+        siteId: 6,
+        channelId: 8,
+        search: 'test',
+        client: 'sample',
+        latencyMin: 0,
+        latencyMax: 500,
+        downstreamKeyId: 7,
+      })
+    )
+    const header = screen.getByRole('heading', { name: /synthetic-model/ })
+    expect(header).toHaveTextContent('200')
+    expect(header).toHaveTextContent('Failed')
+    expect(screen.getByRole('link', { name: '#23' })).toHaveAttribute(
+      'href',
+      '/accounts?accountId=23'
+    )
+    fireEvent.click(outcome)
+    expect(await screen.findByText('Attempt 1')).toBeVisible()
+    expect(screen.getByText('Attempt 1').closest('details')).toHaveAttribute(
+      'open'
+    )
+    expect(api.getGatewayRequest).toHaveBeenCalledWith('synthetic-request-1')
+    expect(router.state.location.search).toMatchObject({
+      view: 'requests',
+      requestId: 'synthetic-request-1',
+      attemptId: 17,
+      downstreamKeyId: 7,
+      from: '2026-10-16T00:00',
+      pageSize: 50,
+      page: 0,
+    })
+    expect(router.state.location.search.siteId).toBeUndefined()
+    expect(router.state.location.search.q).toBeUndefined()
+    router.history.back()
+    expect(
+      await screen.findByRole('link', { name: 'View request outcome' })
+    ).toBeInTheDocument()
+    expect(router.state.location.href).toEqual(before)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
+    await waitFor(() =>
+      expect(router.state.location.search.attemptId).toBeUndefined()
+    )
+    expect(router.state.location.search).toMatchObject({
+      view: 'attempts',
+      page: 3,
+      pageSize: 50,
+      status: 'failed',
+      q: 'test',
+      siteId: 6,
+      channelId: 8,
+      client: 'sample',
+      latencyMin: 0,
+      latencyMax: 500,
+    })
+  })
+
+  it('restores a selected retry and request filters after inspecting its full attempt', async () => {
+    const first = gatewayRequestFixture().attempts[0]
+    const request = gatewayRequestFixture({
+      attemptCount: 2,
+      attempts: [
+        { ...first, status: 'failed', httpStatus: 200 },
+        { ...first, id: 18, retryCount: 1 },
+      ],
+    })
+    vi.mocked(api.getGatewayRequest).mockResolvedValue(request)
+    vi.mocked(api.getProxyLogDetail).mockResolvedValue({
+      ...first,
+      id: 18,
+      retryCount: 1,
+      status: 'success',
+      gatewayRequestId: request.id,
+      modelRequested: 'synthetic-model',
+      modelActual: 'selected-model',
+    })
+    const { router } = renderPage(
+      '/proxy-logs?requestId=synthetic-request-1&requestStatus=completed&q=checking&page=2&downstreamKeyId=8',
+      true
+    )
+    const retry = (await screen.findByText('Retry 1')).closest('details')
+    const summary = screen.getByText('Attempt 1').closest('summary')
+    if (!retry || !summary) throw new Error('Missing attempt disclosure')
+    expect(summary).toHaveTextContent('Failed')
+    expect(summary).toHaveTextContent('200')
+    retry.open = true
+    fireEvent(retry, new Event('toggle'))
+    await waitFor(() => expect(router.state.location.search.attemptId).toBe(18))
+    expect(api.getProxyLogDetail).toHaveBeenCalledWith(18)
+    fireEvent.click(
+      within(retry).getByRole('link', { name: 'View attempt details' })
+    )
+    expect(
+      await screen.findByRole('link', { name: 'View request outcome' })
+    ).toBeVisible()
+    expect(router.state.location.search).toMatchObject({
+      view: 'attempts',
+      attemptId: 18,
+      downstreamKeyId: 8,
+    })
+    expect(router.state.location.search.requestId).toBeUndefined()
+    router.history.back()
+    expect(
+      (await screen.findByText('Retry 1')).closest('details')
+    ).toHaveAttribute('open')
+    expect(router.state.location.search).toMatchObject({
+      requestId: request.id,
+      requestStatus: 'completed',
+      q: 'checking',
+      page: 2,
+      downstreamKeyId: 8,
+      attemptId: 18,
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
+    await waitFor(() =>
+      expect(router.state.location.search.requestId).toBeUndefined()
+    )
+    expect(router.state.location.search.attemptId).toBeUndefined()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Open request details' })
+      ).toHaveFocus()
+    )
+    expect(router.state.location.search).toMatchObject({
+      page: 2,
+      requestStatus: 'completed',
+      q: 'checking',
+    })
+  })
+
+  it('ignores an unrelated attempt ID even with legacy filters on a request deep link', async () => {
+    renderPage(
+      '/proxy-logs?siteId=3&requestId=synthetic-request-1&attemptId=88',
+      true
+    )
+    expect(await screen.findByText(/selected attempt is missing/)).toBeVisible()
+    expect(api.getProxyLogDetail).not.toHaveBeenCalled()
+    expect(api.getProxyLogsQuery).not.toHaveBeenCalled()
+  })
+
+  it('retries a failed attempt lookup without projecting the previous row into it', async () => {
+    vi.mocked(api.getProxyLogDetail).mockRejectedValueOnce(
+      new Error('temporary error')
+    )
+    renderPage('/proxy-logs?view=attempts&attemptId=17', true)
+    expect(
+      await screen.findByText(/Could not load attempt details/)
+    ).toBeVisible()
+    expect(screen.queryByText(/Request outcome unknown/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText(/Request outcome unknown/)).toBeVisible()
+    expect(api.getProxyLogDetail).toHaveBeenCalledTimes(2)
+  })
+
   it('switches views with shared scope intact, discards incompatible filters and supports Back', async () => {
     const { router } = renderPage(
       '/proxy-logs?downstreamKeyId=7&from=2026-10-16T00%3A00&to=2026-10-17T00%3A00&pageSize=50&requestStatus=output_interrupted&q=synthetic',

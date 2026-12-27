@@ -435,7 +435,7 @@ describe('OverviewSection slow requests gatewayRequestId & nullable TTFB', () =>
     )
     expect(links[1]).toHaveAttribute(
       'href',
-      '/proxy-logs?view=attempts&q=req-2&siteId=3'
+      '/proxy-logs?view=attempts&attemptId=2&siteId=3'
     )
 
     // 0 ms is measured; null renders em-dash

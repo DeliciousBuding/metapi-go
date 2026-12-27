@@ -3,8 +3,7 @@ import { useMemo } from 'react'
 import { useDataTable } from '@/components/data-table'
 
 import { useCheckinLogs } from '../api'
-import { parseFilterValues } from '../lib/checkin-schema'
-import { localDatetimeInputToUtcRfc3339 } from '../lib/checkin-time'
+import { buildInitialCheckinLogsQuery } from '../lib/checkin-schema'
 import {
   type CheckinLogRow,
   checkinLogRowSchema,
@@ -33,10 +32,7 @@ function checkinGlobalFilterFn(
   return haystack.includes(String(filterValue).toLowerCase())
 }
 
-export function useCheckinLogTable(
-  rowActions: CheckinRowActions,
-  pendingCheckinAccountId: number | null
-) {
+export function useCheckinLogTable(rowActions: CheckinRowActions) {
   const {
     globalFilter,
     pagination,
@@ -52,54 +48,38 @@ export function useCheckinLogTable(
   const accountId = filters.accountId ? Number(filters.accountId) : undefined
   const from = filters.from
   const to = filters.to
-  const statusValues = useMemo(
-    () => parseFilterValues(filters.status),
-    [filters.status]
-  )
-  const reasonValues = useMemo(
-    () => parseFilterValues(filters.reason),
-    [filters.reason]
-  )
-  const siteValues = useMemo(
-    () => parseFilterValues(filters.site),
-    [filters.site]
-  )
-
-  const fromUtc = useMemo(
-    () => localDatetimeInputToUtcRfc3339(from, false),
-    [from]
-  )
-  const toUtc = useMemo(() => localDatetimeInputToUtcRfc3339(to, true), [to])
-
   const queryPayload = useMemo(
-    () => ({
-      limit: pagination.pageSize,
-      offset: pagination.pageIndex * pagination.pageSize,
-      accountId,
-      status: statusValues[0],
-      reason: reasonValues,
-      site: siteValues,
-      from: fromUtc,
-      to: toUtc,
-      search: globalFilter.trim() || undefined,
-    }),
+    () =>
+      buildInitialCheckinLogsQuery({
+        page: pagination.pageIndex + 1,
+        pageSize: pagination.pageSize,
+        accountId,
+        status: filters.status,
+        reason: filters.reason,
+        site: filters.site,
+        from,
+        to,
+        q: globalFilter,
+      }),
     [
       pagination,
       accountId,
-      statusValues,
-      reasonValues,
-      siteValues,
-      fromUtc,
-      toUtc,
+      filters.status,
+      filters.reason,
+      filters.site,
+      from,
+      to,
       globalFilter,
     ]
   )
 
-  const query = useCheckinLogs(queryPayload)
+  const query = useCheckinLogs(queryPayload, {
+    enabled: filters.view === 'logs',
+  })
   const logsPage = query.data
   const logs = useMemo(() => logsPage?.items ?? [], [logsPage])
   const total = logsPage?.total ?? 0
-  const columns = useCheckinColumns(rowActions, pendingCheckinAccountId)
+  const columns = useCheckinColumns(rowActions)
   const { table } = useDataTable<CheckinLogRow>({
     data: logs,
     columns,

@@ -21,6 +21,13 @@ entries follow the site read policy (`apiKeyMasked` / `hasApiKey`, no
 
 **Body** (create, optional): `proxyUrl` — per-account egress proxy stored in `extraConfig.proxyUrl`; accepted schemes are `http://`, `https://`, `socks5://`, `socks5h://` (SOCKS5 runs natively on Go's `net/http` transport). Invalid schemes return `400`.
 
+For a verified Sub2API session (including `auto` detected as `session`), send
+`refreshToken` and `tokenExpiresAt` at the top level. The server trims the
+refresh token and stores valid values under `extraConfig.sub2apiAuth`. Expiry
+uses Unix milliseconds and also accepts legacy Unix seconds. API keys never
+acquire managed refresh credentials. Single-account creation returns
+`accessTokenMasked` and does not echo the supplied credentials.
+
 ### PUT /api/accounts/:id, DELETE /api/accounts/:id
 
 Update or delete an account. This build does not expose `GET /api/accounts/:id`;
@@ -82,15 +89,29 @@ separate credential.
 
 AnyRouter uses this same exchange. Its login and password verification use
 the site's advertised password encryption key when required. Interactive
-verification requires manual PAT import. A successful login enables scheduled
-check-in and records the upstream user ID when supplied.
+verification requires manual PAT import. A new account starts with scheduled
+check-in enabled. Rebinding preserves the existing check-in setting, proxy
+and other preferences. It replaces the saved login, discards stale refresh
+credentials and expiry, and records only the user ID supplied by this login.
+
+The server returns `409` without replacing a credential if multiple accounts
+match, the name belongs to an API-key or OAuth connection, the stored and
+returned user IDs conflict, or the binding changes during login.
 
 Single-account creation and password login return `checkinStatus`.
 AnyRouter and scoped New API sessions probe the profile and wallet by GET.
 A failure to read the wallet does not discard the account or imply write
 access. Other adapters report `legacy` or `unsupported` without a write probe.
 
-**Body**: `{ "siteId": 3, "username": "me@example.com", "password": "..." }` — `siteId`/`username`/`password` are required; unsupported platforms are 400, failed logins are 401 with the platform message.
+**Body**: `{ "siteId": 3, "username": "me@example.com", "password": "..." }` — `siteId`/`username`/`password` are required. Unsupported platforms return `400`.
+
+An upstream login failure returns `401` with `errorCode: "upstreamLoginFailed"`.
+Keep the admin session and display the error. The same endpoint returns
+`401` with `authSessionExpired` or `authMissingCredential` when admin
+authentication fails. A successful login returns the session it obtained
+in `account.accessToken`. The response omits stored password ciphertext and
+keeps `account.apiToken` null even if a relay key is present.
+
 **Response** (200, current New API example): `{ "success": true, "account": { "id": 12, "siteId": 3, "username": "me@example.com", "accessToken": "nap_...", "apiToken": null, "balance": 9.5, "status": "active", "isPinned": false, "sortOrder": 1, "checkinEnabled": true, "extraConfig": "{}", "createdAt": "...", "updatedAt": "..." }, "apiTokenFound": false, "tokenCount": 1, "reusedAccount": false }`
 
 ### POST /api/accounts/verify-token

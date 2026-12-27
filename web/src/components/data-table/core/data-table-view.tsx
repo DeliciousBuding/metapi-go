@@ -5,21 +5,21 @@
 // is what keeps column headings readable on a hundred-row page. A page that
 // would rather grow with its rows turns it off and gets a plain table.
 //
-// The shells differ only in their scroll container. Caption, colgroup, header
-// and body are the same nodes in both, so the two cannot drift.
+// Both layouts keep the same scroll container across loading and pagination,
+// so its focus and scroll observers stay attached when the row count changes.
 //
 // Under the header there are exactly three things to render: the loading
 // skeleton, the empty state, or rows — the feature's own `renderRow` when it
 // needs one (expandable rows, row-level navigation), `DataTableRow` otherwise.
 import type { Row, Table as TanstackTable } from '@tanstack/react-table'
-import { Fragment, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
   RowDisclosureContent,
   rowDisclosureClick,
 } from '@/components/common/row-disclosure'
-import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
+import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { useScrollFade } from '@/hooks/use-scroll-fade'
 import { formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -50,11 +50,32 @@ const STICKY_HEADER_BACKGROUND =
 const PLAIN_HEADER_BACKGROUND =
   '**:data-[slot=table-header]:[--table-header-bg:var(--background)]'
 
-/** What the `ui/table` primitive paints on the <table> element itself. */
-const TABLE_CLASS = 'w-full caption-bottom text-sm tabular-nums'
+/** Only add a keyboard stop when arrows can actually move the viewport. */
+function useTableScrollRegion() {
+  const fadeRef = useScrollFade<HTMLDivElement>()
+  const [scrollable, setScrollable] = useState(false)
+
+  useEffect(() => {
+    const element = fadeRef.current
+    if (!element) return
+    const measure = () =>
+      setScrollable(
+        element.scrollWidth > element.clientWidth ||
+          element.scrollHeight > element.clientHeight
+      )
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    if (element.firstElementChild) observer.observe(element.firstElementChild)
+    return () => observer.disconnect()
+  }, [fadeRef])
+
+  return { fadeRef, scrollable }
+}
 
 export function DataTableView<TData>(props: DataTableViewProps<TData>) {
-  const fadeRef = useScrollFade<HTMLDivElement>()
+  const { fadeRef, scrollable } = useTableScrollRegion()
   const { t } = useTranslation()
   const { table, splitHeader } = props
   // Read on every render rather than memoised on `table`: hiding a column in the
@@ -71,70 +92,54 @@ export function DataTableView<TData>(props: DataTableViewProps<TData>) {
     total: formatInt(totalRows),
   })
 
-  // The column budget is only worth computing — and only means anything — when
-  // the header is separated from the body and the two have to agree on widths.
-  const sizing: { colgroup?: ReactNode; style?: CSSProperties } = splitHeader
-    ? {
-        colgroup: <DataTableColgroup table={table} />,
-        style: getTableSizeStyle(table),
-      }
-    : {}
-
-  const tableContent = (
-    <>
-      <caption className='sr-only'>{caption}</caption>
-      {sizing.colgroup}
-      <DataTableHeader
-        table={table}
-        className={cn(
-          splitHeader && 'sticky top-0 z-10',
-          props.srOnlyHeader && 'sr-only'
-        )}
-        getColumnClassName={getColumnClassName}
-      />
-      <TableBody>
-        {renderBody(props, rows, colSpan, getColumnClassName)}
-      </TableBody>
-    </>
-  )
+  // Short pages still expose resize handles and must honour saved widths.
+  const sized =
+    splitHeader ||
+    (rows.length > 0 && table.options.enableColumnResizing === true)
 
   return (
     <div
       className={cn(
         'overflow-hidden rounded-lg border',
+        splitHeader && 'flex flex-col',
         props.containerClassName
       )}
     >
-      {splitHeader ? (
-        <div className='flex h-full min-h-0 flex-col'>
-          <div
-            ref={fadeRef}
-            data-scroll-fade
-            role='region'
-            aria-label={caption}
-            tabIndex={0}
+      <div
+        ref={fadeRef}
+        data-slot='table-container'
+        data-scroll-fade
+        role={scrollable ? 'region' : undefined}
+        aria-label={scrollable ? t('dataTable.scrollRegion') : undefined}
+        tabIndex={scrollable ? 0 : undefined}
+        className={cn(
+          'relative w-full focus-visible:outline-focus-ring focus-visible:outline-2 focus-visible:-outline-offset-2',
+          splitHeader
+            ? 'min-h-0 flex-1 overflow-auto'
+            : 'overflow-x-auto overflow-y-hidden',
+          splitHeader ? STICKY_HEADER_BACKGROUND : PLAIN_HEADER_BACKGROUND
+        )}
+      >
+        <table
+          data-slot='table'
+          className='w-full caption-bottom text-sm tabular-nums'
+          style={sized ? getTableSizeStyle(table) : undefined}
+        >
+          <caption className='sr-only'>{caption}</caption>
+          {sized && <DataTableColgroup table={table} />}
+          <DataTableHeader
+            table={table}
             className={cn(
-              'min-h-0 flex-1 overflow-auto focus-visible:outline-focus-ring focus-visible:outline-2 focus-visible:-outline-offset-2',
-              STICKY_HEADER_BACKGROUND
+              splitHeader && 'sticky top-0 z-10',
+              props.srOnlyHeader && 'sr-only focus-within:not-sr-only'
             )}
-          >
-            {/* The split shell cannot use the `ui/table` primitive: that
-                primitive brings its own `overflow-y-hidden` container, and a
-                sticky header inside it has nothing to stick to. */}
-            <table
-              data-slot='table'
-              className={TABLE_CLASS}
-              style={sizing.style}
-            >
-              {tableContent}
-            </table>
-          </div>
-        </div>
-      ) : (
-        <Table className={PLAIN_HEADER_BACKGROUND} style={sizing.style}>
-          {tableContent}
-        </Table>
-      )}
+            getColumnClassName={getColumnClassName}
+          />
+          <TableBody>
+            {renderBody(props, rows, colSpan, getColumnClassName)}
+          </TableBody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -202,25 +207,14 @@ function renderEmptyState<TData>(
   props: DataTableViewProps<TData>,
   colSpan: number
 ) {
-  const state = props.table.getState()
-
   return (
     <TableEmpty
       colSpan={colSpan}
       title={props.emptyTitle}
       description={props.emptyDescription}
       icon={props.emptyIcon}
-      isFiltered={
-        props.isFiltered ??
-        ((state.columnFilters ?? []).length > 0 || Boolean(state.globalFilter))
-      }
-      onClearFilters={
-        props.onClearFilters ??
-        (() => {
-          props.table.resetColumnFilters()
-          props.table.resetGlobalFilter()
-        })
-      }
+      isFiltered={props.isFiltered}
+      onClearFilters={props.onClearFilters}
     >
       {props.emptyAction}
     </TableEmpty>

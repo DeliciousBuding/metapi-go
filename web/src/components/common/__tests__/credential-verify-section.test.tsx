@@ -74,13 +74,14 @@ function jsonResponse(status: number, body: unknown): Response {
   })
 }
 
-function renderSection() {
+function renderSection(requestedModel?: string) {
   function ControlledSection() {
     const [model, setModel] = useState('')
     const [protocol, setProtocol] = useState<CredentialVerifyProtocol>('chat')
     return (
       <CredentialVerifySection
         keyId={7}
+        requestedModel={requestedModel}
         apiBase='http://gateway.example.com/v1'
         apiKey='sk-plain-demo'
         contextId={protocol}
@@ -109,6 +110,42 @@ function selectProtocol(
 }
 
 describe('CredentialVerifySection', () => {
+  it('preselects the requested model only if listed and never puts the key into the example', async () => {
+    renderSection('second')
+    expect(mockFetch).not.toHaveBeenCalled()
+    await checkModelsAndWait([{ id: 'first' }, { id: 'second' }])
+    expect(screen.getByRole('combobox')).toHaveTextContent('second')
+    const command = document.querySelector('pre')?.textContent
+    expect(command).toContain('METAPI_API_KEY')
+    expect(command).toContain('"second"')
+    expect(command).not.toContain('sk-plain-demo')
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not test a different model when a link is stale', async () => {
+    renderSection('retired')
+    await checkModelsAndWait()
+    expect(
+      screen.getByRole('button', { name: 'Send test request' })
+    ).toBeDisabled()
+    expect(screen.getByText(/retired is not in/)).toBeVisible()
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('narrows failure log search by key and generated correlation ID', async () => {
+    renderSection()
+    await checkModelsAndWait()
+    const id = 'req-' + 'a'.repeat(32)
+    const res = jsonResponse(503, { error: { message: 'unavailable' } })
+    res.headers.set('X-Request-Id', id)
+    mockFetch.mockResolvedValueOnce(res)
+    fireEvent.click(screen.getByRole('button', { name: 'Send test request' }))
+    expect(
+      await screen.findByRole('link', { name: 'Find this request in logs' })
+    ).toHaveAttribute('href', '/proxy-logs?downstreamKeyId=7&q=' + id)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('clears the previous chat result when selecting another model', async () => {
     mockFetch
       .mockResolvedValueOnce(

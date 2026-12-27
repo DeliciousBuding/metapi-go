@@ -11,7 +11,10 @@ import {
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import type { AccountFormValues } from '../lib/accounts-schema'
+import {
+  accountCredentialFields,
+  type AccountFormValues,
+} from '../lib/accounts-schema'
 import type { CredentialMode } from '../types'
 import { ApiKeyFields } from './account-api-key-fields'
 import { useCredentialVerification } from './account-credential-verification'
@@ -23,14 +26,23 @@ export function AccountCredentialFields({
   open,
   credentialMode,
   showPasswordMode,
+  platform,
 }: {
   form: UseFormReturn<AccountFormValues>
   open: boolean
   credentialMode: CredentialMode
   showPasswordMode: boolean
+  platform?: string | null
 }) {
   const { t } = useTranslation()
-  const feedback = useCredentialVerification(form, open, credentialMode)
+  const fields = accountCredentialFields(platform)
+  const feedback = useCredentialVerification(
+    form,
+    open,
+    credentialMode,
+    platform
+  )
+  const siteId = form.watch('siteId')
   return (
     <>
       {/* Credential mode toggle */}
@@ -38,15 +50,23 @@ export function AccountCredentialFields({
         <FormLabel>{t('accounts.form.credentialMode')}</FormLabel>
         <Tabs
           value={credentialMode}
-          onValueChange={(value) =>
+          onValueChange={(value) => {
+            form.clearErrors()
             form.setValue('credentialMode', value as CredentialMode, {
               shouldDirty: true,
             })
-          }
+          }}
         >
-          <TabsList>
+          <TabsList
+            className='max-w-full flex-wrap'
+            aria-label={t('accounts.form.credentialMode')}
+          >
             <TabsTrigger value='session'>
-              {t('accounts.form.modeSession')}
+              {t(
+                fields.anyRouter
+                  ? 'accounts.form.modePersonal'
+                  : 'accounts.form.modeSession'
+              )}
             </TabsTrigger>
             <TabsTrigger value='apikey'>
               {t('accounts.form.modeApiKey')}
@@ -60,9 +80,19 @@ export function AccountCredentialFields({
         </Tabs>
       </FormItem>
 
+      {siteId > 0 && credentialMode === 'session' && (
+        <SessionFields form={form} fields={fields} {...feedback} />
+      )}
+      {siteId > 0 && credentialMode === 'apikey' && (
+        <ApiKeyFields form={form} {...feedback} />
+      )}
+      {siteId > 0 && credentialMode === 'password' && (
+        <PasswordFields form={form} anyRouter={fields.anyRouter} />
+      )}
+
       {/* Connection name (optional) — hidden in password mode, where
                 username is the site login name collected by PasswordFields */}
-      {credentialMode !== 'password' && (
+      {siteId > 0 && credentialMode !== 'password' && (
         <FormField
           control={form.control}
           name='username'
@@ -81,14 +111,6 @@ export function AccountCredentialFields({
           )}
         />
       )}
-
-      {credentialMode === 'session' && (
-        <SessionFields form={form} {...feedback} />
-      )}
-      {credentialMode === 'apikey' && (
-        <ApiKeyFields form={form} {...feedback} />
-      )}
-      {credentialMode === 'password' && <PasswordFields form={form} />}
     </>
   )
 }

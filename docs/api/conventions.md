@@ -139,6 +139,7 @@ sites; this table is the registry and grows deliberately. Constants live in
 | `sameMigrationTarget`   | 400    | `POST /api/settings/database/migrate`          | target resolves to the currently-running database (rejected)   |
 | `authSessionExpired`    | 401    | all admin routes (auth middleware)             | session cookie presented but unknown/expired                   |
 | `authMissingCredential` | 401    | all admin routes (auth middleware)             | no Authorization header and no session cookie                  |
+| `upstreamLoginFailed`   | 401    | `POST /api/accounts/login`                     | upstream password binding failed. Keep the admin session.       |
 | `authInvalidToken`      | 403    | all admin routes (auth middleware)             | login or Bearer master-token mismatch                          |
 | `authCrossSiteRejected` | 403    | admin and user writes                         | origin check failed. Optional `reason: httpsProxySchemeMismatch` identifies an HTTPS Origin seen by an HTTP backend |
 | `authIpBlocked`         | 403    | all admin routes (auth middleware)             | client IP not on the admin allowlist                           |
@@ -158,10 +159,10 @@ Frontend note: the admin UI historically detected the same-target migration
 rejection by substring-matching the message text; it should migrate to
 `errorCode === "sameMigrationTarget"`.
 
-Frontend note (auth): the interceptor keeps its load-bearing substring match
-on `"invalid token"` (clears session) and the `reauthRequired:true` flag
-(prompts for master token); the auth `errorCode` values above only feed the
-localized toast copy via the `errors.auth.*` i18n keys.
+The admin JSON client treats a `401` as session expiry except for
+`upstreamLoginFailed` on `POST /api/accounts/login`. A `403` with
+`authInvalidToken` also clears the session. The `reauthRequired: true`
+flag prompts for the master token and keeps the session.
 
 ## Request Body Rules
 

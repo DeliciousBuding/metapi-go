@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
@@ -56,9 +56,20 @@ function renderDetail() {
     defaultOptions: { queries: { retry: false } },
   })
   const close = vi.fn()
+  function Detail() {
+    const [attemptId, setAttemptId] = useState<number | null>(null)
+    return (
+      <GatewayRequestDetailSheet
+        id='synthetic-request-1'
+        attemptId={attemptId}
+        onAttemptChange={setAttemptId}
+        onClose={close}
+      />
+    )
+  }
   render(
     <QueryClientProvider client={client}>
-      <GatewayRequestDetailSheet id='synthetic-request-1' onClose={close} />
+      <Detail />
     </QueryClientProvider>
   )
   return { client, close }
@@ -239,6 +250,8 @@ describe('gateway request detail', () => {
       <QueryClientProvider client={client}>
         <GatewayRequestDetailSheet
           id='synthetic-request-1'
+          attemptId={null}
+          onAttemptChange={vi.fn()}
           onClose={vi.fn()}
           hasPrev
           hasNext
@@ -276,11 +289,15 @@ describe('gateway request detail', () => {
     input.remove()
   })
 
-  it('links to the attempt channel and copies attempt error summary when expanded', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
+  it('shows the local error and links only to recorded resources for the selected attempt', async () => {
+    vi.mocked(api.getProxyLogDetail).mockResolvedValueOnce({
+      ...gatewayRequestFixture().attempts[0],
+      status: 'failed',
+      modelRequested: 'synthetic-model',
+      modelActual: 'synthetic-upstream-model',
+      retryCount: 0,
+      routeId: 56,
+      accountId: 34,
     })
     vi.mocked(api.getGatewayRequest).mockResolvedValue(
       gatewayRequestFixture({
@@ -306,10 +323,78 @@ describe('gateway request detail', () => {
     const channelLink = await screen.findByRole('link', { name: 'Channel #42' })
     expect(channelLink).toHaveAttribute('href', '/channels?channelId=42')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy attempt error' }))
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith('upstream gateway timeout')
+    expect(
+      await screen.findByRole('link', { name: 'Account #34' })
+    ).toHaveAttribute('href', '/accounts?accountId=34')
+    expect(screen.getByRole('link', { name: 'Route #56' })).toHaveAttribute(
+      'href',
+      '/token-routes?routeId=56'
     )
+    expect(screen.getByText('upstream gateway timeout')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /copy attempt error/i })
+    ).toBeNull()
+  })
+
+  it('retries clipboard denial with a redacted report and does not need to expand any attempt', async () => {
+    const writeText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('denied'))
+      .mockResolvedValue(undefined)
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    try {
+      vi.mocked(api.getGatewayRequest).mockResolvedValueOnce(
+        gatewayRequestFixture({
+          terminalStatus: 'output_interrupted',
+          attempts: [
+            {
+              ...gatewayRequestFixture().attempts[0],
+              status: 'failed',
+              errorMessage: 'private details',
+            },
+          ],
+        })
+      )
+      renderDetail()
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Copy redacted diagnostics' })
+      )
+      expect(
+        await screen.findByText(/Check clipboard permissions/)
+      ).toBeVisible()
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Retry copying diagnostics' })
+      )
+      expect(
+        await screen.findByText('Redacted diagnostics copied')
+      ).toBeVisible()
+      expect(screen.queryByText(/Check clipboard permissions/)).toBeNull()
+      expect(writeText).toHaveBeenCalledTimes(2)
+      for (const [payload] of writeText.mock.calls) {
+        expect(JSON.parse(payload)).toMatchObject({
+          terminalStatus: 'output_interrupted',
+          httpStatus: 200,
+          attempts: [
+            {
+              status: 'failed',
+              httpStatus: 200,
+              retryCount: 0,
+              promptTokens: 0,
+              completionTokens: null,
+            },
+          ],
+        })
+        expect(payload).not.toMatch(/private|synthetic/)
+      }
+      expect(api.getProxyLogDetail).not.toHaveBeenCalled()
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 
   it('deduplicates waterfall legend and TimingCell when expanding a streamTiming attempt', async () => {

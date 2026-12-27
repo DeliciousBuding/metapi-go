@@ -111,6 +111,14 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 		return stateError(err)
 	}
 	mode := options.ScheduleMode
+	// A manual batch may come from a page loaded before the first POST.
+	// Only the read-only reconciliation and retry paths may revisit a pending claim.
+	if current.Status == statePending && (mode == "manual" || mode == "") {
+		return CheckinResult{
+			Success: true, Status: CheckinSkipped, Skipped: true,
+			Reason: "checkin_unconfirmed", Message: "previous check-in pending verification",
+		}
+	}
 	if !current.canStart(mode, now) {
 		if mode == "retry" && current.row.NextRetryAt == 0 && current.RunningUntil <= now.Unix() {
 			if err := current.save(parent, db); err != nil {

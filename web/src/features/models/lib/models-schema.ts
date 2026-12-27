@@ -25,6 +25,7 @@ import {
 
 export const modelsSearchSchema = z.object({
   q: stringSearchParam,
+  model: stringSearchParam,
   page: z.coerce.number().int().min(0).catch(0).default(0),
   pageSize: z.coerce.number().int().min(1).max(200).catch(20).default(20),
   sort: z

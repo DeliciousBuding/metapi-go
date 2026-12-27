@@ -148,6 +148,10 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			if len(results) != 1 || results[0].Result.Success || posts.Load() != 1 || len(sent.snapshot()) != 1 {
 				t.Fatalf("unconfirmed submission %+v", results)
 			}
+			pending, err := Accounts(ctx, db, now)
+			if err != nil || len(pending.Items) != 1 || pending.Items[0].DayTimeZone != "UTC" || pending.Items[0].LastFailureCode != CodeCheckinUnconfirmed {
+				t.Fatalf("pending overview: %+v %v", pending, err)
+			}
 			if err := db.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -167,6 +171,12 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			}
 			if err := store.SaveCheckinState(ctx, db, &stale); !errors.Is(err, store.ErrCheckinChanged) {
 				t.Fatal("late writer overwrote newer state")
+			}
+			// A batch can be started from a stale page, even after an ambiguous
+			// submission. Manual triggers must not spend a second wallet request.
+			manual := CheckinAllContext(ctx, cfg, db, []int64{id}, "manual")
+			if len(manual) != 1 || manual[0].Result.Status != CheckinSkipped || manual[0].Result.Reason != "checkin_unconfirmed" || posts.Load() != 1 {
+				t.Fatalf("manual round replayed pending submission: %+v, posts=%d", manual, posts.Load())
 			}
 			// Looking at an unconfirmed claim must not postpone a due retry.
 			if status, err := Reconcile(ctx, cfg, db, id); err != nil || status != statePending {
@@ -192,7 +202,7 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 				t.Fatalf("overview: %+v %v", board, err)
 			}
 			a := board.Items[0]
-			if a.Status != stateConfirmed || a.NextRetry != 0 || a.Attempts != 2 || a.TotalCheckins == nil || *a.TotalCheckins != 4 || a.TotalQuota == nil || *a.TotalQuota != 21000 || len(a.Records) != 1 || a.Records[0].Quota != 5000 || a.CanRetry {
+			if a.Status != stateConfirmed || a.LastFailureCode != "" || a.NextRetry != 0 || a.Attempts != 2 || a.TotalCheckins == nil || *a.TotalCheckins != 4 || a.TotalQuota == nil || *a.TotalQuota != 21000 || len(a.Records) != 1 || a.Records[0].Quota != 5000 || a.CanRetry {
 				t.Fatalf("overview: %+v", a)
 			}
 			if _, err := Reconcile(context.Background(), cfg, db, id); err != nil || len(sent.snapshot()) != 2 {
@@ -225,5 +235,23 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 				t.Fatalf("orphaned state: %v", err)
 			}
 		})
+	}
+}
+
+func TestManualCheckinExposesOnlySiteOrigin(t *testing.T) {
+	now := time.Now()
+	a := &store.Account{ID: 7, AccessToken: "nap_fixture", Status: "active", CheckinEnabled: true}
+	rt := &config.RuntimeSettings{CheckinDisabled: true}
+	for _, tc := range []struct{ status, siteURL, want string }{
+		{stateManual, "https://wallet.example:8443/path?session=private#private", "https://wallet.example:8443"},
+		{stateManual, "file:///tmp/invalid", ""},
+		{stateManual, "https://user@wallet.example", ""},
+		{stateConfirmed, "https://wallet.example", ""},
+	} {
+		state := &accountState{snapshot: snapshot{DayStatus: DayStatus{Status: tc.status, Day: now.Format(time.DateOnly)}}}
+		got := state.overview(&store.Site{Platform: "anyrouter", URL: tc.siteURL}, a, rt, now)
+		if got.SiteOrigin != tc.want {
+			t.Errorf("status %s got origin %q, want %q", tc.status, got.SiteOrigin, tc.want)
+		}
 	}
 }

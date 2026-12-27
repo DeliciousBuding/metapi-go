@@ -15,16 +15,18 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { ChannelRow } from '@/features/channels'
 
-import type { BatchProbeResult } from '../types'
+import type { BatchProbeResult, TestTargetFormat } from '../types'
 import { BatchResultDetail } from './batch-result-detail'
 import { summarizeBatch } from './batch-result-status'
 import { BatchResultsTable } from './batch-results-table'
+import { ProbeNextStep } from './probe-next-step'
 
 type BatchResultsProps = {
   results: BatchProbeResult[]
   channels: ChannelRow[]
   isRunning: boolean
   /** Requested model name for this batch comparison (detects upstream model mismatch). */
+  targetFormat?: TestTargetFormat
   requestedModel?: string
   /** Total channels queued for comparison (shows incremental progress). */
   totalCount?: number
@@ -43,6 +45,7 @@ export function BatchResults({
   channels,
   isRunning,
   requestedModel,
+  targetFormat,
   totalCount,
   rerunningChannelIds,
   onRerunRow,
@@ -68,8 +71,8 @@ export function BatchResults({
   const detailChannel =
     detailResult !== null ? channelById.get(detailResult.channelId) : undefined
   return (
-    <div className='flex h-full flex-col gap-3 p-4'>
-      <div className='flex items-start justify-between gap-3'>
+    <div className='flex h-full min-w-0 flex-col gap-3 overflow-y-auto p-4'>
+      <div className='flex flex-wrap items-start justify-between gap-3'>
         <div className='min-w-0 flex-1 space-y-1.5'>
           <h2 className='text-base font-medium'>
             {t('modelTester.compare.title')}
@@ -137,6 +140,20 @@ export function BatchResults({
           onShowDetail={setDetailChannelId}
         />
       )}
+      {!isRunning &&
+        requestedModel &&
+        targetFormat &&
+        counts.succeeded + counts.failed > 0 && (
+          <ProbeNextStep
+            model={requestedModel}
+            targetFormat={targetFormat}
+            hasOutput={results.some(
+              (result) =>
+                result.status === 'success' &&
+                (result.content || result.reasoningContent)
+            )}
+          />
+        )}
       <BatchResultDetail
         detailResult={detailResult}
         detailChannel={detailChannel}

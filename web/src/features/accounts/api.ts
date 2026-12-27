@@ -4,7 +4,7 @@
  * informational; `failed` means partial initialization — the account row is
  * persisted but its upstream tokens did not sync.
  */
-export type TokenSyncStatus = 'synced' | 'empty' | 'failed' | 'skipped'
+type TokenSyncStatus = 'synced' | 'empty' | 'failed' | 'skipped'
 
 export interface VerifyTokenResult {
   tokenType?: string
@@ -16,27 +16,32 @@ export interface VerifyTokenResult {
   apiTokenFound?: boolean
 }
 
-export interface CreateAccountResult {
+interface AccountInitialization {
+  checkinStatus?: string
+  tokenCount?: number
+  tokenSyncStatus?: TokenSyncStatus
+  modelRefresh?: {
+    success?: boolean
+    skipped?: boolean
+    refresh?: { modelCount?: number }
+  }
+}
+
+export interface CreateAccountResult extends AccountInitialization {
   success?: boolean
-  message?: string
+  tokenType?: string
+  modelCount?: number
   id?: number
   items?: Array<{
     id?: number
     status?: 'created' | 'failed'
   }>
-  tokenCount?: number
-  tokenSyncStatus?: TokenSyncStatus
-  tokenSyncMessage?: string
 }
 
-export interface LoginAccountResult {
+export interface LoginAccountResult extends AccountInitialization {
   success?: boolean
-  message?: string
-  account?: { id?: number; username?: string }
+  account?: { id?: number }
   reusedAccount?: boolean
-  tokenCount?: number
-  tokenSyncStatus?: TokenSyncStatus
-  tokenSyncMessage?: string
 }
 
 export interface BatchAccountResult {

@@ -193,6 +193,7 @@ function OpenCredentialExportDialog({
             {apiKey ? (
               <CredentialVerifySection
                 keyId={target.id}
+                requestedModel={target.requestedModel}
                 apiBase={apiBase}
                 apiKey={apiKey}
                 contextId={client}
@@ -234,7 +235,11 @@ function OpenCredentialExportDialog({
             <Link2 className='text-primary size-4' />
             {t('connect.title', { name: target.name })}
           </DialogTitle>
-          <DialogDescription>{t('connect.description')}</DialogDescription>
+          <DialogDescription className='break-words'>
+            {target.requestedModel
+              ? t('connect.verify.selected', { model: target.requestedModel })
+              : t('connect.description')}
+          </DialogDescription>
         </DialogHeader>
 
         {renderBody()}

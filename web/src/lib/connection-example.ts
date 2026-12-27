@@ -1,4 +1,4 @@
-import type { PersonalModel } from './api'
+type Protocol = 'chat/completions' | 'responses' | 'messages' | 'embeddings'
 
 // Values in a public model name are still untrusted shell input. Keep the
 // credential as an environment reference, outside URLs, snippets and caches.
@@ -6,10 +6,7 @@ function shellQuote(value: string): string {
   return "'" + value.replaceAll("'", "'\\''") + "'"
 }
 
-function requestBodyForProtocol(
-  model: string,
-  protocol: PersonalModel['protocols'][number]
-) {
+function requestBodyForProtocol(model: string, protocol: Protocol) {
   if (protocol === 'embeddings') {
     return { model, input: 'Hello' }
   }
@@ -26,7 +23,7 @@ function requestBodyForProtocol(
 export function connectionExample(
   origin: string,
   model: string,
-  protocol: PersonalModel['protocols'][number]
+  protocol: Protocol
 ): string {
   const body = requestBodyForProtocol(model, protocol)
   const headers =

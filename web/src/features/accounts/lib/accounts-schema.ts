@@ -33,10 +33,14 @@ export function getAccountFormSchema(requireCredential = true) {
         .positive({ message: 'accounts.schema.siteRequired' }),
       credentialMode: z.enum(['session', 'apikey', 'password']),
       username: z.string().trim().optional(),
-      password: z.string().trim().optional(),
+      password: z.string().optional(),
       accessToken: z.string().trim().optional(),
       apiToken: z.string().trim().optional(),
-      platformUserId: z.number().int().positive().optional(),
+      platformUserId: z
+        .number()
+        .int('accounts.schema.positiveInteger')
+        .positive('accounts.schema.positiveInteger')
+        .optional(),
       status: z.enum(['active', 'disabled', 'expired']),
       checkinEnabled: z.boolean(),
       unitCost: z.number().nonnegative().optional(),
@@ -48,11 +52,16 @@ export function getAccountFormSchema(requireCredential = true) {
           message: 'accounts.schema.invalidProxyUrl',
         }),
       refreshToken: z.string().trim().optional(),
-      tokenExpiresAt: z.number().int().positive().optional(),
+      tokenExpiresAt: z
+        .number()
+        .int('accounts.schema.positiveInteger')
+        .positive('accounts.schema.positiveInteger')
+        .optional(),
       skipModelFetch: z.boolean(),
       tags: z.string().trim().optional(),
     })
     .superRefine((value, ctx) => {
+      if (value.siteId <= 0) return
       if (value.credentialMode === 'session') {
         if (
           requireCredential &&
@@ -83,7 +92,7 @@ export function getAccountFormSchema(requireCredential = true) {
             message: 'accounts.schema.usernameRequired',
           })
         }
-        if (!value.password || value.password.length === 0) {
+        if (!value.password?.trim()) {
           ctx.addIssue({
             code: 'custom',
             path: ['password'],
@@ -95,6 +104,48 @@ export function getAccountFormSchema(requireCredential = true) {
 }
 
 export type AccountFormValues = z.infer<ReturnType<typeof getAccountFormSchema>>
+
+// Only submit fields the selected adapter can use. Keep the original draft in
+// RHF so switching back restores it, including temporarily invalid numbers.
+export function accountCredentialFields(platform?: string | null) {
+  const id = platform?.trim().toLowerCase()
+  const newApi = id === 'new-api' || id === 'newapi'
+  const anyRouter = id === 'anyrouter'
+  return {
+    anyRouter,
+    newApi,
+    userId: newApi || id === 'veloera',
+    refresh: id === 'sub2api',
+    checkin:
+      anyRouter ||
+      newApi ||
+      id === 'one-api' ||
+      id === 'one-hub' ||
+      id === 'veloera',
+  }
+}
+
+export function activeAccountValues(
+  values: AccountFormValues,
+  platform?: string | null,
+  isEdit = false
+) {
+  const fields = accountCredentialFields(platform)
+  const session = values.credentialMode === 'session'
+  const password = values.credentialMode === 'password'
+  return {
+    ...values,
+    checkinEnabled:
+      isEdit || (session && fields.checkin) ? values.checkinEnabled : false,
+    platformUserId:
+      session && fields.userId ? values.platformUserId : undefined,
+    refreshToken: session && fields.refresh ? values.refreshToken : undefined,
+    tokenExpiresAt:
+      session && fields.refresh ? values.tokenExpiresAt : undefined,
+    unitCost: password ? undefined : values.unitCost,
+    proxyUrl: password ? undefined : values.proxyUrl,
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Defaults
@@ -146,9 +197,8 @@ export function transformFormToPayload(
   const tags = parseTagsInput(values.tags)
   // proxyUrl is the single carrier for extraConfig.proxyUrl: the backend
   // merges the top-level field into extraConfig on both create and update.
-  // On update the field is sent unconditionally — an explicit empty string
-  // deletes the stored proxy, while an omitted field would keep it (issue
-  // #1009 residual: clearing the form field and saving kept the old value).
+  // On update preserve an explicit clear. The submit handler omits this field
+  // when untouched, since a redacted snapshot may have no proxy value.
   const proxyUrl =
     operation === 'update'
       ? (values.proxyUrl ?? '')
@@ -191,6 +241,7 @@ export function transformFormToPayload(
 export function transformAccountToFormValues(
   account: Account
 ): Partial<AccountFormValues> {
+  const extra = editableAccountSettings(account.extraConfig)
   return {
     siteId: account.siteId,
     credentialMode: account.credentialMode,
@@ -202,23 +253,29 @@ export function transformAccountToFormValues(
     status: account.status,
     checkinEnabled: account.checkinEnabled ?? false,
     unitCost: account.unitCost ?? undefined,
-    proxyUrl: extractProxyUrl(account.extraConfig),
+    proxyUrl: extra.proxyUrl,
     refreshToken: '',
     tokenExpiresAt: undefined,
-    skipModelFetch: false,
+    skipModelFetch: extra.skipModelFetch,
     tags: Array.isArray(account.tags) ? account.tags.join(', ') : '',
   }
 }
 
-function extractProxyUrl(extraConfig: string | null | undefined): string {
-  if (!extraConfig) return ''
+function editableAccountSettings(extraConfig: string | null | undefined) {
+  const defaults = { proxyUrl: '', skipModelFetch: false }
+  if (!extraConfig) return defaults
   try {
-    const parsed = JSON.parse(extraConfig) as { proxyUrl?: unknown }
-    if (typeof parsed.proxyUrl === 'string') return parsed.proxyUrl
+    const parsed = JSON.parse(extraConfig) as {
+      proxyUrl?: unknown
+      skipModelFetch?: unknown
+    }
+    return {
+      proxyUrl: typeof parsed?.proxyUrl === 'string' ? parsed.proxyUrl : '',
+      skipModelFetch: parsed?.skipModelFetch === true,
+    }
   } catch {
-    // not JSON — leave blank
+    return defaults
   }
-  return ''
 }
 
 // ---------------------------------------------------------------------------
@@ -257,7 +314,9 @@ export function buildAccountVerifyPayload(
     return { ok: false, error: 'token' }
   }
   const platformUserId =
-    values.platformUserId && values.platformUserId > 0
+    values.credentialMode === 'session' &&
+    values.platformUserId &&
+    values.platformUserId > 0
       ? values.platformUserId
       : undefined
   const proxyUrl = values.proxyUrl?.trim() || undefined

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 
 import { describe, expect, it } from 'vitest'
 
-import { connectionExample } from '../connection-example'
+import { connectionExample } from '@/lib/connection-example'
 
 describe('personal connection examples', () => {
   it.each(['chat/completions', 'responses', 'messages', 'embeddings'] as const)(

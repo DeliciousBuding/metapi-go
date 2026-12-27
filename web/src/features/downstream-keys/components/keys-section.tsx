@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { api } from '@/lib/api'
+import { toast } from '@/lib/toast'
 
 import {
   downstreamKeysQueryKeys,
@@ -22,6 +23,7 @@ import {
 } from '../types'
 import {
   extractMarketplaceModelNames,
+  keyEnabledValue,
   resolveKeyScopeControl,
 } from './key-form-shared'
 import { KeyPermissionCheckDialog } from './key-permission-check-dialog'
@@ -31,6 +33,8 @@ import { useKeyRestrictionFilter } from './use-key-restriction-filter'
 
 type KeysSectionProps = {
   editId?: number
+  verifyId?: number
+  requestedModel?: string
   initialLocateField?: string
   onEditDrilldownConsumed?: () => void
   /** Incremented by PageHeader's primary CTA to open the create sheet. */
@@ -39,6 +43,8 @@ type KeysSectionProps = {
 
 export function KeysSection({
   editId,
+  verifyId,
+  requestedModel,
   initialLocateField,
   onEditDrilldownConsumed,
   createTrigger = 0,
@@ -106,22 +112,39 @@ export function KeysSection({
     []
   )
 
-  const editDrilldownConsumed = useRef(false)
+  const drilldownConsumed = useRef(false)
   useEffect(() => {
-    if (editId === undefined) {
-      editDrilldownConsumed.current = false
+    const id = editId ?? verifyId
+    if (id === undefined) {
+      drilldownConsumed.current = false
       return
     }
-    if (editDrilldownConsumed.current || keysQuery.isLoading) return
+    if (drilldownConsumed.current || !keysQuery.data || keysQuery.isError)
+      return
 
-    const target = keysQuery.data?.items.find((item) => item.id === editId)
-    editDrilldownConsumed.current = true
-    if (target) openEdit(target, initialLocateField)
+    const target = keysQuery.data.items.find((item) => item.id === id)
+    drilldownConsumed.current = true
+    if (editId !== undefined) {
+      if (target) openEdit(target, initialLocateField)
+    } else if (target && keyEnabledValue(target.enabled)) {
+      // Opening a link never unlocks a key or makes a model request.
+      setExportTarget({
+        id: target.id,
+        name: target.name,
+        keyMasked: target.keyMasked,
+        requestedModel,
+      })
+    } else {
+      toast.error(t('connect.verify.keyUnavailable'))
+    }
     onEditDrilldownConsumed?.()
   }, [
     editId,
-    keysQuery.isLoading,
-    keysQuery.data?.items,
+    verifyId,
+    requestedModel,
+    t,
+    keysQuery.isError,
+    keysQuery.data,
     initialLocateField,
     onEditDrilldownConsumed,
     openEdit,

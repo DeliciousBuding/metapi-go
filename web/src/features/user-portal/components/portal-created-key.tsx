@@ -8,10 +8,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Spinner } from '@/components/ui/spinner'
+import { connectionExample } from '@/lib/connection-example'
 
 import { type PersonalKey, userPortalApi } from '../api'
 import type { ModelConnectionContext } from '../connection-context'
-import { connectionExample } from '../connection-example'
 import { CopyValue } from './portal-copy-value'
 
 function CreatedKeyConnection({

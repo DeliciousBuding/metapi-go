@@ -130,11 +130,6 @@ vi.mock('../accounts-columns', () => ({
   useAccountsColumns: () => testState.columns,
 }))
 
-vi.mock('../account-created-toast', () => ({
-  showAccountCreatedToast: vi.fn(),
-  showAccountLoginToast: vi.fn(),
-}))
-
 vi.mock('../account-detail-sheet', () => ({
   AccountDetailSheet: () => null,
 }))

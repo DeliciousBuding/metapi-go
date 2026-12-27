@@ -6,6 +6,7 @@ import { useSiteInitializationPresets } from '@/features/sites'
 import { getPlatformDefinition } from '@/lib/platform-catalog'
 
 import {
+  activeAccountValues,
   getAccountFormDefaultValues,
   getAccountFormSchema,
   transformAccountToFormValues,
@@ -37,9 +38,21 @@ export function useAccountForm({
   const presets = useSiteInitializationPresets()
   const isEdit = mode === 'edit' && !!account
 
-  const schema = useMemo(() => getAccountFormSchema(!isEdit), [isEdit])
+  const resolve = useMemo(
+    () => zodResolver(getAccountFormSchema(!isEdit)),
+    [isEdit]
+  )
+  const findSite = (id: number) =>
+    sites.find((item) => item.id === id) ??
+    (isEdit && account?.siteId === id ? account.site : undefined)
   const form = useForm<AccountFormValues>({
-    resolver: zodResolver(schema),
+    resolver: (values, context, options) => {
+      return resolve(
+        activeAccountValues(values, findSite(values.siteId)?.platform, isEdit),
+        context,
+        options
+      )
+    },
     defaultValues: getAccountFormDefaultValues(),
   })
 
@@ -88,7 +101,7 @@ export function useAccountForm({
   const watchedSiteId = form.watch('siteId')
   const watchedPassword = form.watch('password')
   const watchedUsername = form.watch('username')
-  const selectedSite = sites.find((site) => site.id === watchedSiteId)
+  const selectedSite = findSite(watchedSiteId)
   const preset = findAccountInitializationPreset(selectedSite, presets.data)
   const apiSite = getPlatformDefinition(selectedSite?.platform)?.group === 'api'
   const passwordDraft =
@@ -133,5 +146,12 @@ export function useAccountForm({
     }
   }, [open, isInitialized, showPasswordMode, credentialMode, form])
 
-  return { form, isEdit, isInitialized, credentialMode, showPasswordMode }
+  return {
+    form,
+    isEdit,
+    isInitialized,
+    credentialMode,
+    showPasswordMode,
+    selectedSite,
+  }
 }

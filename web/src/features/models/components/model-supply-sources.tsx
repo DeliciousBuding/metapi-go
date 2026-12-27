@@ -1,9 +1,11 @@
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
 
 import { supplyKindLabels } from '../lib/supply-kind-labels'
 import type { ModelSupplySource } from '../types'
+import { ModelSourceLink } from './model-source-link'
 
 export function ModelSupplySources(props: {
   sources: ModelSupplySource[] | undefined
@@ -38,6 +40,11 @@ export function ModelSupplySources(props: {
                   <Badge variant='secondary'>
                     {t('models.supply.disabled')}
                   </Badge>
+                )}
+                {source.kind === 'direct' ? (
+                  <ModelSourceLink kind='direct' id={source.channelId} />
+                ) : (
+                  <ModelSourceLink kind='account' id={source.id} />
                 )}
               </div>
               <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs'>
@@ -77,7 +84,16 @@ export function ModelSupplySources(props: {
                         {binding.publicModel} → {source.upstreamModel}
                       </span>
                       <div className='text-muted-foreground flex flex-wrap gap-2'>
-                        <span>{t('models.supply.routeBinding')}</span>
+                        <Link
+                          className='text-primary focus-visible:ring-ring rounded-sm underline-offset-4 hover:underline focus-visible:ring-2'
+                          to='/token-routes'
+                          search={{
+                            routeId: binding.routeId,
+                            workspaceModel: binding.publicModel,
+                          }}
+                        >
+                          {t('models.supply.routeBinding')} #{binding.routeId}
+                        </Link>
                         {!binding.routeEnabled && (
                           <span>{t('models.supply.routeDisabled')}</span>
                         )}

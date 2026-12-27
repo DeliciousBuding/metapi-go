@@ -40,9 +40,13 @@ function bucketTitleKey(bucket: BucketKey): string {
 
 export function RouteCandidateInventory({
   decision,
+  endpoint,
+  publicModel,
   onEditRoute,
 }: {
   decision: RouteDecision
+  endpoint?: string
+  publicModel?: string
   onEditRoute?: (id: number) => void
 }) {
   const { t } = useTranslation()
@@ -134,6 +138,8 @@ export function RouteCandidateInventory({
             : (channelId ?? item.index)
         }
         item={item}
+        model={publicModel ?? decision.requestedModel}
+        endpoint={endpoint}
         now={now}
         blockerText={blockerText}
         matchedRouteId={matchedRouteId}
