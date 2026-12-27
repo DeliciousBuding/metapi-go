@@ -133,10 +133,11 @@ describe('DataTablePage error contract', () => {
   function renderWithError(options: {
     placement?: 'replace' | 'inline'
     onRetry?: () => void
+    data?: ProbeRow[]
   }) {
-    function Harness() {
+    function Harness({ failed = true }: { failed?: boolean }) {
       const table = useReactTable({
-        data: probeRows,
+        data: options.data ?? probeRows,
         columns: probeColumns,
         getCoreRowModel: getCoreRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
@@ -144,15 +145,18 @@ describe('DataTablePage error contract', () => {
       return (
         <DataTablePage
           table={table}
-          error={new Error('boom')}
+          error={failed ? new Error('boom') : null}
           errorMessageKey='sites.page.loadError'
           onErrorRetry={options.onRetry}
           errorPlacement={options.placement}
-          toolbarProps={null}
+          toolbarProps={{ searchPlaceholder: 'Search widgets' }}
+          emptyTitle='No widgets'
+          emptyAction={<button type='button'>Add widget</button>}
         />
       )
     }
-    return render(<Harness />)
+    const { rerender } = render(<Harness />)
+    return () => rerender(<Harness failed={false} />)
   }
 
   it('replace placement swaps the whole table region for the banner', () => {
@@ -167,7 +171,23 @@ describe('DataTablePage error contract', () => {
     renderWithError({ placement: 'inline' })
 
     expect(screen.getByRole('alert')).toHaveTextContent('boom')
+    expect(screen.getByText('Showing previously loaded data.')).toBeVisible()
     expect(screen.getByText('alpha')).toBeInTheDocument()
+  })
+
+  it('keeps the toolbar but never claims an inline failure is an empty list', () => {
+    const recover = renderWithError({ placement: 'inline', data: [] })
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
+    const search = screen.getByRole('textbox', { name: 'Search widgets' })
+    search.focus()
+    fireEvent.change(search, { target: { value: 'new draft' } })
+    expect(screen.queryByText('No widgets')).toBeNull()
+    expect(screen.queryByText('Add widget')).toBeNull()
+    expect(screen.queryByText('Showing previously loaded data.')).toBeNull()
+    recover()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('textbox')).toHaveValue('new draft')
+    expect(search).toHaveFocus()
   })
 
   it('banner Retry invokes onErrorRetry', () => {
@@ -237,5 +257,6 @@ describe('empty-state contract (#1356)', () => {
     expect(screen.queryByTestId('entity-icon')).not.toBeInTheDocument()
     // The fallback database glyph keeps rendering (lucide svg).
     expect(screen.getByText('Nothing here')).toBeInTheDocument()
+    expect(screen.queryByText(/adjusting your filters/i)).toBeNull()
   })
 })

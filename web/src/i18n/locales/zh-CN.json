@@ -547,6 +547,8 @@
       "cliproxyapi": "CLIProxyAPI 管理密钥与代理凭据。"
     },
     "dataTable": {
+      "scrollRegion": "可滚动表格",
+      "staleRows": "下方显示的是上次加载的数据。",
       "summary": "显示第 {{start}}-{{end}} 条，共 {{total}} 条",
       "bulkActions": {
         "announcement": "已选择 {{count}} 个{{entityName}}，批量操作工具栏可用。",

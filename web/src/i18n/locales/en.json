@@ -547,6 +547,8 @@
       "cliproxyapi": "CLIProxyAPI management key and proxy credentials."
     },
     "dataTable": {
+      "scrollRegion": "Scrollable table",
+      "staleRows": "Showing previously loaded data.",
       "summary": "Showing {{start}}-{{end}} of {{total}} rows",
       "bulkActions": {
         "announcement": "{{count}} {{entityName}} selected. Bulk actions toolbar is available.",

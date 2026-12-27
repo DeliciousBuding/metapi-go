@@ -80,6 +80,22 @@ describe('DataTableToolbar search Enter commit', () => {
 })
 
 describe('DataTableToolbar search composition', () => {
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'does not intercept the IME confirmation %j',
+    (composition) => {
+      const setGlobalFilter = vi.fn()
+      render(
+        <DataTableToolbar table={makeTable('', setGlobalFilter) as never} />
+      )
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: 'ni' } })
+      expect(fireEvent.keyDown(input, { key: 'Enter', ...composition })).toBe(
+        true
+      )
+      expect(setGlobalFilter).not.toHaveBeenCalled()
+    }
+  )
+
   it('holds the draft while the IME is composing, then commits it', () => {
     vi.useFakeTimers()
     const setGlobalFilter = vi.fn()
@@ -95,6 +111,7 @@ describe('DataTableToolbar search composition', () => {
     fireEvent.compositionStart(input)
     fireEvent.change(input, { target: { value: 'ni' } })
     expect(input).toHaveValue('ni')
+    fireEvent.keyDown(input, { key: 'Enter' })
 
     // The debounce elapses mid-composition and must still not commit.
     act(() => {

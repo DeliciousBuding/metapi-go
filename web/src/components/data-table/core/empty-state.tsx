@@ -35,7 +35,7 @@ export function DataTableEmptyState({
     : (title ?? t('No Data'))
   const resolvedDescription = isFiltered
     ? t('common.noResultsDescription')
-    : (description ?? t('No records found. Try adjusting your filters.'))
+    : description
   const resolvedIcon = isFiltered ? (
     <SearchX className='size-6' />
   ) : (
@@ -47,15 +47,21 @@ export function DataTableEmptyState({
       <EmptyHeader>
         <EmptyMedia variant='icon'>{resolvedIcon}</EmptyMedia>
         <EmptyTitle>{resolvedTitle}</EmptyTitle>
-        <EmptyDescription>{resolvedDescription}</EmptyDescription>
+        {resolvedDescription && (
+          <EmptyDescription>{resolvedDescription}</EmptyDescription>
+        )}
       </EmptyHeader>
-      {isFiltered && onClearFilters ? (
-        <Button variant='outline' size='sm' onClick={onClearFilters}>
+      {isFiltered && onClearFilters && (
+        <Button
+          type='button'
+          variant='outline'
+          size='sm'
+          onClick={onClearFilters}
+        >
           {t('common.resetFilters')}
         </Button>
-      ) : (
-        children
       )}
+      {!isFiltered && children}
     </Empty>
   )
 }

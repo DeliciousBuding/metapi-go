@@ -12,11 +12,14 @@
 
 import type * as React from 'react'
 
+import { ExpandableText } from '@/components/common/expandable-text'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { TABLE_MOBILE_MEDIA_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 
 type TruncatedCellProps = {
@@ -32,6 +35,17 @@ export function TruncatedCell({
   className,
   tooltipContent,
 }: TruncatedCellProps) {
+  const mobile = useMediaQuery(TABLE_MOBILE_MEDIA_QUERY)
+  // Touch users cannot hover. Keep the rendered text selectable, with one
+  // disclosure only for genuinely long descriptions.
+  if (
+    mobile &&
+    typeof children === 'string' &&
+    (tooltipContent == null || tooltipContent === children)
+  ) {
+    return <ExpandableText text={children} className={className} />
+  }
+
   const content = tooltipContent ?? textContentOf(children)
   const clipClassName = cn('block max-w-full min-w-0 truncate', className)
 
