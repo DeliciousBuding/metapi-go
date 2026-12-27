@@ -1516,7 +1516,7 @@
       "sections": {
         "overview": {
           "title": "Overview",
-          "description": "Downstream requests, upstream reliability and usage cost."
+          "description": "Current issues, model calls and costs."
         },
         "traffic": {
           "title": "Income & spend",
@@ -1560,7 +1560,6 @@
           "title": "Scheduled tasks",
           "description": "Health of background jobs (check-in, balance refresh, log cleanup).",
           "editSchedule": "Edit schedule",
-          "viewCheckinLogs": "View check-in logs",
           "jobLabels": {
             "checkin": "Check-in",
             "balance-refresh": "Balance refresh",
@@ -1593,33 +1592,40 @@
           "runSuccess": "Completed",
           "runFailed": "Failed",
           "runTargets": "{{count}} targets",
-          "runCounts": "ok {{success}} / failed {{failed}} / inconclusive {{inconclusive}} / skipped {{skipped}}"
+          "runCounts": "ok {{success}} / failed {{failed}} / inconclusive {{inconclusive}} / skipped {{skipped}}",
+          "reviewCheckin": "Review check-in accounts"
         }
       },
       "onboarding": {
-        "title": "Welcome to Metapi",
-        "description": "Configure an upstream, a public model route and a downstream key. These counts describe configuration, not a verified request.",
-        "createAccount": "Add account",
+        "title": "Make your first model call",
+        "connectUpstream": "Connect upstream",
         "createRoute": "Add route",
         "createKey": "Issue key",
-        "stepDone": "Configured",
+        "verifyCall": "Verify with a key",
+        "configured": "Configured · {{value}}",
         "stepPending": "To do",
+        "pending": "No completed call recorded",
+        "unknown": "Call history unavailable",
+        "historyError": "Could not check earlier model calls. {{message}}",
+        "inventoryError": "Could not load setup progress. {{message}}",
         "steps": {
           "upstreams": {
-            "title": "Upstreams",
-            "hint": "Use a direct API key, a site account or OAuth. A site account is optional."
+            "title": "Upstream",
+            "hint": "Connect a direct API key, a site account or OAuth."
           },
           "routes": {
-            "title": "Routes",
-            "hint": "Choose the client model name and its upstream candidates."
+            "title": "Model route",
+            "hint": "Map the model name your client will use to an upstream."
           },
           "keys": {
-            "title": "Keys",
-            "hint": "Issue a downstream API key — clients call /v1 with it."
+            "title": "Downstream key",
+            "hint": "Issue an API key for your client to call this gateway."
+          },
+          "verify": {
+            "title": "Downstream call",
+            "hint": "Use the example to call a model from your client. The gateway must record a completed call."
           }
-        },
-        "connectUpstream": "Connect upstream",
-        "sendFirstTest": "Send first test request"
+        }
       },
       "traffic": {
         "loadError": "Failed to load income/spend data.",
@@ -1741,8 +1747,6 @@
       },
       "overviewInsights": {
         "attentionTitle": "Needs attention",
-        "attentionDescription": "Current account, balance and operational notices",
-        "attentionEmpty": "No account or operational notices.",
         "allAttention": "View all notices",
         "critical": "Critical",
         "warning": "Warning",
@@ -1770,14 +1774,16 @@
         "estimatedCost": "Estimated cost",
         "tokens": "Tokens",
         "callCount": "{{value}} requests",
-        "otherModels": "Other models"
+        "otherModels": "Other models",
+        "unread": "Unread notifications",
+        "checkinFailures": "Failed check-ins today · {{count}} · Review accounts"
       },
       "operations": {
         "serviceOverview": "Downstream service",
         "rolling24h": "Rolling 24 hours · all recorded requests",
         "requests": "Requests",
         "success": "Success rate",
-        "tokens": "Token usage",
+        "tokens": "Effective tokens",
         "cost": "Estimated call cost",
         "recordedRequests": "Open the requests in this window",
         "failures": "{{count}} failed last attempts · inspect attempt logs",
@@ -1785,15 +1791,13 @@
         "requestHint": "Recorded attempts grouped by requestId",
         "requestSuccess": "Last-attempt success rate",
         "requestOutcomeBasis": "Based on each request's last recorded attempt; requests that were never dispatched are not counted.",
-        "attempts": "Attempts",
-        "attemptHint": "All upstream dispatch attempts, including retries",
+        "attempts": "Upstream attempts incl. retries",
         "noCorrelatedRequests": "No request-level records with requestId in this period",
         "requestTrend": "Request volume & reliability",
         "requestTrendTotal": "{{value}} client requests in the displayed period",
         "requestLegacyAttempts": "{{count}} legacy attempts without requestId are excluded from request-level metrics",
-        "tokensHint": "Effective tokens recorded in request logs",
         "costHint": "Estimated usage cost, not revenue",
-        "avgLatency": "Avg latency",
+        "avgLatency": "Avg attempt latency",
         "avgFirstByte": "Avg TTFB",
         "loadError": "Unable to load request data: {{message}}",
         "trend": "Request volume & reliability",

@@ -8,7 +8,7 @@ import '@/i18n/config'
 import { api } from '@/lib/api'
 
 import { OverviewSection } from '../overview-section'
-import { reportFixture } from './report-fixture'
+import { gatewayFixture } from './report-fixture'
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -48,7 +48,13 @@ vi.mock('../components/model-usage-panel', () => ({
 beforeEach(() => {
   vi.mocked(api.getOverviewReport)
     .mockReset()
-    .mockResolvedValue(reportFixture())
+    .mockResolvedValue(
+      gatewayFixture({
+        totalCount: 1,
+        completedCount: 1,
+        coverageStartedAt: '2026-10-01T00:00:00Z',
+      })
+    )
   vi.mocked(api.getDashboardSnapshot)
     .mockReset()
     .mockResolvedValue({ siteCount: 1, totalAccounts: 1 })
@@ -82,7 +88,7 @@ describe('OverviewSection quiet refresh', () => {
     const metricsDom = screen.getByTestId('metrics-dom')
 
     vi.useFakeTimers()
-    let resolveNext!: (value: ReturnType<typeof reportFixture>) => void
+    let resolveNext!: (value: ReturnType<typeof gatewayFixture>) => void
     vi.mocked(api.getOverviewReport).mockReturnValueOnce(
       new Promise((resolve) => {
         resolveNext = resolve
@@ -103,7 +109,13 @@ describe('OverviewSection quiet refresh', () => {
     expect(refreshBtn.querySelector('svg')).toHaveClass('animate-spin')
 
     await act(async () => {
-      resolveNext(reportFixture())
+      resolveNext(
+        gatewayFixture({
+          totalCount: 1,
+          completedCount: 1,
+          coverageStartedAt: '2026-10-01T00:00:00Z',
+        })
+      )
     })
     await act(async () => {
       vi.advanceTimersByTime(0)

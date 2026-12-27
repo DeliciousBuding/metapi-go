@@ -252,7 +252,7 @@ export function MaintenancePanel() {
                 `dashboard.overview.scheduledTasks.jobLabels.${row.job}`,
                 { defaultValue: row.job }
               )
-              const showCheckinLogsLink =
+              const showCheckinRecovery =
                 row.job === 'checkin' && row.lastStatus === 'failed'
               return (
                 <Fragment key={row.job}>
@@ -274,19 +274,22 @@ export function MaintenancePanel() {
                     </TableCell>
                     <TableCell className='text-right'>
                       <div className='flex items-center justify-end gap-1'>
-                        {showCheckinLogsLink && (
+                        {showCheckinRecovery && (
                           <Button
                             variant='outline'
                             size='sm'
                             render={
                               <Link
                                 to='/checkin'
-                                search={{ status: 'failed' }}
+                                search={{
+                                  view: 'accounts',
+                                  focus: 'attention',
+                                }}
                               />
                             }
                           >
                             {t(
-                              'dashboard.overview.scheduledTasks.viewCheckinLogs'
+                              'dashboard.overview.scheduledTasks.reviewCheckin'
                             )}
                           </Button>
                         )}
