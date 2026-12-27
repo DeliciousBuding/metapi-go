@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import type { Row } from '@tanstack/react-table'
 import { ScrollText } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PageHeader } from '@/components/common/page-header'
@@ -61,8 +61,7 @@ export function ProxyLogsPage() {
     metaPayload,
     queryPayload,
   } = useProxyLogsUrlState()
-  const [detailLog, setDetailLog] = useState<ProxyLog | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const { attemptId } = filters
   const { isExporting, handleExportCsv } = useProxyLogsExport(queryPayload)
   const { intervalMs, setIntervalMs } = useProxyLogsAutoRefresh()
   const logsQuery = useProxyLogs(queryPayload, {
@@ -89,12 +88,9 @@ export function ProxyLogsPage() {
   // Memoized so the column defs keep a stable identity across renders.
   const columnActions = useMemo<ProxyLogsColumnActions>(
     () => ({
-      onView: (log) => {
-        setDetailLog(log)
-        setDetailOpen(true)
-      },
+      onView: (log) => updateUrlState({ filters: { attemptId: log.id } }),
     }),
-    []
+    [updateUrlState]
   )
   const columns = useProxyLogsColumns(columnActions)
 
@@ -187,8 +183,8 @@ export function ProxyLogsPage() {
     })
   }
 
-  const detailIndex = detailLog
-    ? items.findIndex((item) => item.id === detailLog.id)
+  const detailIndex = attemptId
+    ? items.findIndex((item) => item.id === attemptId)
     : -1
   const detailNav = resolveDetailNavigation(detailIndex, items.length)
   const updatedAt = Math.max(
@@ -314,37 +310,26 @@ export function ProxyLogsPage() {
       />
 
       <ProxyLogDetailSheet
-        log={detailLog}
-        open={detailOpen}
-        onOpenChange={setDetailOpen}
+        log={items[detailIndex] ?? null}
+        attemptId={attemptId}
+        open={attemptId !== null}
+        onOpenChange={(open) => {
+          if (!open) updateUrlState({ filters: { attemptId: null } })
+        }}
         hasPrev={detailNav.hasPrev}
         hasNext={detailNav.hasNext}
         onNavigatePrev={() => {
           if (detailNav.prevIndex !== null) {
-            setDetailLog(items[detailNav.prevIndex])
+            columnActions.onView(items[detailNav.prevIndex])
           }
         }}
         onNavigateNext={() => {
           if (detailNav.nextIndex !== null) {
-            setDetailLog(items[detailNav.nextIndex])
+            columnActions.onView(items[detailNav.nextIndex])
           }
         }}
         onViewAttempt={(attempt) =>
-          setDetailLog((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  id: attempt.id,
-                  createdAt: attempt.createdAt,
-                  status: attempt.status,
-                  httpStatus: attempt.httpStatus,
-                  latencyMs: attempt.latencyMs,
-                  retryCount: attempt.ordinal,
-                  modelActual: attempt.modelActual,
-                  errorMessage: attempt.errorMessage || null,
-                }
-              : prev
-          )
+          updateUrlState({ filters: { attemptId: attempt.id } })
         }
       />
     </div>

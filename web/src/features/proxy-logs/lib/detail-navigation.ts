@@ -1,4 +1,32 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+
+// The sheet has no Base UI trigger when opened from a URL or restored by
+// Back. Resolve the current row on close, after any j/k navigation or refresh.
+export function useDetailReturnFocus(triggerId: string, onClose: () => void) {
+  const target = useRef<string | null>(null)
+  return {
+    onOpenChange(open: boolean) {
+      if (open) return
+      target.current = triggerId
+      onClose()
+    },
+    finalFocus() {
+      // The table can replace its row during the closing transition.
+      const button = target.current
+        ? document.getElementById(target.current)
+        : null
+      target.current = null
+      if (!button) return null
+      // The router resets the scrollable mobile pane on search changes.
+      // Base UI restores keyboard focus with preventScroll.
+      const rect = button.getBoundingClientRect()
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        button.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+      }
+      return button
+    },
+  }
+}
 
 export type DetailNavBounds = {
   hasPrev: boolean

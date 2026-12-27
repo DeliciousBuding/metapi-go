@@ -32,6 +32,7 @@ export const proxyLogsSearchSchema = z.object({
     .catch('all')
     .default('all'),
   requestId: stringSearchParam,
+  attemptId: z.coerce.number().int().positive().optional().catch(undefined),
   q: stringSearchParam,
   page: z.coerce.number().int().min(0).catch(0).default(0),
   pageSize: z.coerce.number().int().min(1).max(200).catch(20).default(20),
@@ -67,6 +68,31 @@ export const proxyLogsSearchSchema = z.object({
 })
 
 export type ProxyLogsSearch = z.infer<typeof proxyLogsSearchSchema>
+
+// Old bookmarks have attempt-only filters and no view. An explicit request
+// identity takes precedence over those filters unless the attempts tab is selected.
+export function isAttemptView(search: string) {
+  const params = new URLSearchParams(search)
+  if (params.get('view') === 'attempts') return true
+  if (params.get('requestId')) return false
+  return (
+    ['siteId', 'channelId', 'client', 'latencyMin', 'latencyMax'].some((key) =>
+      params.has(key)
+    ) ||
+    (params.has('status') && !params.has('requestStatus'))
+  )
+}
+
+export function sharedLogFilters(search: unknown) {
+  const { downstreamKeyId, from, to, pageSize } =
+    proxyLogsSearchSchema.parse(search)
+  return {
+    ...(downstreamKeyId ? { downstreamKeyId } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(pageSize !== 20 ? { pageSize } : {}),
+  }
+}
 
 export const PROXY_LOG_STATUS_FILTER_OPTIONS = [
   { labelKey: 'proxyLogs.filter.all', value: 'all' },

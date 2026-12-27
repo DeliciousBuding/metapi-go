@@ -12,6 +12,7 @@ export type RequestFilters = {
   from: string
   to: string
   requestId: string
+  attemptId: number | null
 }
 
 export function readGatewayRequestsSearch(
@@ -33,6 +34,7 @@ export function readGatewayRequestsSearch(
       from: asStringParam(parsed.from) ?? '',
       to: asStringParam(parsed.to) ?? '',
       requestId: asStringParam(parsed.requestId) ?? '',
+      attemptId: parsed.attemptId ?? null,
     },
   }
 }
@@ -58,6 +60,14 @@ export function buildGatewayRequestsHref(
     params.set('requestStatus', merged.filters.status)
   for (const key of ['downstreamKeyId', 'from', 'to', 'requestId'] as const) {
     if (merged.filters[key]) params.set(key, merged.filters[key])
+  }
+  // An expansion belongs to just one request. Never carry it into a sibling.
+  if (
+    merged.filters.requestId &&
+    merged.filters.requestId === current.filters.requestId &&
+    merged.filters.attemptId
+  ) {
+    params.set('attemptId', String(merged.filters.attemptId))
   }
   if (basePath === '/audit-logs') params.set('category', 'access')
   return `${basePath}${params.size ? `?${params}` : ''}`

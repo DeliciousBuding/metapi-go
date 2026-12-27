@@ -18,6 +18,7 @@ import { formatDateTime, formatInt } from '@/lib/format'
 
 import { resolveDetailNavigation } from '../lib/detail-navigation'
 import { useGatewayRequests } from '../lib/gateway-requests'
+import { isAttemptView } from '../lib/proxy-logs-schema'
 import { useProxyLogsAutoRefresh } from '../lib/use-proxy-logs-auto-refresh'
 import {
   useGatewayRequestColumns,
@@ -42,16 +43,11 @@ export {
 
 export function ProxyLogsWorkspace() {
   const location = useLocation()
-  const params = new URLSearchParams(location.searchStr)
-  // Existing site/channel/client/latency deep links only have attempt-level
-  // meaning. Keep those links honest until their producers opt into requests.
-  const attempts =
-    params.get('view') === 'attempts' ||
-    ['siteId', 'channelId', 'client', 'latencyMin', 'latencyMax'].some((key) =>
-      params.has(key)
-    ) ||
-    (params.has('status') && !params.has('requestStatus'))
-  return attempts ? <ProxyLogsPage /> : <GatewayRequestsPage />
+  return isAttemptView(location.searchStr) ? (
+    <ProxyLogsPage />
+  ) : (
+    <GatewayRequestsPage />
+  )
 }
 
 export function GatewayRequestsPage({
@@ -234,6 +230,10 @@ export function GatewayRequestsPage({
       />
       <GatewayRequestDetailSheet
         id={filters.requestId || null}
+        attemptId={filters.attemptId}
+        onAttemptChange={(attemptId) =>
+          updateUrlState({ filters: { attemptId } })
+        }
         onClose={() => updateUrlState({ filters: { requestId: '' } })}
         hasPrev={nav.hasPrev}
         hasNext={nav.hasNext}

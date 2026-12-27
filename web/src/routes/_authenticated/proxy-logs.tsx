@@ -12,14 +12,12 @@
 // / `useProxyLogsMeta` will request, building the same `ProxyLogsQuery`
 // payload from the router's `location.searchStr` (SSR-safe, rather than the
 // global `window.location.search`) so the prefetched pages are reused and the
-// cache key matches the page's first fetch. The payload covers status /
-// search / siteId / channelId / client / from / to; the latency bounds are a
-// known residual (the page sends them server-side, so a URL that carries
-// latencyMin/latencyMax simply misses this prefetch and refetches).
+// cache key matches the page's first fetch. Detail IDs do not filter the list.
 
 import { createFileRoute } from '@tanstack/react-router'
 
 import {
+  isAttemptView,
   proxyLogsKeys,
   proxyLogsSearchSchema,
   type ProxyLogsSearch,
@@ -50,18 +48,9 @@ export const Route = createFileRoute('/_authenticated/proxy-logs')({
   validateSearch: proxyLogsSearchSchema,
   staticData: { title: 'requestLogs.title' },
   loader: async ({ context, location }) => {
+    if (!isAttemptView(location.searchStr)) return
     const search = parseProxyLogsSearch(location.searchStr)
     if (!search) return
-    if (
-      search.view !== 'attempts' &&
-      !search.siteId &&
-      !search.channelId &&
-      !search.client &&
-      !search.latencyMin &&
-      !search.latencyMax &&
-      search.status === 'all'
-    )
-      return
 
     const pageIndex = search.page ?? 0
     const pageSize = search.pageSize ?? DEFAULT_PROXY_LOGS_PAGE_SIZE
@@ -73,25 +62,22 @@ export const Route = createFileRoute('/_authenticated/proxy-logs')({
     const from = asStringParam(search.from) || undefined
     const to = asStringParam(search.to) || undefined
 
-    const queryPayload = {
-      limit: pageSize,
-      offset: pageIndex * pageSize,
-      status,
-      search: searchText,
-      siteId,
-      channelId,
-      client,
-      from,
-      to,
-    }
     const metaPayload = {
       status,
       search: searchText,
       siteId,
       channelId,
+      downstreamKeyId: search.downstreamKeyId,
+      latencyMin: search.latencyMin,
+      latencyMax: search.latencyMax,
       client,
       from,
       to,
+    }
+    const queryPayload = {
+      ...metaPayload,
+      limit: pageSize,
+      offset: pageIndex * pageSize,
     }
 
     await Promise.all([

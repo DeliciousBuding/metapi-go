@@ -17,6 +17,7 @@ const DEFAULT_PAGE_SIZE = 20
 
 /** Page-specific URL filters (all strings for URL round-trip simplicity). */
 export type ProxyLogsUrlFilters = {
+  attemptId: number | null
   status: ProxyLogFilters['status']
   siteId: string
   channelId: string
@@ -50,6 +51,7 @@ export function readProxyLogsSearch(
     pageSize: search?.pageSize ?? DEFAULT_PAGE_SIZE,
     sorting: [],
     filters: {
+      attemptId: search?.attemptId ?? null,
       status: search?.status ?? 'all',
       siteId: search?.siteId === undefined ? '' : String(search.siteId),
       channelId:
@@ -83,6 +85,8 @@ export function buildProxyLogsHref(
   }
   const params = new URLSearchParams()
   params.set('view', 'attempts')
+  if (merged.filters.attemptId)
+    params.set('attemptId', String(merged.filters.attemptId))
   if (merged.q) params.set('q', merged.q)
   if (merged.pageIndex > 0) params.set('page', String(merged.pageIndex))
   if (merged.pageSize !== DEFAULT_PAGE_SIZE) {

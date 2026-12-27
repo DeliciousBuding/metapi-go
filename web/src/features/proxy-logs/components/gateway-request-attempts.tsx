@@ -1,16 +1,12 @@
 import { Link } from '@tanstack/react-router'
-import { Copy } from 'lucide-react'
-import { useMemo, type Dispatch, type SetStateAction } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ExpandableText } from '@/components/common/expandable-text'
-import { HttpStatusBadge } from '@/components/common/http-status-badge'
 import { ModelPill } from '@/components/common/model-pill'
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { GatewayRequestDetail } from '@/lib/api'
-import { copyText } from '@/lib/clipboard'
 import {
   formatCurrency,
   formatDateTime,
@@ -18,9 +14,12 @@ import {
   LATENCY_AUTO_SECONDS_OPTIONS,
 } from '@/lib/format'
 import { parseProxyLogPathMeta } from '@/lib/helpers/proxyLogPathMeta'
-import { toast } from '@/lib/toast'
 
 import type { useProxyLog } from '../api'
+import { sharedLogFilters } from '../lib/proxy-logs-schema'
+import { attemptHistory } from '../lib/request-diagnostics'
+import { AttemptOutcome } from './attempt-outcome'
+import { AttemptResourceLink } from './attempt-resource-link'
 import { AttemptWaterfall } from './attempt-waterfall'
 import { BillingSection } from './proxy-log-detail-sheet'
 import { RelayBridgeTraceCard } from './relay-bridge-trace'
@@ -28,17 +27,21 @@ import { StreamTimingCard } from './stream-timing-card'
 import { TimingCell } from './timing-cell'
 import { UsageCell } from './usage-cell'
 
+function revealAttempt(element: HTMLElement | null) {
+  element?.scrollIntoView?.({ block: 'nearest' })
+}
+
 export function GatewayRequestAttempts({
   detail,
   locale,
   selectedId,
-  setAttemptId,
+  onAttemptChange,
   attemptQuery,
 }: {
   detail: GatewayRequestDetail
   locale: string
   selectedId?: number
-  setAttemptId: Dispatch<SetStateAction<number | null>>
+  onAttemptChange: (attemptId: number | null) => void
   attemptQuery: ReturnType<typeof useProxyLog>
 }) {
   const { t } = useTranslation()
@@ -49,11 +52,7 @@ export function GatewayRequestAttempts({
     ].filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
     return values.length > 0 ? Math.max(...values) : 0
   }, [detail])
-  // The API orders rows by retryCount. A jump is independent of the row count.
-  const hasOrdinalGap = detail.attempts.some(({ retryCount }, i, rows) => {
-    const previous = i === 0 ? -1 : rows[i - 1].retryCount
-    return previous !== null && retryCount !== null && retryCount > previous + 1
-  })
+  const { recorded, partial, ordinalGap } = attemptHistory(detail)
   return (
     <section className='space-y-3 border-t pt-4'>
       <h3 className='text-sm font-semibold'>
@@ -61,23 +60,25 @@ export function GatewayRequestAttempts({
           count: detail.attemptCount,
         })}
       </h3>
-      <p className='text-muted-foreground text-xs leading-5'>
-        {t('requestLogs.attemptsHint')}
-      </p>
-      {detail.attemptCount === 0 && (
+      {recorded > 0 && (
+        <p className='text-muted-foreground text-xs leading-5'>
+          {t('requestLogs.attemptsHint')}
+        </p>
+      )}
+      {!partial && detail.attemptCount === 0 && (
         <p className='bg-muted/30 rounded-lg border p-4 text-sm'>
           {t('requestLogs.noAttempts')}
         </p>
       )}
-      {(detail.partial || detail.attemptCount !== detail.attempts.length) && (
+      {partial && (
         <p role='status' className='text-warning-soft-fg text-sm'>
           {t('requestLogs.partialAttempts', {
-            recorded: detail.attempts.length,
+            recorded,
             expected: detail.attemptCount,
           })}
         </p>
       )}
-      {hasOrdinalGap && (
+      {ordinalGap && (
         <p role='status' className='text-warning-soft-fg text-sm'>
           {t('proxyLogs.detail.attempts.partialOrdinalGap')}
         </p>
@@ -85,17 +86,20 @@ export function GatewayRequestAttempts({
       <ol className='space-y-2'>
         {detail.attempts.map((attempt) => {
           const isSelectedAttempt = selectedId === attempt.id
+          const extra =
+            isSelectedAttempt && !attemptQuery.isError
+              ? attemptQuery.data
+              : undefined
+          const resources = {
+            accountId: extra?.accountId,
+            routeId: extra?.routeId,
+            channelId: attempt.channelId ?? extra?.channelId,
+            upstreamGrantId: extra?.upstreamGrantId,
+            upstreamChannelId: extra?.upstreamChannelId,
+          }
           const effectiveStreamTiming =
-            attempt.streamTiming ??
-            (isSelectedAttempt
-              ? (attemptQuery.data?.streamTiming ?? null)
-              : null)
-          const effectiveConversion =
-            attempt.conversion ??
-            (isSelectedAttempt ? (attemptQuery.data?.conversion ?? null) : null)
-          const effectiveChannelId =
-            attempt.channelId ??
-            (isSelectedAttempt ? (attemptQuery.data?.channelId ?? null) : null)
+            attempt.streamTiming ?? extra?.streamTiming ?? null
+          const effectiveConversion = attempt.conversion ?? extra?.conversion
           const parsedErrorMessage = attempt.errorMessage
             ? parseProxyLogPathMeta(attempt.errorMessage).errorMessage
             : null
@@ -105,14 +109,16 @@ export function GatewayRequestAttempts({
               <details
                 open={isSelectedAttempt}
                 onToggle={(event) => {
-                  if (event.currentTarget.open) setAttemptId(attempt.id)
-                  else
-                    setAttemptId((current) =>
-                      current === attempt.id ? null : current
-                    )
+                  // A URL change also emits toggle. Only navigate for a user change.
+                  const open = event.currentTarget.open
+                  if (open !== isSelectedAttempt)
+                    onAttemptChange(open ? attempt.id : null)
                 }}
               >
-                <summary className='focus-visible:ring-ring cursor-pointer rounded-lg p-3 outline-none focus-visible:ring-2'>
+                <summary
+                  ref={isSelectedAttempt ? revealAttempt : undefined}
+                  className='focus-visible:ring-ring cursor-pointer rounded-lg p-3 outline-none focus-visible:ring-2'
+                >
                   <div className='space-y-2'>
                     <span className='ms-1 inline-flex max-w-full flex-wrap items-center gap-2 text-sm'>
                       <span className='font-medium'>
@@ -123,7 +129,15 @@ export function GatewayRequestAttempts({
                               : attempt.retryCount + 1,
                         })}
                       </span>
-                      <HttpStatusBadge
+                      {attempt.retryCount !== null &&
+                        attempt.retryCount > 0 && (
+                          <span className='text-muted-foreground text-xs'>
+                            {t('requestLogs.retryOrdinal', {
+                              ordinal: attempt.retryCount,
+                            })}
+                          </span>
+                        )}
+                      <AttemptOutcome
                         status={attempt.status}
                         httpStatus={attempt.httpStatus}
                       />
@@ -160,66 +174,43 @@ export function GatewayRequestAttempts({
                         .join(' · ') || t('requestLogs.unknownCandidate')}{' '}
                       · {formatDateTime(attempt.createdAt, locale)}
                     </span>
-                    {effectiveChannelId ? (
-                      <Link
-                        to='/channels'
-                        search={{ channelId: effectiveChannelId }}
-                        className='text-primary shrink-0 font-mono hover:underline'
-                      >
-                        {`${t('proxyLogs.detail.channel')} #${effectiveChannelId}`}
-                      </Link>
-                    ) : null}
                   </div>
-                  {effectiveStreamTiming ? (
-                    <div className='flex flex-wrap items-center justify-between gap-3'>
-                      <UsageCell log={attempt} />
-                      <p className='text-muted-foreground text-xs tabular-nums'>
-                        {t('requestLogs.estimatedCost')}:{' '}
-                        {attempt.estimatedCost == null
-                          ? t('requestLogs.unknown')
-                          : formatCurrency(attempt.estimatedCost, {
-                              fractionDigits: 6,
-                            })}
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      <div className='grid grid-cols-2 gap-4'>
-                        <TimingCell {...attempt} />
-                        <UsageCell log={attempt} />
-                      </div>
-                      <p className='text-muted-foreground text-xs tabular-nums'>
-                        {t('requestLogs.estimatedCost')}:{' '}
-                        {attempt.estimatedCost == null
-                          ? t('requestLogs.unknown')
-                          : formatCurrency(attempt.estimatedCost, {
-                              fractionDigits: 6,
-                            })}
-                      </p>
-                    </>
-                  )}
+                  <div className='flex flex-wrap items-center gap-x-4 gap-y-2 text-sm'>
+                    <Link
+                      to='/proxy-logs'
+                      search={(prev) => ({
+                        ...sharedLogFilters(prev),
+                        view: 'attempts',
+                        attemptId: attempt.id,
+                      })}
+                      className='text-primary focus-visible:ring-ring rounded hover:underline focus-visible:ring-2'
+                    >
+                      {t('requestLogs.attemptDetail')}
+                    </Link>
+                    <AttemptResourceLink
+                      resource='account'
+                      detail={resources}
+                    />
+                    <AttemptResourceLink
+                      resource='channel'
+                      detail={resources}
+                    />
+                    <AttemptResourceLink resource='route' detail={resources} />
+                  </div>
+                  <div className='flex flex-wrap items-center justify-between gap-3'>
+                    {!effectiveStreamTiming && <TimingCell {...attempt} />}
+                    <UsageCell log={attempt} />
+                    <p className='text-muted-foreground text-xs tabular-nums'>
+                      {t('requestLogs.estimatedCost')}:{' '}
+                      {attempt.estimatedCost == null
+                        ? t('requestLogs.unknown')
+                        : formatCurrency(attempt.estimatedCost, {
+                            fractionDigits: 6,
+                          })}
+                    </p>
+                  </div>
                   {parsedErrorMessage && (
-                    <div className='flex items-start gap-2'>
-                      <div className='min-w-0 flex-1'>
-                        <ExpandableText text={parsedErrorMessage} />
-                      </div>
-                      <Button
-                        type='button'
-                        size='icon-xs'
-                        variant='ghost'
-                        className='shrink-0'
-                        aria-label={t('requestLogs.copyAttemptError')}
-                        onClick={async () => {
-                          if (await copyText(parsedErrorMessage)) {
-                            toast.success(t('common.copied'))
-                          } else {
-                            toast.error(t('requestLogs.copyFailed'))
-                          }
-                        }}
-                      >
-                        <Copy className='size-3.5' aria-hidden='true' />
-                      </Button>
-                    </div>
+                    <ExpandableText text={parsedErrorMessage} />
                   )}
                   {effectiveStreamTiming && (
                     <StreamTimingCard
@@ -241,10 +232,8 @@ export function GatewayRequestAttempts({
                       {attemptQuery.isLoading && (
                         <Skeleton className='h-12 w-full' />
                       )}
-                      {attemptQuery.data?.billingDetails && (
-                        <BillingSection
-                          billing={attemptQuery.data.billingDetails}
-                        />
+                      {extra?.billingDetails && (
+                        <BillingSection billing={extra.billingDetails} />
                       )}
                     </>
                   )}
