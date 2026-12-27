@@ -1,14 +1,24 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
+
+func getBackgroundTask(db *store.DB, id string) *BackgroundTask {
+	task, err := lookupBackgroundTask(context.Background(), db, id)
+	if err != nil {
+		panic(err)
+	}
+	return task
+}
 
 func setupTasksTest(t *testing.T) chi.Router {
 	t.Helper()

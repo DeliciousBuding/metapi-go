@@ -247,6 +247,15 @@ never echoed back into admin-visible errors. SMTP ports are restricted to
 Site upstreams remain on the operator policy above: private addresses are
 allowed because self-hosted gateways are a supported deployment shape.
 
+## Optional request bodies
+
+Admin actions that accept an omitted JSON body also accept an empty body or
+JSON whitespace. A supplied body must be a single valid non-null value of the
+expected type. Malformed, truncated or duplicate-key input returns 400 before
+work starts. Oversized optional bodies return 413. For account token sync,
+a failure to list accounts returns 500 with `resourceLoadFailed` in wait mode
+or fails the queued task. An empty account list remains a successful result.
+
 ## Browser CORS
 
 Admin routes under `/api/*` are same-origin by default. Set `ADMIN_CORS_ALLOWED_ORIGINS` to a comma-separated list of exact trusted `http(s)` browser origins only when the admin UI is hosted separately. Wildcards, paths, query strings, and fragments are rejected. Proxy routes and health/metrics endpoints retain wildcard CORS.

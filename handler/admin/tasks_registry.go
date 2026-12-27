@@ -3,6 +3,8 @@ package admin
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +31,6 @@ func StartBackgroundTask(opts BackgroundTaskStartOptions, runner func() (any, er
 	nowISO := now.Format(time.RFC3339Nano)
 
 	backgroundTasksMu.Lock()
-	defer backgroundTasksMu.Unlock()
 
 	dedupeKey := opts.DedupeKey
 	if dedupeKey != "" {
@@ -37,6 +38,7 @@ func StartBackgroundTask(opts BackgroundTaskStartOptions, runner func() (any, er
 			if existing := backgroundTasks[existingID]; existing != nil &&
 				(existing.Status == BackgroundTaskPending || existing.Status == BackgroundTaskRunning) {
 				cp := snapshotBackgroundTask(existing)
+				backgroundTasksMu.Unlock()
 				return &cp, true
 			}
 			delete(backgroundDedupeIDs, dedupeKey)
@@ -66,23 +68,20 @@ func StartBackgroundTask(opts BackgroundTaskStartOptions, runner func() (any, er
 		CreatedAt: nowISO,
 		UpdatedAt: nowISO,
 		Logs:      []BackgroundTaskLogEntry{},
-		expiresAt: now.Add(time.Duration(keepMs) * time.Millisecond),
+		keepFor:   time.Duration(keepMs) * time.Millisecond,
 	}
 	backgroundTasks[task.ID] = task
 	if dedupeKey != "" {
 		backgroundDedupeIDs[dedupeKey] = task.ID
 	}
 
-	// Snapshot id for goroutine
-	taskID := task.ID
-	title := opts.Title
-
-	// Dual-write to DB best-effort. Memory is the primary layer.
-	insertBackgroundTaskDB(task)
-
-	go runBackgroundTask(taskID, title, dedupeKey, runner)
-
 	cp := snapshotBackgroundTask(task)
+	backgroundTasksMu.Unlock()
+
+	// Durable I/O can wait for a database connection. Keep the registry
+	// available for polling and deduplication while that happens.
+	insertBackgroundTaskDB(&cp)
+	go runBackgroundTask(cp.ID, opts.Title, dedupeKey, runner)
 	return &cp, false
 }
 
@@ -98,10 +97,21 @@ func runBackgroundTask(taskID, title, dedupeKey string, runner func() (any, erro
 	backgroundTasksMu.Unlock()
 
 	// DB update best-effort
-	updateBackgroundTaskDBStatus(taskID, string(BackgroundTaskRunning), &started, nil, nil, nil)
+	updateBackgroundTaskDBStatus(taskID, string(BackgroundTaskRunning), title+" running", &started, nil, nil)
 
-	result, err := runner()
-	finished := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := invokeBackgroundTask(taskID, runner)
+	now := time.Now().UTC()
+	finished := now.Format(time.RFC3339Nano)
+	status := BackgroundTaskSucceeded
+	message := title + " completed"
+	var errPtr *string
+	if err != nil {
+		msg := err.Error()
+		errPtr = &msg
+		status = BackgroundTaskFailed
+		message = title + " failed: " + msg
+	}
+	updateBackgroundTaskDBStatus(taskID, string(status), message, nil, &finished, errPtr)
 
 	backgroundTasksMu.Lock()
 	defer backgroundTasksMu.Unlock()
@@ -112,27 +122,25 @@ func runBackgroundTask(taskID, title, dedupeKey string, runner func() (any, erro
 	task.FinishedAt = &finished
 	task.UpdatedAt = finished
 	task.Result = result
-	var errPtr *string
-	var status BackgroundTaskStatus
-	if err != nil {
-		msg := err.Error()
-		errPtr = &msg
-		task.Status = BackgroundTaskFailed
-		task.Error = &msg
-		task.Message = title + " failed: " + msg
-		status = BackgroundTaskFailed
-	} else {
-		task.Status = BackgroundTaskSucceeded
-		task.Error = nil
-		task.Message = title + " completed"
-		status = BackgroundTaskSucceeded
-	}
+	task.Status = status
+	task.Error = errPtr
+	task.Message = message
+	task.expiresAt = now.Add(task.keepFor)
 	if dedupeKey != "" && backgroundDedupeIDs[dedupeKey] == taskID {
 		delete(backgroundDedupeIDs, dedupeKey)
 	}
+}
 
-	// DB update best-effort
-	updateBackgroundTaskDBStatus(taskID, string(status), nil, &finished, errPtr, result)
+// A runner executes outside HTTP recovery. Fail only its task and never
+// include panic values (possibly credentials) in logs or API responses.
+func invokeBackgroundTask(id string, runner func() (any, error)) (result any, err error) {
+	defer func() {
+		if recover() != nil {
+			slog.Error("background task panicked", "task_id", id)
+			err = errors.New("background task panicked")
+		}
+	}()
+	return runner()
 }
 
 // AppendBackgroundTaskLog appends a progress log entry to a pending/running
@@ -167,7 +175,10 @@ func AppendBackgroundTaskLog(taskID, message string) {
 		backgroundTasksMu.Unlock()
 		return
 	}
-	seq := len(task.Logs) + 1
+	seq := 1
+	if n := len(task.Logs); n != 0 {
+		seq = task.Logs[n-1].Seq + 1
+	}
 	task.Logs = append(task.Logs, BackgroundTaskLogEntry{
 		Seq:       seq,
 		Message:   trimmed,
