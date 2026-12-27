@@ -85,6 +85,11 @@ the site's advertised password encryption key when required. Interactive
 verification requires manual PAT import. A successful login enables scheduled
 check-in and records the upstream user ID when supplied.
 
+Single-account creation and password login return `checkinStatus`.
+AnyRouter and scoped New API sessions probe the profile and wallet by GET.
+A failure to read the wallet does not discard the account or imply write
+access. Other adapters report `legacy` or `unsupported` without a write probe.
+
 **Body**: `{ "siteId": 3, "username": "me@example.com", "password": "..." }` — `siteId`/`username`/`password` are required; unsupported platforms are 400, failed logins are 401 with the platform message.
 **Response** (200, current New API example): `{ "success": true, "account": { "id": 12, "siteId": 3, "username": "me@example.com", "accessToken": "nap_...", "apiToken": null, "balance": 9.5, "status": "active", "isPinned": false, "sortOrder": 1, "checkinEnabled": true, "extraConfig": "{}", "createdAt": "...", "updatedAt": "..." }, "apiTokenFound": false, "tokenCount": 1, "reusedAccount": false }`
 

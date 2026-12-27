@@ -244,14 +244,16 @@ func validateHhMm(field, value string) error {
 // This is the canonical cron validation used by both config.Validate and
 // scheduler.ValidateCronExpr.
 func ValidateCronExpr(expr string) bool {
-	if strings.TrimSpace(expr) == "" {
-		return false
-	}
+	_, err := ParseSchedule(expr)
+	return err == nil
+}
+
+// ParseSchedule accepts both five-field and seconds-first expressions.
+func ParseSchedule(expr string) (cron.Schedule, error) {
 	fields := strings.Fields(expr)
 	if len(fields) == 5 {
 		expr = "0 " + expr
 	}
 	parser := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	_, err := parser.Parse(expr)
-	return err == nil
+	return parser.Parse(expr)
 }

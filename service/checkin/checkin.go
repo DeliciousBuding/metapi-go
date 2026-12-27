@@ -2,6 +2,7 @@ package checkin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -40,12 +41,14 @@ type CheckinOptions struct {
 
 // CheckinResult is the result of a single account checkin.
 type CheckinResult struct {
-	Success bool
-	Status  CheckinExecutionStatus
-	Skipped bool
-	Reason  string
-	Message string
-	Reward  string
+	Success   bool
+	Status    CheckinExecutionStatus
+	Skipped   bool
+	Reason    string
+	Message   string
+	Reward    string
+	Recovered bool `json:"-"`
+	Repeated  bool `json:"-"`
 }
 
 // checkinTimeout bounds a single adapter checkin call so a hung upstream
@@ -129,6 +132,42 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 		}
 	}
 
+	now := siteTime(site.Platform, time.Now())
+	current, err := loadState(parent, db, aws, now)
+	if err != nil {
+		return stateError(err)
+	}
+	mode := options.ScheduleMode
+	if !current.canStart(mode, now) {
+		if mode == "retry" && current.row.NextRetryAt == 0 && current.RunningUntil <= now.Unix() {
+			if err := current.save(parent, db); err != nil {
+				return stateError(err)
+			}
+		}
+		return CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: "not_due", Message: "check-in is not due"}
+	}
+	previous := current.snapshot
+	beforeRetry := current.row.NextRetryAt
+	standard := protocol(site, account) == "new-api"
+	verifyOnly := mode == "retry" && current.Status == statePending
+	current.Attempts++
+	current.LastAttempt = now.Unix()
+	current.RunningUntil = now.Add(2 * time.Minute).Unix()
+	current.row.NextRetryAt = 0
+	// A process exit after the POST leaves only a read-back due. Never
+	// assume an interrupted wallet operation failed to reach the site.
+	if standard {
+		current.Status = statePending
+		current.retryLater(now)
+	} else {
+		current.Status = stateFailed
+	}
+	if err := current.save(parent, db); err != nil {
+		if errors.Is(err, store.ErrCheckinChanged) {
+			return CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: "already_in_progress", Message: "concurrent check-in"}
+		}
+		return stateError(err)
+	}
 	_, hasStored := service.GetPlatformUserIdFromExtraConfig(account.ExtraConfig)
 	var guessedPlatformUserID int64
 	if !hasStored {
@@ -143,6 +182,13 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 	ctx, cancel := checkinContext(parent)
 	defer cancel()
 
+	if verifyOnly {
+		out, err := current.reconcile(ctx, cfg, db, aws, true)
+		if err != nil && out.Message == "" {
+			return stateError(err)
+		}
+		return out
+	}
 	attempt := func(accessToken string) *platform.CheckinResult {
 		result, err := adp.Checkin(ctx, site.URL, accessToken, platformUserIDPtr(platformUserID), proxyConfig)
 		if err != nil {
@@ -165,6 +211,8 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 			slog.Warn("checkin: re-login failed; surfacing original auth error", "accountID", account.ID, "error", reloginErr)
 		} else if refreshedToken != "" {
 			activeAccessToken = refreshedToken
+			account.AccessToken = refreshedToken
+			current.Binding = binding(site, account)
 			result = attempt(activeAccessToken)
 		}
 	}
@@ -174,7 +222,7 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 	// backoff and retry the checkin once. This protects the daily checkin
 	// from a single transient blip. Auth/billing/model/validation failures
 	// are NOT retried — they require operator intervention. Max 1 retry.
-	if ctx.Err() == nil && !strings.HasPrefix(result.Message, platform.CheckinUnconfirmed) && shouldRetryTransient(result) {
+	if (mode == "manual" || mode == "") && !standard && ctx.Err() == nil && shouldRetryTransient(result) {
 		// The backoff is cancellable: the ctx already bounds the retry below, so
 		// sleeping it out after the budget expired only delayed the verdict and
 		// then paid for one more upstream call on top of it.
@@ -190,12 +238,25 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 	}
 
 	if result.InProgress {
+		current.snapshot = previous
+		current.row.NextRetryAt = beforeRetry
+		if err := current.save(parent, db); err != nil {
+			return stateError(err)
+		}
 		return CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: "already_in_progress", Message: result.Message}
 	}
 	if parent.Err() != nil && !result.Success {
 		return CheckinResult{Status: CheckinFailed, Message: parent.Err().Error()}
 	}
-	return recordCheckinResult(ctx, cfg, db, aws, options, result, guessedPlatformUserID)
+	out := recordCheckinResult(ctx, cfg, db, aws, options, result, guessedPlatformUserID)
+	current.finish(&out, result, siteTime(site.Platform, time.Now()), standard)
+	if err := current.save(parent, db); err != nil {
+		return stateError(err)
+	}
+	if !options.SkipNotification && (out.Recovered || current.Status == stateManual) {
+		sendCheckinRoundNotification(cfg, []CheckinAllResult{accountResult(aws, out)})
+	}
+	return out
 }
 
 // IsSiteDisabled checks if a site status represents "disabled".

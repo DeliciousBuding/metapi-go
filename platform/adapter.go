@@ -59,10 +59,12 @@ type ProxyConfig struct {
 
 // CheckinResult is the outcome of a daily checkin.
 type CheckinResult struct {
-	Success    bool
-	Message    string
-	Reward     string // optional
-	InProgress bool   // another connection is already checking in this dashboard user
+	Stats          *CheckinStats
+	ConfirmedWrite bool // the POST itself and the daily status both confirmed the claim
+	Success        bool
+	Message        string
+	Reward         string // optional
+	InProgress     bool   // another connection is already checking in this dashboard user
 }
 
 // SubscriptionPlanSummary describes a single subscription plan.

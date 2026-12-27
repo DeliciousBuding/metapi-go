@@ -42,6 +42,7 @@ var schemaTables = []schemaTable{
 	{"account_pricing", buildAccountPricingDDL},
 	{"account_tokens", buildAccountTokensDDL},
 	{"checkin_logs", buildCheckinLogsDDL},
+	{"account_checkin_state", buildCheckinStateDDL},
 	{"model_availability", buildModelAvailabilityDDL},
 	{"token_model_availability", buildTokenModelAvailabilityDDL},
 	{"token_routes", buildTokenRoutesDDL},
@@ -127,6 +128,7 @@ var factoryResetExcludedTables = map[string]string{
 // (metadata.excluded_tables) so a backup file states its own gaps; keep each
 // one to a single sentence and put the long form in docs/api/settings.md.
 var backupExcludedTables = map[string]string{
+	"account_checkin_state":           "local check-in attempts and upstream status: portable imports must not schedule wallet operations",
 	"credential_refresh_leases":       "transient credential refresh ownership: restored deployments must acquire their own leases",
 	"channel_plugins":                 "locally trusted executable plugins: backup imports must not install or enable code",
 	"channel_plugin_versions":         "locally trusted executable versions: portable imports must not plant historical code",

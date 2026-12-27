@@ -28,6 +28,7 @@ func buildIndexes() []struct {
 		{"account_tokens_account_id_idx", `CREATE INDEX IF NOT EXISTS account_tokens_account_id_idx ON account_tokens (account_id)`},
 		{"account_tokens_account_enabled_idx", `CREATE INDEX IF NOT EXISTS account_tokens_account_enabled_idx ON account_tokens (account_id, enabled)`},
 		{"account_tokens_enabled_idx", `CREATE INDEX IF NOT EXISTS account_tokens_enabled_idx ON account_tokens (enabled)`},
+		{"account_checkin_retry_idx", `CREATE INDEX IF NOT EXISTS account_checkin_retry_idx ON account_checkin_state (next_retry_at) WHERE next_retry_at>0`},
 		// checkin_logs
 		{"checkin_logs_account_created_at_idx", `CREATE INDEX IF NOT EXISTS checkin_logs_account_created_at_idx ON checkin_logs (account_id, created_at)`},
 		{"checkin_logs_created_at_idx", `CREATE INDEX IF NOT EXISTS checkin_logs_created_at_idx ON checkin_logs (created_at)`},

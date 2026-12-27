@@ -12,6 +12,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
+	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -108,6 +109,7 @@ func (h *accountsHandler) createAccount(w http.ResponseWriter, r *http.Request) 
 		"tokenType":        created.TokenType,
 		"credentialMode":   string(service.ResolveStoredCredentialMode(&account)),
 		"capabilities":     caps,
+		"checkinStatus":    checkin.InspectBinding(r.Context(), h.cfg, h.db, &site, &account),
 		"modelCount":       modelCount,
 		"modelRefresh":     modelRefresh,
 		"apiTokenFound":    account.APIToken != nil && strings.TrimSpace(*account.APIToken) != "",

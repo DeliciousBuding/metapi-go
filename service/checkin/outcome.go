@@ -136,7 +136,7 @@ func recordCheckinResult(ctx context.Context, cfg *config.Config, db *store.DB, 
 			}
 		}
 
-		if account.Status == "expired" {
+		if account.Status == "expired" && shouldRefreshBalance {
 			setClauses = append(setClauses, "status = ?", "updated_at = ?")
 			args = append(args, "active", time.Now().UTC().Format(time.RFC3339))
 		}
@@ -162,7 +162,7 @@ func recordCheckinResult(ctx context.Context, cfg *config.Config, db *store.DB, 
 		// numbers may be dates or total balances, not money awarded here.
 		// The account snapshot predates the refresh above. DEFAULT 0 is not a
 		// known baseline: require evidence of a prior successful balance read.
-		if directCheckinSuccess && strings.TrimSpace(logReward) == "" &&
+		if directCheckinSuccess && result.Stats == nil && strings.TrimSpace(logReward) == "" &&
 			refreshedBalanceInfo != nil && account.Balance != nil &&
 			account.LastBalanceRefresh != nil && strings.TrimSpace(*account.LastBalanceRefresh) != "" {
 			inferredReward := InferRewardFromBalanceDelta(*account.Balance, refreshedBalanceInfo.Balance)

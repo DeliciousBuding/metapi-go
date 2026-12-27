@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/platform"
 	notifypkg "github.com/deliciousbuding/metapi-go/service/notify"
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -156,6 +157,8 @@ type checkinRoundResult struct {
 	roundID   string
 	failures  []checkinFailure
 	successes int
+	skipped   int
+	recovered []string
 }
 
 // accountLabel resolves a display name for a CheckinAllResult, falling back
@@ -178,17 +181,26 @@ func firstLine(message string) string {
 	return strings.TrimSpace(message)
 }
 
-// buildCheckinRoundResult aggregates CheckinAll results into a round summary.
-// Skipped accounts (unsupported endpoint / manual verification / disabled)
-// are neither successes nor failures for notification purposes. Returns nil
-// when there are no failures, matching the current behavior of NOT alerting
-// on a fully-clean round (all success or all skipped).
+// Notify on a new failure, a request for manual verification or a recovery.
+// Include still-failing accounts for context, but suppress unchanged rounds.
 func buildCheckinRoundResult(results []CheckinAllResult) *checkinRoundResult {
 	var failures []checkinFailure
-	successes := 0
+	successes, skipped := 0, 0
+	var recovered []string
+	changed := false
 	for _, r := range results {
+		if r.Result.Recovered {
+			recovered = append(recovered, accountLabel(r.Username, r.AccountID)+" @ "+r.Site)
+		}
+		if r.Result.Status == CheckinSkipped && !platform.IsManualVerificationRequiredMessage(r.Result.Message) {
+			skipped++
+			continue
+		}
 		switch r.Result.Status {
-		case CheckinFailed:
+		case CheckinFailed, CheckinSkipped:
+			if !r.Result.Repeated {
+				changed = true
+			}
 			failures = append(failures, checkinFailure{
 				accountID:   r.AccountID,
 				accountName: accountLabel(r.Username, r.AccountID),
@@ -199,7 +211,7 @@ func buildCheckinRoundResult(results []CheckinAllResult) *checkinRoundResult {
 			successes++
 		}
 	}
-	if len(failures) == 0 {
+	if !changed && len(recovered) == 0 {
 		return nil
 	}
 	// Deterministic ordering across goroutine scheduling order so the
@@ -213,7 +225,8 @@ func buildCheckinRoundResult(results []CheckinAllResult) *checkinRoundResult {
 	return &checkinRoundResult{
 		roundID:   time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		successes: successes,
-		failures:  failures,
+		skipped:   skipped, recovered: recovered,
+		failures: failures,
 	}
 }
 
@@ -224,7 +237,14 @@ const maxFailuresPerNotification = 25
 // notificationTitle renders the round notification title:
 // "Checkin round <id>: <ok> ok, <failed> failed".
 func (rr *checkinRoundResult) notificationTitle() string {
-	return fmt.Sprintf("Checkin round %s: %d ok, %d failed", rr.roundID, rr.successes, len(rr.failures))
+	title := fmt.Sprintf("Checkin round %s: %d ok, %d failed", rr.roundID, rr.successes, len(rr.failures))
+	if rr.skipped > 0 {
+		title += fmt.Sprintf(", %d skipped", rr.skipped)
+	}
+	if len(rr.recovered) > 0 {
+		title += fmt.Sprintf(", %d recovered", len(rr.recovered))
+	}
+	return title
 }
 
 // notificationBody renders one "account @ site: error" line per failure,
@@ -241,16 +261,27 @@ func (rr *checkinRoundResult) notificationBody() string {
 		}
 		fmt.Fprintf(&builder, "%s @ %s: %s", f.accountName, f.site, f.error)
 	}
+	if len(rr.recovered) > 0 {
+		sort.Strings(rr.recovered)
+		if builder.Len() > 0 {
+			builder.WriteString("\n")
+		}
+		builder.WriteString("Recovered: " + strings.Join(rr.recovered[:min(len(rr.recovered), maxFailuresPerNotification)], ", "))
+	}
 	return builder.String()
 }
 
-// sendCheckinRoundNotification aggregates a CheckinAll round's results into a
-// single failure notification. No-op on a clean round (no failures). This is
-// the issue #667 fix: one failed round → one notification, not N.
+// Each round produces at most one notification, including mixed recoveries.
 func sendCheckinRoundNotification(cfg *config.Config, results []CheckinAllResult) {
 	round := buildCheckinRoundResult(results)
 	if round == nil {
 		return
 	}
-	notifySend(config.RuntimeSafe(), round.notificationTitle(), round.notificationBody(), "error", nil)
+	level := "error"
+	if len(round.failures) == 0 {
+		level = "info"
+	}
+	if _, err := notifySend(config.RuntimeSafe(), round.notificationTitle(), round.notificationBody(), level, nil); err != nil {
+		slog.Warn("check-in notification failed", "round", round.roundID)
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
+	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -174,5 +175,6 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		"tokenSyncMessage": syncReport.Message,
 		"modelRefresh":     modelRefresh,
 		"reusedAccount":    reused,
+		"checkinStatus":    checkin.InspectBinding(r.Context(), h.cfg, h.db, &site, &loginAcct),
 	})
 }

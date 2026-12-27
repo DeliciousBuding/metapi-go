@@ -26,6 +26,43 @@ to the same deployment and user returns `already_in_progress` in the same
 server process. Only the submitting connection records a reward. A later
 attempt reads the upstream daily status again.
 
+### GET /api/checkin/accounts
+
+Returns `{items,automatic,maxAttempts}` from the local database. Each row
+identifies the site, account, credential class and check-in protocol.
+`status` is one of `confirmed`, `due`, `pending`, `failed`, `auth`, `manual`,
+`disabled`, `unsupported`, `running` or `unknown`. Times are Unix seconds.
+Zero indicates no known time. `nextRun` is an estimate. A retry takes priority
+over the normal schedule. The global switch suspends all automatic runs.
+
+Only a successful status read establishes read access. Only a confirmed
+submission establishes write access. History uses upstream dates and raw quota
+units. Missing counters and missing monthly data stay null. The last three
+observed calendar months are retained. Gaps are computed only for covered
+dates since the account was added, through the day before observation.
+
+### POST /api/checkin/reconcile/{id}
+
+Reads the upstream profile and daily status without submitting or logging in.
+A recovered claim updates the local timestamp and adds a single confirmation
+without a second reward. Authentication failures pause automatic retries.
+Resolve interactive verification at the upstream site. A failed status read
+never grants permission to claim.
+
+### POST /api/checkin/retry-failed
+
+Runs only enabled accounts whose current daily state is `failed`. Returns
+the trigger-all summary, including zero counts when no account matches.
+Pending claims use read-only checks instead. Scheduled retries run after
+15 and 60 minutes, with at most three rounds per day including the first.
+AnyRouter uses UTC and other adapters use server local time for retry
+budgets. Scheduled work stops at the day boundary. Manual actions remain
+available. A change in credentials invalidates the previous snapshot.
+
+A round reports account outcomes separately from completion of the job.
+Failures and recoveries are grouped, unchanged incidents are suppressed,
+and normal skipped accounts do not count as successful check-ins.
+
 ### GET /api/checkin/logs
 
 List checkin execution logs.

@@ -45,6 +45,33 @@ func (s *CheckinScheduler) runCronJob() {
 	})
 }
 
+func (s *CheckinScheduler) runDueRetries(parent context.Context) {
+	if s.db == nil || parent.Err() != nil || config.Runtime().CheckinDisabled {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, checkinJobTimeout)
+	defer cancel()
+	ids, err := store.DueCheckinIDs(ctx, s.db, time.Now().Unix())
+	if err != nil {
+		slog.Error("checkin: retry query failed", "error", err)
+		return
+	}
+	if len(ids) == 0 {
+		return
+	}
+	runWithSchedulerLease(ctx, s.db, s.Name(), func(pass context.Context) {
+		if pass.Err() != nil || config.Runtime().CheckinDisabled {
+			return
+		}
+		results := s.checkinAll(pass, s.cfg, s.db, ids, "retry")
+		if results == nil || pass.Err() != nil {
+			return
+		}
+		ok, bad := countResults(results)
+		slog.Info("checkin: retry pass done", "success", ok, "failed", bad, "skipped", len(results)-ok-bad)
+	})
+}
+
 func (s *CheckinScheduler) runIntervalPass() {
 	dbw := s.db
 	if dbw == nil {
