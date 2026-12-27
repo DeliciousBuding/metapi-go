@@ -125,7 +125,7 @@ describe('OverviewSection slow requests', () => {
     const logsLink = screen.getByRole('link', { name: 'View in logs' })
     expect(logsLink).toHaveAttribute(
       'href',
-      '/proxy-logs?view=attempts&q=req-1&siteId=1'
+      '/proxy-logs?view=attempts&attemptId=1&siteId=1'
     )
   })
 })

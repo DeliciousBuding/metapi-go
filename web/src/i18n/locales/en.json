@@ -3183,8 +3183,8 @@
         "usernamePlaceholder": "Site login username",
         "password": "Password",
         "passwordPlaceholder": "Site login password",
-        "hint": "Sign in to bind the account. Metapi stores the encrypted password for future sign-ins and enables scheduled check-ins.",
-        "anyRouterHint": "Metapi uses your AnyRouter login to obtain a personal token, stores the password encrypted and enables scheduled check-ins. If prompted for a challenge, choose Personal token instead."
+        "hint": "The password is stored encrypted for sign-in. New accounts start with check-in enabled. Reconnecting keeps the existing setting.",
+        "anyRouterHint": "Sign in to obtain a personal token. Your password is stored encrypted for future sign-ins. Reconnecting keeps your check-in setting. If an interactive challenge appears, use a personal token instead."
       },
       "columns": {
         "healthHealthy": "Healthy",

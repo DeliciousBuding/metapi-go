@@ -115,13 +115,8 @@ export function useCredentialVerification({
       setModelsState({ phase: 'ok', models })
       // Never silently substitute another model for an explicit selection.
       const preferred = selectedModel || requestedModel
-      onModelChange(
-        preferred
-          ? models.includes(preferred)
-            ? preferred
-            : ''
-          : (models[0] ?? '')
-      )
+      if (!preferred) onModelChange(models[0] ?? '')
+      else onModelChange(models.includes(preferred) ? preferred : '')
     } catch (error) {
       if (request.current !== controller) return
       setModelsState({

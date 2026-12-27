@@ -195,8 +195,13 @@ describe('site-specific credentials', () => {
   it('recovers from a password bind error, keeps the exact password and separates sync from the earlier check-in', async () => {
     const onOpenChange = create(1)
     fireEvent.click(await screen.findByRole('tab', { name: 'Password' }))
-    expect(screen.getByText(/AnyRouter login/)).toHaveTextContent(
-      'scheduled check-ins'
+    expect(screen.getByRole('tab', { name: 'Password' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(screen.getByLabelText('Password')).toHaveAttribute(
+      'type',
+      'password'
     )
     expect(screen.queryByRole('switch')).toBeNull()
     enter('Username', 'fixture')

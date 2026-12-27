@@ -418,6 +418,15 @@ async function journeyAccountLogin(context) {
       }
     })
 
+    // The setup result remains open until the operator picks a next step.
+    await act('review account capabilities', async () => {
+      const dialog = page.getByRole('dialog')
+      await dialog
+        .getByText('Check-in status', { exact: true })
+        .waitFor({ state: 'visible' })
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    })
     // The real upstream login happens on submit; the account row must appear.
     await act('account row appears', () =>
       page
