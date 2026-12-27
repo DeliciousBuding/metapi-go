@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { toBcp47 } from '@/i18n/languages'
 import { toast } from '@/lib/toast'
 
 import {
@@ -20,7 +21,7 @@ function attention(item: CheckinAccountStatus) {
 function WalletHistory({ item }: { item: CheckinAccountStatus }) {
   const { t, i18n } = useTranslation()
   const quota = (n: number | null) =>
-    n === null ? '—' : n.toLocaleString(i18n.language)
+    n === null ? '—' : n.toLocaleString(toBcp47(i18n.language))
   const records = [...(item.records ?? [])].sort((a, b) =>
     b.date.localeCompare(a.date)
   )
@@ -46,7 +47,9 @@ function WalletHistory({ item }: { item: CheckinAccountStatus }) {
         <span>
           {t('checkin.overview.verified')}{' '}
           {item.verifiedAt
-            ? new Date(item.verifiedAt * 1000).toLocaleString(i18n.language)
+            ? new Date(item.verifiedAt * 1000).toLocaleString(
+                toBcp47(i18n.language)
+              )
             : '—'}
         </span>
       </div>
@@ -91,7 +94,7 @@ function AccountRow({
   const nonSuccessVariant = attention(item) ? 'warning' : 'outline'
   const label = item.username || '#' + item.accountId
   const time = (n: number) =>
-    new Date(n * 1000).toLocaleString(i18n.language, {
+    new Date(n * 1000).toLocaleString(toBcp47(i18n.language), {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',

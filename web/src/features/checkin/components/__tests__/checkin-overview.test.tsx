@@ -72,6 +72,18 @@ beforeEach(async () => {
 afterEach(cleanup)
 
 describe('Check-in account status', () => {
+  it('formats verified dates and awarded quota in the Chinese UI', async () => {
+    await i18n.changeLanguage('zhCN')
+    mocks.load.mockResolvedValue({
+      items: [{ ...account, verifiedAt: 1798293000, lastAttempt: 1798292900 }],
+      automatic: true,
+      maxAttempts: 3,
+    })
+    draw()
+    fireEvent.click(await screen.findByText(/上游记录与权限/))
+    expect(screen.getByText('+1,000')).toBeVisible()
+    expect(screen.getByText(/上次核验/)).toHaveTextContent('2026')
+  })
   it('only verifies a pending result and shows upstream history', async () => {
     mocks.load.mockResolvedValue({
       items: [account],
