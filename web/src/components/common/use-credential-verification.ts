@@ -19,8 +19,8 @@ type StepState<TOk, TErr> =
 
 type ModelsState = StepState<{ models: string[] }, { message: string }>
 export type VerificationState = StepState<
-  { latencyMs: number; protocol: Protocol },
-  { status: number | null; message: string }
+  { latencyMs: number; protocol: Protocol; requestId?: string },
+  { status: number | null; message: string; requestId?: string }
 >
 
 const VERIFY_TIMEOUT_MS = 30_000
@@ -31,6 +31,7 @@ const modelsResponseSchema = z.object({
 
 export interface CredentialVerificationInput {
   keyId: number
+  requestedModel?: string
   /** Gateway base including the /v1 suffix (same value the profiles show). */
   apiBase: string
   /** Plain key, available after the master-token unlock. */
@@ -44,6 +45,7 @@ export interface CredentialVerificationInput {
 
 export function useCredentialVerification({
   keyId,
+  requestedModel,
   apiBase,
   apiKey,
   contextId,
@@ -111,9 +113,13 @@ export function useCredentialVerification({
       }
       const models = body.data.data.map((entry) => entry.id)
       setModelsState({ phase: 'ok', models })
+      // Never silently substitute another model for an explicit selection.
+      const preferred = selectedModel || requestedModel
       onModelChange(
-        selectedModel && models.includes(selectedModel)
-          ? selectedModel
+        preferred
+          ? models.includes(preferred)
+            ? preferred
+            : ''
           : (models[0] ?? '')
       )
     } catch (error) {
@@ -152,13 +158,18 @@ export function useCredentialVerification({
         body: JSON.stringify(upstreamRequest.body),
         signal: controller.signal,
       })
-      const latencyMs = Math.round(performance.now() - started)
+      // Response IDs identify the attempt in log search, not the internal
+      // request record. Only propagate the gateway's own generated format.
+      const rawId = res.headers.get('X-Request-Id')
+      const requestId =
+        rawId && /^req-[a-f0-9]{32}$/.test(rawId) ? rawId : undefined
       if (!res.ok) {
         const message = await readErrorMessage(res)
         if (request.current === controller)
           setVerificationState({
             phase: 'fail',
             status: res.status,
+            requestId,
             message,
           })
         return
@@ -169,13 +180,15 @@ export function useCredentialVerification({
         setVerificationState({
           phase: 'fail',
           status: res.status,
+          requestId,
           message: t(invalidResponseKey(selectedProtocol)),
         })
         return
       }
       setVerificationState({
         phase: 'ok',
-        latencyMs,
+        latencyMs: Math.round(performance.now() - started),
+        requestId,
         protocol: selectedProtocol,
       })
     } catch (error) {

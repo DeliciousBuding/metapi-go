@@ -29,10 +29,10 @@ export function DownstreamKeysPage() {
   const navigate = useNavigate()
   const [createTrigger, setCreateTrigger] = useState(0)
 
-  const consumeEditDrilldown = () => {
+  const consumeDrilldown = () => {
     void navigate({
       to: '/downstream-keys',
-      search: { edit: undefined, locateField: undefined },
+      search: {},
       replace: true,
     })
   }
@@ -55,8 +55,10 @@ export function DownstreamKeysPage() {
       <Suspense fallback={<SectionSkeleton />}>
         <LazyKeysSection
           editId={search.edit}
+          verifyId={search.verify}
+          requestedModel={asStringParam(search.model)}
           initialLocateField={asStringParam(search.locateField)}
-          onEditDrilldownConsumed={consumeEditDrilldown}
+          onEditDrilldownConsumed={consumeDrilldown}
           createTrigger={createTrigger}
         />
       </Suspense>

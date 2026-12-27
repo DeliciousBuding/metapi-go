@@ -75,6 +75,7 @@ export type CredentialExportTarget = {
   id: number
   name: string
   keyMasked?: string
+  requestedModel?: string
 }
 
 export function getClientContext(

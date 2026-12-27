@@ -5343,7 +5343,15 @@
         "invalidResponsesResponse": "The gateway did not return a valid Responses API response with assistant text. Check the gateway URL, reverse proxy, and key logs.",
         "invalidMessagesResponse": "The gateway did not return a valid Anthropic Messages response with assistant text. Check the gateway URL, reverse proxy, and key logs.",
         "timeout": "Request timed out or network error",
-        "viewLogs": "View this key's logs"
+        "viewLogs": "View this key's logs",
+        "selected": "Verify {{model}} with this key. Unlocking only opens the setup. You choose when to send a request.",
+        "keyUnavailable": "This key is missing or disabled. Select an active key to test.",
+        "missingModel": "{{model}} is not in this key’s model list. Check routing or select another model.",
+        "viewRequest": "Find this request in logs",
+        "example": "Try from your terminal",
+        "exampleHint": "Set METAPI_API_KEY in your shell. Running this command uses quota.",
+        "copyExample": "Copy cURL example",
+        "copied": "Example copied without the key."
       },
       "toast": {
         "keyCopied": "API key copied",

@@ -7,6 +7,9 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { copyText } from '@/lib/clipboard'
+import { connectionExample } from '@/lib/connection-example'
+import { toast } from '@/lib/toast'
 
 import { CredentialVerifyInputs } from './credential-verify-inputs'
 import type { CredentialVerifyProtocol as Protocol } from './credential-verify-protocol'
@@ -44,6 +47,16 @@ export function CredentialVerifySection(
     resetVerification,
   } = useCredentialVerification(props)
   const protocolLabelId = useId()
+  const example =
+    selectedModel &&
+    modelsState.phase === 'ok' &&
+    modelsState.models.includes(selectedModel)
+      ? connectionExample(
+          props.apiBase.replace(/\/v1\/?$/, ''),
+          selectedModel,
+          protocol === 'chat' ? 'chat/completions' : protocol
+        )
+      : null
   return (
     <div className='space-y-2 rounded-lg border p-3'>
       <p className='text-muted-foreground text-xs font-medium'>
@@ -99,6 +112,46 @@ export function CredentialVerifySection(
             />
           )}
 
+          {!selectedModel &&
+            modelsState.models.length > 0 &&
+            props.requestedModel && (
+              <p
+                role='status'
+                className='text-warning-soft-fg text-sm break-words'
+              >
+                {t('connect.verify.missingModel', {
+                  model: props.requestedModel,
+                })}
+              </p>
+            )}
+          {example && (
+            <details className='text-sm'>
+              <summary className='cursor-pointer font-medium'>
+                {t('connect.verify.example')}
+              </summary>
+              <p className='text-muted-foreground mt-2 text-xs'>
+                {t('connect.verify.exampleHint')}
+              </p>
+              <pre
+                className='bg-muted my-2 max-h-48 overflow-auto rounded-md p-2 text-xs break-all whitespace-pre-wrap'
+                tabIndex={0}
+              >
+                {example}
+              </pre>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={async () => {
+                  if (await copyText(example))
+                    toast.success(t('connect.verify.copied'))
+                  else toast.error(t('connect.copyFailed'))
+                }}
+              >
+                {t('connect.verify.copyExample')}
+              </Button>
+            </details>
+          )}
           <CredentialVerifyResult
             verificationState={verificationState}
             keyId={keyId}

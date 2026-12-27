@@ -94,7 +94,7 @@ export function CredentialVerifyInputs({
           <SelectTrigger
             size='sm'
             aria-label={t('connect.verify.modelAria')}
-            className='w-56'
+            className='w-56 max-w-full'
           >
             <SelectValue />
           </SelectTrigger>

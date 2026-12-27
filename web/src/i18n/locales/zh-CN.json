@@ -5343,7 +5343,15 @@
         "invalidResponsesResponse": "网关未返回包含助手文本的有效 Responses API 响应，请检查网关地址、反向代理与此密钥的日志。",
         "invalidMessagesResponse": "网关未返回包含助手文本的有效 Anthropic Messages 响应，请检查网关地址、反向代理与此密钥的日志。",
         "timeout": "请求超时或网络错误",
-        "viewLogs": "查看此密钥的日志"
+        "viewLogs": "查看此密钥的日志",
+        "selected": "使用此密钥验证 {{model}}。解锁后由你决定是否发送请求。",
+        "keyUnavailable": "该密钥不存在或已停用，请选择可用密钥。",
+        "missingModel": "此密钥的列表里没有 {{model}}。请核对路由与权限，或手动选择其他模型。",
+        "viewRequest": "在日志中查找本次请求",
+        "example": "在终端试用",
+        "exampleHint": "请先在终端设置 METAPI_API_KEY。执行命令会消耗额度。",
+        "copyExample": "复制 cURL 示例",
+        "copied": "已复制示例，不含密钥。"
       },
       "toast": {
         "keyCopied": "API Key 已复制",
