@@ -150,7 +150,7 @@ func (s *accountState) observe(stats *platform.CheckinStats, now time.Time) {
 func (s *accountState) begin(now time.Time, standard bool) {
 	s.Attempts++
 	s.LastAttempt = now.Unix()
-	s.RunningUntil = now.Add(2*time.Minute).Unix()
+	s.RunningUntil = now.Add(2 * time.Minute).Unix()
 	s.Status = stateFailed
 	s.row.NextRetryAt = 0
 	// A crash after POST leaves only a status read due.
