@@ -7,6 +7,7 @@ import {
   RowDisclosureTrigger,
   rowDisclosureClick,
 } from '@/components/common/row-disclosure'
+import { SafeExternalLink } from '@/components/common/safe-external-link'
 import {
   SoftToneBadge,
   type SoftTone,
@@ -15,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { toBcp47 } from '@/i18n/languages'
 import { formatAbsoluteDateTime, formatInt } from '@/lib/format'
+import { isValidEndpointUrl } from '@/lib/url-validation'
 
 import type { CheckinAccountStatus, useOverviewActions } from '../overview'
 import { RewardCalendar } from './reward-calendar'
@@ -151,6 +153,16 @@ export function AccountRow({
               {t('checkin.detail.viewAccount')}
             </Button>
           )}
+          {status === 'manual' &&
+            item.siteOrigin &&
+            isValidEndpointUrl(item.siteOrigin) && (
+              <SafeExternalLink
+                url={item.siteOrigin}
+                className='text-primary py-1.5 text-sm font-medium'
+              >
+                {t('checkin.overview.openSite')}
+              </SafeExternalLink>
+            )}
           {(submit || verify) && (
             <Button
               size='sm'

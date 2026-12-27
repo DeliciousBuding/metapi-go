@@ -237,3 +237,21 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 		})
 	}
 }
+
+func TestManualCheckinExposesOnlySiteOrigin(t *testing.T) {
+	now := time.Now()
+	a := &store.Account{ID: 7, AccessToken: "nap_fixture", Status: "active", CheckinEnabled: true}
+	rt := &config.RuntimeSettings{CheckinDisabled: true}
+	for _, tc := range []struct{ status, siteURL, want string }{
+		{stateManual, "https://wallet.example:8443/path?session=private#private", "https://wallet.example:8443"},
+		{stateManual, "file:///tmp/invalid", ""},
+		{stateManual, "https://user@wallet.example", ""},
+		{stateConfirmed, "https://wallet.example", ""},
+	} {
+		state := &accountState{snapshot: snapshot{DayStatus: DayStatus{Status: tc.status, Day: now.Format(time.DateOnly)}}}
+		got := state.overview(&store.Site{Platform: "anyrouter", URL: tc.siteURL}, a, rt, now)
+		if got.SiteOrigin != tc.want {
+			t.Errorf("status %s got origin %q, want %q", tc.status, got.SiteOrigin, tc.want)
+		}
+	}
+}

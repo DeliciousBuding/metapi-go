@@ -187,7 +187,13 @@ describe('Check-in workspace', () => {
     api.getCheckinAccounts.mockResolvedValue(
       overview(
         account,
-        { ...account, status: 'manual', accountId: 6, username: 'Manual' },
+        {
+          ...account,
+          status: 'manual',
+          siteOrigin: 'https://wallet.example.org',
+          accountId: 6,
+          username: 'Manual',
+        },
         due
       )
     )
@@ -198,6 +204,10 @@ describe('Check-in workspace', () => {
     expect(screen.queryByText(/Retry failed accounts/)).toBeNull()
     fireEvent.click(verify)
     await waitFor(() => expect(api.getCheckinAccounts).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('link', { name: 'Open site' })).toHaveAttribute(
+      'href',
+      'https://wallet.example.org'
+    )
     const manual = screen.getByRole('button', { name: /Verify Manual/ })
     await waitFor(() => expect(manual).toBeEnabled())
     fireEvent.click(manual)

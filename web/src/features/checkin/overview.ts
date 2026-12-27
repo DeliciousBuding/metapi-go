@@ -20,6 +20,7 @@ const day = z.iso.date()
 const account = z.object({
   accountId: count.positive(),
   site: z.string(),
+  siteOrigin: z.string().optional(),
   username: z.string(),
   protocol: z.enum(['none', 'legacy', 'new-api']),
   credential: z.string(),

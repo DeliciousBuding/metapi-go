@@ -3907,7 +3907,8 @@
         "unknownReason": "Reason unknown",
         "previous": "Previous month with records",
         "following": "Next month with records",
-        "runScope": "This runs every active account with check-in enabled, including accounts already checked in today or awaiting manual action. To retry only failures, cancel and choose Retry failed accounts."
+        "runScope": "This runs every active account with check-in enabled, including accounts already checked in today or awaiting manual action. To retry only failures, cancel and choose Retry failed accounts.",
+        "openSite": "Open site"
       },
       "page": {
         "title": "Check-ins",

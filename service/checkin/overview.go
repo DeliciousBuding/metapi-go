@@ -3,6 +3,7 @@ package checkin
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 type AccountOverview struct {
 	DayStatus
+	SiteOrigin      string            `json:"siteOrigin,omitempty"`
 	AccountID       int64             `json:"accountId"`
 	Username        string            `json:"username"`
 	Site            string            `json:"site"`
@@ -113,6 +115,12 @@ func (s *accountState) overview(site *store.Site, a *store.Account, rt *config.R
 	case s.row.Revision == 0 && a.LastCheckinAt != nil:
 		if at, err := time.Parse(time.RFC3339, *a.LastCheckinAt); err == nil && siteTime(site.Platform, at).Format(time.DateOnly) == s.Day {
 			item.Status = stateConfirmed
+		}
+	}
+	if item.Status == stateManual {
+		// Give the operator a landing page, never a credential-bearing endpoint.
+		if u, err := url.Parse(site.URL); err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http") {
+			item.SiteOrigin = u.Scheme + "://" + u.Host
 		}
 	}
 	item.CanRetry = item.Status == stateFailed && a.Status == "active"
