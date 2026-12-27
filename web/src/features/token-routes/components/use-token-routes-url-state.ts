@@ -62,7 +62,10 @@ export function readTokenRoutesSearch(
         entries.workspaceKeyId && !search?.workspaceKeyId
           ? 'invalid'
           : String(search?.workspaceKeyId ?? ''),
-      workspaceClientIp: asStringParam(search?.workspaceClientIp) ?? '',
+      // Client IP only applies to the selected key's admission check.
+      workspaceClientIp: search?.workspaceKeyId
+        ? (asStringParam(search.workspaceClientIp) ?? '')
+        : '',
     },
   }
 }

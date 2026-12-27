@@ -232,6 +232,21 @@ describe('URL & table search-state — property-based round-trip and resilience 
     }
   })
 
+  it('keeps client IP only alongside a valid key, without downgrading a broken key link', () => {
+    const ip = '192.0.2.9'
+    const read = (suffix: string) =>
+      readTokenRoutesSearch('?workspaceClientIp=' + ip + suffix).filters
+    expect(read('').workspaceClientIp).toBe('')
+    expect(read('&workspaceKeyId=broken')).toMatchObject({
+      workspaceKeyId: 'invalid',
+      workspaceClientIp: '',
+    })
+    expect(read('&workspaceKeyId=42')).toMatchObject({
+      workspaceKeyId: '42',
+      workspaceClientIp: ip,
+    })
+  })
+
   it('token-routes URL state satisfies round-trip idempotence (dropping one-shot routeId) and bounds invariants', () => {
     const keys = [
       'q',
