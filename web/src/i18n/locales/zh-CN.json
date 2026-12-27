@@ -577,6 +577,7 @@
         "submitting": "登录中…",
         "welcomeBack": "欢迎回来！",
         "tokenChangedNotice": "管理员令牌已更新，请使用新令牌登录。",
+        "sessionCheckUnavailable": "暂时无法确认登录状态。请刷新页面重试。",
         "sessionExpiredNotice": "会话已过期，请重新登录。"
       }
     },
@@ -594,7 +595,8 @@
         "invalidToken": "令牌无效",
         "ipBlocked": "当前 IP 不在白名单内",
         "reauthRequired": "敏感操作需要主令牌确认",
-        "crossSiteRejected": "跨站请求被拒绝。如通过 HTTPS 反向代理部署，请配置 TRUSTED_PROXY_CIDRS 或 ADMIN_CORS_ALLOWED_ORIGINS。"
+        "crossSiteRejected": "请求来源与此站点不匹配。请从管理台的正式地址重新打开页面。",
+        "httpsProxySchemeMismatch": "浏览器使用 HTTPS，服务端收到 HTTP。请检查反向代理转发的协议，并将服务端实际看到的代理地址加入 TRUSTED_PROXY_CIDRS。"
       },
       "api": {
         "accountNotFound": "账号不存在",
@@ -3128,8 +3130,8 @@
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
-        "accessTokenPlaceholder": "粘贴站点的 Session Token 或 Cookie",
-        "accessTokenHint": "留空（编辑时）表示保持原有凭证",
+        "accessTokenPlaceholder": "粘贴面板访问令牌或 Cookie",
+        "accessTokenHint": "New API 和 AnyRouter 可填个人访问令牌（nap_…）。编辑时留空可保留原凭证。",
         "platformUserId": "用户 ID（可选）",
         "platformUserIdPlaceholder": "部分站点需要",
         "refreshToken": "Refresh Token（Sub2API 可选）",
@@ -3735,6 +3737,68 @@
       }
     },
     "checkin": {
+      "overview": {
+        "logs": "执行记录",
+        "accounts": "账号签到",
+        "all": "全部",
+        "attention": "待处理",
+        "status": {
+          "confirmed": "今日已签",
+          "due": "今日未签",
+          "pending": "待确认",
+          "failed": "签到失败",
+          "auth": "检查凭据",
+          "manual": "需人工验证",
+          "unsupported": "不支持",
+          "disabled": "已停用",
+          "unknown": "未核验",
+          "running": "执行中"
+        },
+        "protocol": {
+          "new-api": "New API 签到接口",
+          "legacy": "兼容签到接口",
+          "none": "无签到接口"
+        },
+        "credential": {
+          "password": "密码登录",
+          "pat": "个人访问令牌",
+          "session": "会话凭据",
+          "apikey": "模型 API Key"
+        },
+        "access": {
+          "unknown": "未确认",
+          "allowed": "已验证",
+          "denied": "未授权"
+        },
+        "read": "读取状态",
+        "write": "提交签到",
+        "total": "累计签到",
+        "quota": "累计奖励（额度）",
+        "verified": "上次核验",
+        "coverage": "按上游日期展示最近三个月已读取的记录。仅检查添加账号后、今天之前的漏签，奖励使用上游原始额度。",
+        "noHistory": "暂无可核对的上游记录。",
+        "missed": "缺少 {{count}} 天记录",
+        "attempts": "今日 {{count}} 轮",
+        "last": "上次执行",
+        "retryAt": "下次重试",
+        "next": "预计执行",
+        "verifyAccount": "核验 {{site}} 的 {{name}}",
+        "verify": "核验",
+        "hint": {
+          "auth": "请核对账号身份和个人令牌的 profile:read、wallet:read、wallet:write 权限。自动重试已暂停。",
+          "manual": "请到上游站点完成人工验证，再核验今日记录。",
+          "failed": "查看执行记录中的失败原因。仅重试失败账号会排除待确认、需人工处理和已停用的账号。",
+          "pending": "请求已提交，仍需核对上游记录。自动重试只读取状态。"
+        },
+        "history": "上游记录与权限",
+        "operationError": "响应异常，无法确认结果。",
+        "loading": "正在读取签到状态",
+        "error": "无法读取签到状态",
+        "retry": "仅重试失败账号（{{count}}）",
+        "policy": "每天最多自动执行 {{max}} 轮。暂时性失败分别在 15、60 分钟后重试。时间按浏览器时区显示。",
+        "disabled": "自动签到已关闭，仍可手动操作。",
+        "empty": "没有符合条件的账号。"
+      },
       "page": {
         "title": "签到记录",
         "description": "查看签到执行日志与失败原因，支持手动触发单账号或全部签到。",
@@ -3834,6 +3898,11 @@
             "title": "今日已签到",
             "action": "无需操作",
             "detail": "该账号今日已签到，重复请求会被拒绝或跳过。"
+          },
+          "checkin_unconfirmed": {
+            "title": "签到待确认",
+            "action": "先核对站点今日签到记录",
+            "detail": "已发出签到请求，站点尚未确认今日签到。本轮已停止自动重试。"
           },
           "network_timeout": {
             "title": "请求超时",
@@ -5325,6 +5394,7 @@
       }
     },
     "userMenu": {
+      "signOutFailed": "无法确认是否已退出登录，请重试。",
       "trigger": "用户菜单",
       "about": "关于",
       "documentation": "文档",

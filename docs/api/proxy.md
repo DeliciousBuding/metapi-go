@@ -76,6 +76,12 @@ at the root, not under `/v1`, with the same proxy auth:
 | `POST /v1internal::streamGenerateContent` | Gemini CLI internal protocol, streaming |
 | `POST /v1internal::countTokens` | Gemini CLI internal protocol, token counting |
 
+Both Gemini list routes accept `pageSize` and `pageToken`. A positive page
+size is capped at 1,000. Omitting it or passing zero returns the full visible
+list. Pass back `nextPageToken` with the same size to continue. Each page
+uses the current key's visible models, so a cursor cannot restore revoked
+access. Discovery follows native upstream pages separately from client pages.
+
 Gemini-native bodies are converted in `transform/gemini/generate_content`; the
 `/v1` surfaces relay OpenAI-shaped bodies and convert per upstream platform.
 Native `:embedContent` and `:batchEmbedContents` use the dedicated Gemini
@@ -198,12 +204,25 @@ The admin surface (`/api/*`) keeps the flat `{"error", "errorCode"}` body
 documented in [conventions.md](conventions.md); the two contracts never mix
 (the global body-limit middleware picks the shape by path prefix).
 
+### Compressed JSON requests
+
+JSON POST bodies support `gzip`, `x-gzip`, `deflate` (zlib), `br`, `zstd`
+and `identity`. Send up to four encodings in application order. The route's
+size limit applies to the wire body and each decoded layer. Unsupported
+encodings return 415, invalid data 400, oversized bodies 413 and read
+timeouts 408. Multipart and file uploads keep their original handling.
+
 ### Errors inside an upstream SSE response
 
 Chat streams that emit choices require a non-empty `finish_reason` before
 `[DONE]`. A stream ending with unfinished choices is recorded as interrupted;
 parsed usage is retained. Existing explicit error events keep their error
 classification.
+
+Native Gemini streams require completion of each observed candidate or an
+explicit prompt block. Missing finish reasons and truncated JSON count as
+failures even when the client has already received HTTP 200. Observed usage
+is retained.
 
 An explicit error in a readable HTTP 200 SSE response (such as `event: error`,
 `response.failed`, or a non-null top-level `error` payload) records a failed
@@ -356,6 +375,11 @@ Cross-site effective model price catalog exposed behind downstream-key (ProxyAut
 Mounted under `/v1/*` so it inherits ProxyAuth + wildcard CORS.
 
 ### GET /v1/pricing
+
+Account prices belong to the account, credential, endpoint and proxy that
+produced them. Refresh prices after changing these inputs or upgrading from
+snapshots without ownership metadata. A refresh failure can retain an earlier
+price only for the same identity.
 
 **Auth**: ProxyAuth (downstream API key), not admin Bearer token.
 

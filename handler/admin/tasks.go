@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
@@ -42,6 +43,7 @@ type BackgroundTask struct {
 	StartedAt  *string                  `json:"startedAt"`
 	FinishedAt *string                  `json:"finishedAt"`
 	Logs       []BackgroundTaskLogEntry `json:"logs"`
+	keepFor    time.Duration
 	expiresAt  time.Time
 }
 
@@ -70,7 +72,11 @@ type tasksHandler struct {
 // GET /api/tasks?limit=
 func (h *tasksHandler) listTasks(w http.ResponseWriter, r *http.Request) {
 	limit, _ := parseLimitOffset(r, 50, 200)
-	tasks := listBackgroundTasks(h.db, limit)
+	tasks, err := listBackgroundTasks(r.Context(), h.db, limit)
+	if err != nil {
+		writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to list tasks")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"tasks":   tasks,
@@ -85,7 +91,11 @@ func (h *tasksHandler) getTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task := getBackgroundTask(h.db, id)
+	task, err := lookupBackgroundTask(r.Context(), h.db, id)
+	if err != nil {
+		writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load task")
+		return
+	}
 	if task == nil {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
@@ -96,7 +106,7 @@ func (h *tasksHandler) getTask(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func getBackgroundTask(db *store.DB, id string) *BackgroundTask {
+func lookupBackgroundTask(ctx context.Context, db *store.DB, id string) (*BackgroundTask, error) {
 	backgroundTasksMu.Lock()
 	cleanupExpiredBackgroundTasksLocked(time.Now())
 	task, ok := backgroundTasks[id]
@@ -106,14 +116,14 @@ func getBackgroundTask(db *store.DB, id string) *BackgroundTask {
 		// Copying after Unlock races with Result assignment (DATA RACE under -race).
 		cp := snapshotBackgroundTask(task)
 		backgroundTasksMu.Unlock()
-		return &cp
+		return &cp, nil
 	}
 	backgroundTasksMu.Unlock()
 	// Cold DB fallback
-	return loadBackgroundTaskDB(db, id)
+	return loadBackgroundTaskDB(ctx, db, id)
 }
 
-func listBackgroundTasks(db *store.DB, limit int) []BackgroundTask {
+func listBackgroundTasks(ctx context.Context, db *store.DB, limit int) ([]BackgroundTask, error) {
 	if limit < 1 {
 		limit = 50
 	}
@@ -133,7 +143,10 @@ func listBackgroundTasks(db *store.DB, limit int) []BackgroundTask {
 	backgroundTasksMu.Unlock()
 
 	// Cold DB fallback: merge rows from other processes not in memory.
-	dbTasks := listBackgroundTasksDB(db, limit*2)
+	dbTasks, err := listBackgroundTasksDB(ctx, db, limit*2)
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range dbTasks {
 		if seen[t.ID] {
 			continue
@@ -154,5 +167,5 @@ func listBackgroundTasks(db *store.DB, limit int) []BackgroundTask {
 	if all == nil {
 		all = []BackgroundTask{}
 	}
-	return all
+	return all, nil
 }

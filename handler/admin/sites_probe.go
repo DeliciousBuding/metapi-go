@@ -30,9 +30,10 @@ func (h *sitesHandler) probeNow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body payloads.ProbeNowBody
-	// Body is optional for probe-now. When present, modelName filters which
-	// results are surfaced (the previously-discarded field is now wired).
-	_ = decodeJSONRequest(r, &body)
+	if !optionalBodyOK(w, r, &body) {
+		return
+	}
+
 	modelFilter := ""
 	if body.ModelName != nil {
 		modelFilter = strings.TrimSpace(*body.ModelName)

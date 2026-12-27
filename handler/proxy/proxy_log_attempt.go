@@ -108,6 +108,25 @@ func newProxyAttemptLogEntry(
 	}
 }
 
+// Successful relays settle downstream from the original observation now.
+// Only the channel cost and persisted log may wait for a panel receipt.
+func (reply endpointReply) recordSuccess(ctx context.Context, latencyMs int64, usage ParsedUsage, complete bool) *sub2APIBilling {
+	var pending *sub2APIBilling
+	if complete && requestLifecycleFromContext(ctx) != nil {
+		pending = reply.sub2APIBilling(ctx, usage)
+	}
+	if pending == nil {
+		recordUpstreamSuccess(ctx, reply.cfg, reply.selected, reply.ctx.RequestedModel, reply.upstreamModel, latencyMs, usage)
+		writeSuccessProxyLog(ctx, reply.cfg, reply.selected, reply.ctx, reply.upstreamModel, reply.upstreamPath,
+			latencyMs, reply.firstByteLatencyMs, reply.response.StatusCode, reply.effectiveStream, usage, reply.retry, reply.requestID)
+		return nil
+	}
+	entry := newProxyAttemptLogEntry(ctx, reply.selected, reply.ctx, reply.upstreamModel, reply.upstreamPath,
+		latencyMs, reply.firstByteLatencyMs, reply.response.StatusCode, reply.effectiveStream, usage, reply.retry, reply.requestID)
+	finishSuccessfulAttempt(ctx, reply.cfg, reply.selected, entry, usage, pending)
+	return pending
+}
+
 func writeSuccessProxyLog(
 	ctx context.Context,
 	cfg *UpstreamConfig,
@@ -127,11 +146,15 @@ func writeSuccessProxyLog(
 		return
 	}
 	usage = applyDirectVideoAccounting(proxyCtx, usage)
+	entry := newProxyAttemptLogEntry(ctx, selected, proxyCtx, upstreamModel, upstreamPath,
+		latencyMs, firstByteLatencyMs, httpStatus, isStream, usage, retryCount, requestID)
+	finishSuccessfulAttempt(directVideoLogContext(ctx, proxyCtx), cfg, selected, entry, usage, nil)
+}
+
+func finishSuccessfulAttempt(ctx context.Context, cfg *UpstreamConfig, selected *routing.SelectedChannel, entry proxy.ProxyLogEntry, usage ParsedUsage, pending *sub2APIBilling) {
 	rememberSuccessfulRouting(cfg, selected)
 	recordChannelRateUsage(ctx, usage)
 	requestLifecycleFromContext(ctx).observeUserBudgetUsageValidity(usage)
-	entry := newProxyAttemptLogEntry(ctx, selected, proxyCtx, upstreamModel, upstreamPath,
-		latencyMs, firstByteLatencyMs, httpStatus, isStream, usage, retryCount, requestID)
 	// Billing attribution uses the requested (canonical) name so a
 	// redirect/rewrite to the upstream actual name never changes cost
 	// accounting — ratio lookups stay on the canonical model.
@@ -139,8 +162,17 @@ func writeSuccessProxyLog(
 	entry.Status = "success"
 	entry.EstimatedCost = billing.EstimatedCost
 	entry.BillingDetails = billing.BillingDetails
-	entry.StreamTiming = attemptTimingSnapshot(ctx, isStream, usage, false)
-	logProxy(directVideoLogContext(ctx, proxyCtx), cfg, entry)
+	entry.StreamTiming = attemptTimingSnapshot(ctx, *entry.IsStream, usage, false)
+	settleProxyAttempt(ctx, &entry)
+	if pending == nil {
+		persistProxyLog(ctx, cfg, entry)
+	} else {
+		pending.entry = entry
+		state := requestLifecycleFromContext(ctx)
+		state.mu.Lock()
+		state.sub2API = pending
+		state.mu.Unlock()
+	}
 	// Advance managed-key used_cost so max_cost can gate subsequent traffic.
 	// Stream + non-stream both sink here once; helper no-ops zero/NaN/Inf.
 	// Failure paths intentionally do not call this (known limitation stays).

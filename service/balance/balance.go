@@ -72,6 +72,8 @@ func ExplainRefreshFailure(err error) string {
 	}
 	message := strings.TrimSpace(err.Error())
 	switch {
+	case errors.Is(err, errBalanceTargetChanged):
+		return errBalanceTargetChanged.Error()
 	case message == "":
 		return ""
 	case strings.HasPrefix(message, "unsupported platform"):
@@ -92,10 +94,11 @@ func ExplainRefreshFailure(err error) string {
 // RefreshBalance refreshes the balance for a single account.
 // Mirrors TS refreshBalance().
 func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
-	return refreshBalance(context.Background(), cfg, db, accountID)
+	return RefreshBalanceContext(context.Background(), cfg, db, accountID)
 }
 
-func refreshBalance(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
+// RefreshBalanceContext lets scheduled jobs cancel upstream balance calls.
+func RefreshBalanceContext(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -114,30 +117,25 @@ func refreshBalance(ctx context.Context, cfg *config.Config, db *store.DB, accou
 	account := &aws.Account
 	site := &aws.Site
 
-	// Disabled checks
-	if isAccountDisabled(account.Status) {
-		service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
-			State: service.HealthDisabled, Reason: "account disabled", Source: service.HealthSourceBalance,
+	if isAccountDisabled(account.Status) || IsSiteDisabled(site.Status) {
+		reason, message := "site_disabled", "site disabled"
+		if isAccountDisabled(account.Status) {
+			reason, message = "account_disabled", "account disabled"
+		}
+		err := withBalanceTarget(ctx, db, aws, nil, func(tx *store.Tx, current *service.AccountWithSite) error {
+			return service.SetAccountRuntimeHealth(tx, current.Account.ID, service.RuntimeHealthEntry{
+				State: service.HealthDisabled, Reason: message, Source: service.HealthSourceBalance,
+			})
 		})
+		if err != nil {
+			return nil, fmt.Errorf("%s%w", errSaveBalancePrefix, err)
+		}
 		return &BalanceResult{
 			Balance: account.BalanceOrZero(),
 			Used:    account.BalanceUsedOrZero(),
 			Quota:   account.QuotaOrZero(),
 			Skipped: true,
-			Reason:  "account_disabled",
-		}, nil
-	}
-
-	if IsSiteDisabled(site.Status) {
-		service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
-			State: service.HealthDisabled, Reason: "site disabled", Source: service.HealthSourceBalance,
-		})
-		return &BalanceResult{
-			Balance: account.BalanceOrZero(),
-			Used:    account.BalanceUsedOrZero(),
-			Quota:   account.QuotaOrZero(),
-			Skipped: true,
-			Reason:  "site_disabled",
+			Reason:  reason,
 		}, nil
 	}
 
@@ -147,8 +145,15 @@ func refreshBalance(ctx context.Context, cfg *config.Config, db *store.DB, accou
 		return nil, fmt.Errorf("unsupported platform: %s", site.Platform)
 	}
 
-	// API key connection check — skip balance refresh for apikey accounts
+	// An official API key can query its own wallet but never participates
+	// in the dashboard login, renewal or income-log fallback paths.
 	if service.IsAPIKeyConnection(account) {
+		if info, official, readErr := ReadOfficialBalance(ctx, cfg, aws); official {
+			if readErr != nil {
+				return nil, recordBalanceFailure(ctx, db, aws, readErr)
+			}
+			return publishBalance(ctx, db, aws, info)
+		}
 		return &BalanceResult{
 			Balance: account.BalanceOrZero(),
 			Used:    account.BalanceUsedOrZero(),
@@ -160,68 +165,56 @@ func refreshBalance(ctx context.Context, cfg *config.Config, db *store.DB, accou
 
 	platformUserID := service.ResolvePlatformUserID(account.ExtraConfig, account.Username)
 	proxyConfig := service.BuildPlatformProxyConfig(cfg, account, site)
-	activeAccessToken := account.AccessToken
-	activeExtraConfig := account.ExtraConfig
-
-	// Pre-refresh: Sub2Api managed session
-	if service.IsSub2ApiPlatform(site.Platform) {
-		managedAuth := service.GetSub2ApiAuthFromExtraConfig(activeExtraConfig)
-		if managedAuth != nil && managedAuth["refreshToken"] != nil {
-			if service.IsManagedSub2ApiTokenDue(managedAuth["tokenExpiresAt"]) {
-				refreshedToken, refErr := refreshSub2ApiManagedSessionSingleflight(ctx, cfg, db, account.ID, account, site, managedAuth)
-				if refErr == nil && refreshedToken != "" {
-					activeAccessToken = refreshedToken
-					slog.Info("Sub2Api token refreshed via singleflight", "accountID", accountID)
-				} else {
-					slog.Warn("Sub2Api token refresh failed", "accountID", accountID, "error", refErr)
-				}
-			}
-		}
-	}
-
-	// Read balance helper
-	readBalance := func(token string) (*platform.BalanceInfo, error) {
-		return adp.GetBalance(ctx, site.URL, token, platformUserIDPtr(platformUserID), proxyConfig)
-	}
-
-	// First attempt
-	balanceInfo, err := readBalance(activeAccessToken)
-	if err != nil {
-		errMsg := err.Error()
-
-		// Sub2Api managed refresh retry
-		isSub2Api := service.IsSub2ApiPlatform(site.Platform)
-		managedAuth := service.GetSub2ApiAuthFromExtraConfig(activeExtraConfig)
-		if isSub2Api && managedAuth != nil && managedAuth["refreshToken"] != nil && shouldAttemptAutoReloginBalance(errMsg) {
-			refreshedToken, refErr := refreshSub2ApiManagedSessionSingleflight(ctx, cfg, db, account.ID, account, site, managedAuth)
-			if refErr == nil && refreshedToken != "" {
-				activeAccessToken = refreshedToken
-				balanceInfo, err = readBalance(activeAccessToken)
-				if err != nil {
-					return nil, recordBalanceFailure(ctx, db, aws, err)
-				}
-				// Successfully retried with refreshed token — skip auto-relogin below
-				goto afterRetry
-			}
-		}
-
-		if shouldAttemptAutoReloginBalance(errMsg) {
-			refreshedToken, reloginErr := tryAutoReloginBalance(ctx, cfg, db, account, site)
-			if reloginErr == nil && refreshedToken != "" {
-				activeAccessToken = refreshedToken
-				balanceInfo, err = readBalance(activeAccessToken)
-				if err != nil {
-					return nil, recordBalanceFailure(ctx, db, aws, err)
-				}
-			} else {
-				return nil, recordBalanceFailure(ctx, db, aws, err)
-			}
+	managedAuth := service.GetSub2ApiAuthFromExtraConfig(account.ExtraConfig)
+	managed := service.IsSub2ApiPlatform(site.Platform) && managedAuth["refreshToken"] != nil
+	renew := func(singleflight bool) error {
+		var token string
+		var err error
+		if singleflight {
+			token, err = refreshSub2ApiManagedSessionSingleflight(ctx, cfg, db, aws)
 		} else {
-			return nil, recordBalanceFailure(ctx, db, aws, err)
+			token, err = tryAutoReloginBalance(ctx, cfg, db, aws)
+		}
+		if err != nil {
+			return err
+		}
+		// Advance only the fields committed by our own login. Re-reading
+		// everything here could adopt a concurrent edit as our new target.
+		account.AccessToken = token
+		if account.Status == "expired" {
+			account.Status = "active"
+		}
+		return nil
+	}
+	if managed && service.IsManagedSub2ApiTokenDue(managedAuth["tokenExpiresAt"]) {
+		if refErr := renew(true); errors.Is(refErr, errBalanceTargetChanged) {
+			return nil, refErr
+		} else if refErr != nil {
+			slog.Warn("Sub2Api token refresh failed", "accountID", accountID, "error", refErr)
+		} else {
+			slog.Info("Sub2Api token refreshed via singleflight", "accountID", accountID)
 		}
 	}
 
-afterRetry:
+	readBalance := func() (*platform.BalanceInfo, error) {
+		return adp.GetBalance(ctx, site.URL, account.AccessToken, platformUserIDPtr(platformUserID), proxyConfig)
+	}
+	balanceInfo, err := readBalance()
+	if err != nil && shouldAttemptAutoReloginBalance(err.Error()) {
+		refErr := renew(managed)
+		if managed && refErr != nil && !errors.Is(refErr, errBalanceTargetChanged) {
+			refErr = renew(false)
+		}
+		if errors.Is(refErr, errBalanceTargetChanged) {
+			return nil, refErr
+		}
+		if refErr == nil {
+			balanceInfo, err = readBalance()
+		}
+	}
+	if err != nil {
+		return nil, recordBalanceFailure(ctx, db, aws, err)
+	}
 	if balanceInfo == nil {
 		return nil, fmt.Errorf("failed to fetch balance")
 	}
@@ -229,17 +222,24 @@ afterRetry:
 	// Today income fallback from logs
 	if balanceInfo.TodayIncome == nil || math.IsNaN(*balanceInfo.TodayIncome) || math.IsInf(*balanceInfo.TodayIncome, 0) {
 		if supportsTodayIncomeLogFallback(site.Platform) {
-			fallbackIncome, fallbackErr := fetchTodayIncomeFromLogs(ctx, site.URL, activeAccessToken, site.Platform, platformUserID, proxyConfig)
+			fallbackIncome, fallbackErr := fetchTodayIncomeFromLogs(ctx, site.URL, account.AccessToken, site.Platform, platformUserID, proxyConfig)
 			if fallbackErr == nil {
 				balanceInfo.TodayIncome = &fallbackIncome
 			}
 		}
 	}
 
+	return publishBalance(ctx, db, aws, balanceInfo)
+}
+
+func publishBalance(ctx context.Context, db *store.DB, aws *service.AccountWithSite, balanceInfo *platform.BalanceInfo) (*BalanceResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := saveRefreshedBalance(db, aws, balanceInfo); err != nil {
+	if balanceInfo == nil {
+		return nil, fmt.Errorf("failed to fetch balance")
+	}
+	if err := saveRefreshedBalance(ctx, db, aws, balanceInfo); err != nil {
 		return nil, err
 	}
 
@@ -279,7 +279,7 @@ func RefreshAllBalancesContext(ctx context.Context, cfg *config.Config, db *stor
 	for range min(8, len(ids)) {
 		wg.Go(func() {
 			for i := range jobs {
-				result, err := refreshBalance(ctx, cfg, db, ids[i])
+				result, err := RefreshBalanceContext(ctx, cfg, db, ids[i])
 				if err == nil && result != nil {
 					value := result.Balance
 					results[i].Balance = &value

@@ -429,6 +429,16 @@ func buildSiteAnnouncements(rows []map[string]interface{}) []insertStmt {
 	return stmts
 }
 
+// Missing legacy columns get their original default. An explicit NULL
+// indicates an unknown amount and must survive a cross-dialect copy.
+func accountAmount(row map[string]any, column string) any {
+	value, exists := row[column]
+	if exists && value == nil {
+		return nil
+	}
+	return asNumber(value, float64(0))
+}
+
 func buildAccounts(rows []map[string]interface{}) []insertStmt {
 	cols := []string{
 		"id", "site_id", "username", "access_token", "api_token", "balance", "balance_used",
@@ -447,9 +457,9 @@ func buildAccounts(rows []map[string]interface{}) []insertStmt {
 				asNullableString(row["username"]),
 				asNullableString(row["access_token"]),
 				asNullableString(row["api_token"]),
-				asNumber(row["balance"], float64(0)),
-				asNumber(row["balance_used"], float64(0)),
-				asNumber(row["quota"], float64(0)),
+				accountAmount(row, "balance"),
+				accountAmount(row, "balance_used"),
+				accountAmount(row, "quota"),
 				asNumber(row["unit_cost"], nil),
 				asNumber(row["value_score"], float64(0)),
 				asStringDefault(row["status"], "active"),
@@ -899,6 +909,21 @@ func builderColumnSets() map[string][]string {
 
 // targetColumns returns the canonical column list of a target table.
 func targetColumns(db *DB, table string) ([]string, error) {
+	if db.Dialect == DialectPostgres {
+		// SELECT * changes its result shape after an ALTER TABLE. On a
+		// reused pgx connection that invalidates the cached statement.
+		var cols []string
+		err := db.Select(&cols, `SELECT column_name FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = ?
+			ORDER BY ordinal_position`, table)
+		if err != nil {
+			return nil, err
+		}
+		if len(cols) == 0 {
+			return nil, fmt.Errorf("no visible columns for table %q", table)
+		}
+		return cols, nil
+	}
 	rows, err := db.Query(fmt.Sprintf(`SELECT * FROM "%s" LIMIT 0`, table))
 	if err != nil {
 		return nil, err

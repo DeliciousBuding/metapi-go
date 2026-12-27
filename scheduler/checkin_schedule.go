@@ -26,6 +26,7 @@ type CheckinScheduler struct {
 	cronRunner       *cronRunner
 	intervalTimer    *time.Ticker
 	intervalStop     chan struct{}
+	cancelPoll       context.CancelFunc
 	attemptByAccount map[int64]int64 // accountId -> last attempt timestamp (ms)
 
 	// ctx is the lifecycle context captured from Start. Job timeouts derive
@@ -132,22 +133,29 @@ func (s *CheckinScheduler) Stop() error {
 func (s *CheckinScheduler) startLocked() {
 	s.stopLocked()
 
-	if s.mode == "interval" {
-		s.intervalTimer = time.NewTicker(time.Duration(checkinPollMs) * time.Millisecond)
-		s.intervalStop = make(chan struct{})
-		go func() {
-			for {
-				select {
-				case <-s.intervalTimer.C:
-					// Boundary panic recovery: this goroutine is not
-					// covered by cronRunner's wrapper; an unrecovered
-					// panic here would crash the process.
+	// Every mode drains persisted retries, including after a restart.
+	// Capture this generation so reconfiguration cannot leak a ticker.
+	ticker := time.NewTicker(time.Duration(checkinPollMs) * time.Millisecond)
+	stop := make(chan struct{})
+	pollCtx, cancel := context.WithCancel(s.ctx)
+	s.intervalTimer, s.intervalStop, s.cancelPoll = ticker, stop, cancel
+	interval := s.mode == "interval"
+	go func() {
+		for {
+			select {
+			case <-ticker.C:
+				safeJob("checkin-retry", func() { s.runDueRetries(pollCtx) })
+				if interval && pollCtx.Err() == nil {
 					safeJob("checkin-interval", s.runIntervalPass)
-				case <-s.intervalStop:
-					return
 				}
+			case <-stop:
+				return
+			case <-pollCtx.Done():
+				return
 			}
-		}()
+		}
+	}()
+	if interval {
 		return
 	}
 
@@ -191,6 +199,10 @@ func (s *CheckinScheduler) startLocked() {
 }
 
 func (s *CheckinScheduler) stopLocked() {
+	if s.cancelPoll != nil {
+		s.cancelPoll()
+		s.cancelPoll = nil
+	}
 	if s.cronRunner != nil {
 		s.cronRunner.stop()
 		s.cronRunner = nil

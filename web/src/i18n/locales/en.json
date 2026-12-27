@@ -577,6 +577,7 @@
         "submitting": "Signing in…",
         "welcomeBack": "Welcome back!",
         "tokenChangedNotice": "The admin token was updated. Sign in with your new token.",
+        "sessionCheckUnavailable": "Could not check your session. Reload the page to try again.",
         "sessionExpiredNotice": "Your session has expired. Please sign in again."
       }
     },
@@ -594,7 +595,8 @@
         "invalidToken": "Invalid token",
         "ipBlocked": "IP not allowed",
         "reauthRequired": "Sensitive operation requires master token confirmation",
-        "crossSiteRejected": "Cross-site request rejected. If you run behind an HTTPS reverse proxy, configure TRUSTED_PROXY_CIDRS or ADMIN_CORS_ALLOWED_ORIGINS."
+        "crossSiteRejected": "The request origin does not match this site. Reopen the console at its public address.",
+        "httpsProxySchemeMismatch": "The browser used HTTPS but the server received HTTP. Check the forwarded protocol and add the proxy address seen by the server to TRUSTED_PROXY_CIDRS."
       },
       "api": {
         "accountNotFound": "Account not found",
@@ -3128,8 +3130,8 @@
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
-        "accessTokenPlaceholder": "Paste the site's Session Token or Cookie",
-        "accessTokenHint": "Leave empty (on edit) to keep the existing credential",
+        "accessTokenPlaceholder": "Paste a dashboard access token or cookie",
+        "accessTokenHint": "For New API and AnyRouter, use a personal access token (nap_…). Leave blank when editing to keep the existing credential.",
         "platformUserId": "User ID (optional)",
         "platformUserIdPlaceholder": "Required by some sites",
         "refreshToken": "Refresh Token (Sub2API optional)",
@@ -3735,6 +3737,68 @@
       }
     },
     "checkin": {
+      "overview": {
+        "logs": "Run history",
+        "accounts": "Account status",
+        "all": "All",
+        "attention": "Needs attention",
+        "status": {
+          "confirmed": "Checked in today",
+          "due": "Not checked in",
+          "pending": "Unconfirmed",
+          "failed": "Failed",
+          "auth": "Check credentials",
+          "manual": "Manual verification",
+          "unsupported": "Unsupported",
+          "disabled": "Disabled",
+          "unknown": "Not verified",
+          "running": "Running"
+        },
+        "protocol": {
+          "new-api": "New API check-in",
+          "legacy": "Legacy check-in",
+          "none": "No check-in"
+        },
+        "credential": {
+          "password": "Password",
+          "pat": "Personal access token",
+          "session": "Session",
+          "apikey": "Relay API key"
+        },
+        "access": {
+          "unknown": "Unknown",
+          "allowed": "Verified",
+          "denied": "Denied"
+        },
+        "read": "Read status",
+        "write": "Submit check-in",
+        "total": "Lifetime check-ins",
+        "quota": "Lifetime quota awarded",
+        "verified": "Last verified",
+        "coverage": "Dates and quota units come from the upstream. Gaps cover only observed months in the last three months, from account creation through yesterday.",
+        "noHistory": "No upstream history available.",
+        "missed": "{{count}} missing days",
+        "attempts": "Runs today · {{count}}",
+        "last": "Last run",
+        "retryAt": "Next retry",
+        "next": "Expected run",
+        "verifyAccount": "Verify {{name}} on {{site}}",
+        "verify": "Verify",
+        "hint": {
+          "auth": "Check the account identity and the profile:read, wallet:read and wallet:write permissions. Automatic retries are paused.",
+          "manual": "Complete verification on the upstream site, then verify today's record.",
+          "failed": "See the run history for details. Retry failed accounts excludes unconfirmed, blocked and disabled accounts.",
+          "pending": "Submission not confirmed. Automatic retries only read the upstream status."
+        },
+        "history": "Upstream history and permissions",
+        "operationError": "The response did not confirm the result.",
+        "loading": "Loading check-in status",
+        "error": "Could not load check-in status",
+        "retry": "Retry failed accounts ({{count}})",
+        "policy": "Up to {{max}} automatic runs per day. Transient failures retry after 15 and 60 minutes. Times use your browser’s time zone.",
+        "disabled": "Automatic check-in is off. Manual actions are still available.",
+        "empty": "No matching accounts."
+      },
       "page": {
         "title": "Check-in records",
         "description": "View check-in execution logs and failure reasons; supports manual single-account or all-account check-in.",
@@ -3834,6 +3898,11 @@
             "title": "Already checked in today",
             "action": "Nothing to do",
             "detail": "This account already checked in today; repeated requests are rejected or skipped."
+          },
+          "checkin_unconfirmed": {
+            "title": "Check-in not confirmed",
+            "action": "Check today's record before retrying",
+            "detail": "The request was sent but the site did not confirm today's check-in. Automatic retries stopped for this run."
           },
           "network_timeout": {
             "title": "Request timed out",
@@ -5325,6 +5394,7 @@
       }
     },
     "userMenu": {
+      "signOutFailed": "Sign-out could not be confirmed. Try again.",
       "trigger": "User menu",
       "about": "About",
       "documentation": "Documentation",

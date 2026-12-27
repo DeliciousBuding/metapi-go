@@ -30,6 +30,39 @@ func decodeJSONRequestRaw(r *http.Request, dst any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeAdminJSON(raw, dst)
+}
+
+// Only a missing body or JSON whitespace may take the default action.
+// A read error or a truncated JSON value must never start background work.
+func decodeOptionalJSONRequest(r *http.Request, dst any) error {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+	raw, err := readAdminJSONBody(r.Body)
+	if err != nil {
+		return err
+	}
+	if len(bytes.Trim(raw, " \t\r\n")) == 0 {
+		return nil
+	}
+	_, err = decodeAdminJSON(raw, dst)
+	return err
+}
+
+func optionalBodyOK(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if err := decodeOptionalJSONRequest(r, dst); err != nil {
+		if isJSONBodyTooLarge(err) {
+			writeErrorWithRequest(w, r, http.StatusRequestEntityTooLarge, "Request body too large")
+		} else {
+			writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid request body")
+		}
+		return false
+	}
+	return true
+}
+
+func decodeAdminJSON(raw []byte, dst any) ([]byte, error) {
 	// encoding/json accepts a null root into a struct or map as a no-op.
 	// Required write payloads must contain a value, even for partial updates.
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {

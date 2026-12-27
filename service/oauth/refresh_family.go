@@ -175,7 +175,7 @@ func refreshFamilyWinner(ctx context.Context, db *store.DB, f *store.CredentialR
 		token = &TokenSet{AccessToken: row.Secret, RefreshToken: row.State.RefreshToken, IDToken: row.State.IDToken, AccountID: row.State.AccountID, ProjectID: row.State.ProjectID, TokenExpiresAt: row.State.ExpiresAt}
 	case "account":
 		var account store.Account
-		if db.GetContext(ctx, &account, `SELECT * FROM accounts WHERE id=?`, f.ResultID) != nil {
+		if db.GetContext(ctx, &account, store.AccountByIDSQL, f.ResultID) != nil {
 			if f.Retired {
 				return nil, ErrOAuthRefreshUncertain
 			}

@@ -59,7 +59,7 @@ func doRefreshAccessToken(ctx context.Context, db *store.DB, accountID int64) re
 	}
 
 	var account store.Account
-	if err := db.GetContext(ctx, &account, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+	if err := db.GetContext(ctx, &account, store.AccountByIDSQL, accountID); err != nil {
 		if ctx.Err() != nil {
 			return refreshResult{AccountID: accountID, Err: ctx.Err()}
 		}
@@ -95,7 +95,7 @@ func refreshManagedAccount(ctx context.Context, db *store.DB, account store.Acco
 	}
 	defer releaseCredentialRefreshLease(lease)
 	var current store.Account
-	if err := db.GetContext(ctx, &current, `SELECT * FROM accounts WHERE id=?`, accountID); err != nil {
+	if err := db.GetContext(ctx, &current, store.AccountByIDSQL, accountID); err != nil {
 		if ctx.Err() != nil {
 			return refreshResult{AccountID: accountID, Err: ctx.Err()}
 		}

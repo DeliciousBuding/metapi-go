@@ -37,8 +37,38 @@ func (s *CheckinScheduler) runCronJob() {
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
 		results := checkin.CheckinAllContext(passCtx, s.cfg, dbw, nil, "cron")
+		if results == nil || passCtx.Err() != nil {
+			return
+		}
 		ok, bad := countResults(results)
-		slog.Info("checkin: cron job done", "success", ok, "failed", bad)
+		slog.Info("checkin: cron job done", "success", ok, "failed", bad, "skipped", len(results)-ok-bad)
+	})
+}
+
+func (s *CheckinScheduler) runDueRetries(parent context.Context) {
+	if s.db == nil || parent.Err() != nil || config.Runtime().CheckinDisabled {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, checkinJobTimeout)
+	defer cancel()
+	ids, err := store.DueCheckinIDs(ctx, s.db, time.Now().Unix())
+	if err != nil {
+		slog.Error("checkin: retry query failed", "error", err)
+		return
+	}
+	if len(ids) == 0 {
+		return
+	}
+	runWithSchedulerLease(ctx, s.db, s.Name(), func(pass context.Context) {
+		if pass.Err() != nil || config.Runtime().CheckinDisabled {
+			return
+		}
+		results := s.checkinAll(pass, s.cfg, s.db, ids, "retry")
+		if results == nil || pass.Err() != nil {
+			return
+		}
+		ok, bad := countResults(results)
+		slog.Info("checkin: retry pass done", "success", ok, "failed", bad, "skipped", len(results)-ok-bad)
 	})
 }
 
@@ -105,6 +135,9 @@ func (s *CheckinScheduler) runIntervalPassLocked(ctx context.Context, dbw *store
 
 	results := s.checkinAll(ctx, s.cfg, dbw, dueIDs, "interval")
 
+	if results == nil || ctx.Err() != nil {
+		return
+	}
 	nowMs := now.UnixMilli()
 	s.mu.Lock()
 	for _, r := range results {
@@ -114,7 +147,7 @@ func (s *CheckinScheduler) runIntervalPassLocked(ctx context.Context, dbw *store
 
 	ok, bad := countResults(results)
 	slog.Info("checkin: interval pass done",
-		"due", len(dueIDs), "success", ok, "failed", bad)
+		"due", len(dueIDs), "success", ok, "failed", bad, "skipped", len(results)-ok-bad)
 }
 
 // filterDue mirrors TS selectDueIntervalCheckinAccountIds().
@@ -157,6 +190,9 @@ func (s *CheckinScheduler) filterDue(rows []intervalCandidate, now time.Time) []
 
 func countResults(results []checkin.CheckinAllResult) (success, failed int) {
 	for _, r := range results {
+		if r.Result.Skipped || r.Result.Status == checkin.CheckinSkipped {
+			continue
+		}
 		if r.Result.Success {
 			success++
 		} else {

@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -48,19 +49,13 @@ func (g *GeminiAdapter) GetModels(ctx context.Context, baseURL string, apiToken 
 	if err != nil {
 		lad.fail(err.Error())
 	} else {
+		models, err := geminiModelPages(ctx, nativeURL, resp, proxy)
+		if err != nil {
+			return nil, err
+		}
 		lad.answer()
-		if modelsList, ok := resp["models"].([]interface{}); ok {
-			models := make([]string, 0, len(modelsList))
-			for _, m := range modelsList {
-				if mm, ok := m.(map[string]interface{}); ok {
-					if name, ok := mm["name"].(string); ok && strings.TrimSpace(name) != "" {
-						models = append(models, strings.TrimSpace(name))
-					}
-				}
-			}
-			if len(models) > 0 {
-				return normalizeModelList(models), nil
-			}
+		if len(models) > 0 {
+			return models, nil
 		}
 	}
 
@@ -79,6 +74,48 @@ func (g *GeminiAdapter) GetModels(ctx context.Context, baseURL string, apiToken 
 	}
 
 	return lad.result()
+}
+
+// Once a native list starts, a failed continuation must not replace the
+// account's models with a partial list or a different endpoint's catalog.
+func geminiModelPages(ctx context.Context, endpoint string, page map[string]any, proxy *ProxyConfig) ([]string, error) {
+	const maxPages = 100
+	seen := make(map[string]bool)
+	var models []string
+	remaining := platformJSONResponseBodyLimit
+	for {
+		items, ok := page["models"].([]any)
+		if page["error"] != nil || (!ok && page["models"] != nil) {
+			return nil, fmt.Errorf("invalid Gemini models page")
+		}
+		for _, item := range items {
+			row, _ := item.(map[string]any)
+			name, _ := row["name"].(string)
+			if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "models/")) == "" {
+				return nil, fmt.Errorf("missing Gemini model name")
+			}
+			remaining -= len(name)
+			if remaining < 0 || len(models) >= 10000 {
+				return nil, fmt.Errorf("Gemini model list too large")
+			}
+			models = append(models, name)
+		}
+		raw, present := page["nextPageToken"]
+		token, ok := raw.(string)
+		if !present || ok && token == "" {
+			return normalizeModelList(models), nil
+		}
+		if !ok || len(token) > 8192 || seen[token] || len(seen) >= maxPages-1 {
+			return nil, fmt.Errorf("invalid or excessive Gemini model pagination")
+		}
+		seen[token] = true
+		next, err := fetchJSON(ctx, endpoint+"&pageToken="+url.QueryEscape(token), "GET", nil, nil, proxy)
+		if err != nil {
+			// The request URL contains both the API key and an opaque cursor.
+			return nil, fmt.Errorf("could not load Gemini model page %d", len(seen)+1)
+		}
+		page = next
+	}
 }
 
 func isOpenAICompatGeminiBase(baseURL string) bool {

@@ -249,9 +249,8 @@ func TestSyncTokensFromUpstreamIncompleteListingKeepsDefault(t *testing.T) {
 	}
 }
 
-// Sub2API exposes no explicit completeness contract and its legacy listing
-// path can combine or truncate endpoint results. 101 rows must therefore remain
-// incomplete even though the count is not a page-limit multiple.
+// Even 101 rows in a single legacy response cannot prove completeness
+// when Sub2API omitted the total.
 func TestSyncTokensFromUpstreamSub2API101PartialListingKeepsDefault(t *testing.T) {
 	db, accountID, defaultID, _ := seedConvergenceDefault(t, "Sub2Partial", "https://sub2-partial.example.com")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -299,6 +298,79 @@ func TestSyncTokensFromUpstreamSub2API101PartialListingKeepsDefault(t *testing.T
 		t.Fatalf("DefaultSwitchSkipped = %q, want upstream_listing_may_be_truncated", result.DefaultSwitchSkipped)
 	}
 	assertTokenDefaultState(t, db, defaultID, true)
+}
+
+func TestSyncTokensFromUpstreamSub2APIDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		lastKey     string
+		wantSkipped string
+		wantSwitch  bool
+	}{
+		{name: "short legacy list", wantSkipped: "upstream_listing_completeness_unproven"},
+		{name: "default on page two", lastKey: "sk-revoked-key"},
+		{name: "confirmed absent", lastKey: "sk-other-key", wantSwitch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/keys" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if tc.lastKey == "" {
+					fmt.Fprint(w, `{"code":0,"data":[{"id":1,"key":"sk-live-key"}]}`)
+					return
+				}
+				const limit = platform.UpstreamTokenListPageLimit
+				var items []map[string]any
+				switch r.URL.Query().Get("page") {
+				case "1":
+					for i, token := range convergenceAPITokens(limit) {
+						items = append(items, map[string]any{"id": i + 1, "key": token.Key})
+					}
+				case "2":
+					items = []map[string]any{{"id": limit + 1, "key": tc.lastKey}}
+				default:
+					t.Errorf("unexpected page %s", r.URL)
+					http.NotFound(w, r)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"code": 0, "data": map[string]any{"items": items, "total": limit + 1},
+				})
+			}))
+			defer srv.Close()
+			db, accountID, defaultID, replacementID := seedConvergenceDefault(t, "Sub2Default", srv.URL)
+			listing, err := FetchUpstreamAPITokenListing(t.Context(), platform.GetAdapter("sub2api"), srv.URL, "session-jwt", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := SyncTokensFromUpstream(db, accountID, listing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantKey := "sk-revoked-key"
+			if tc.wantSwitch {
+				assertDefaultConverged(t, db, defaultID, replacementID, result)
+				wantKey = "sk-live-key"
+			} else {
+				if result.DefaultSwitch != nil || result.DefaultSwitchSkipped != tc.wantSkipped {
+					t.Fatalf("switch = %+v, skipped = %q, want no switch and %q", result.DefaultSwitch, result.DefaultSwitchSkipped, tc.wantSkipped)
+				}
+				assertTokenDefaultState(t, db, defaultID, true)
+				assertTokenDefaultState(t, db, replacementID, false)
+			}
+			account, err := GetAccountByID(db, accountID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if account.APIToken == nil || *account.APIToken != wantKey {
+				t.Fatalf("accounts.api_token did not match expected key %q", wantKey)
+			}
+		})
+	}
 }
 
 // A legacy flat response to the current New API query has no page marker. It

@@ -56,6 +56,10 @@ func (h *accountsHandler) verifyToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if service.ResolveRequestedCredentialMode(body.CredentialMode) == service.CredentialModeAPIKey && platform.NewAPIDashboardPAT(site.Platform, accessToken) != "" {
+		writeErrorWithRequest(w, r, http.StatusBadRequest, dashboardTokenModeMessage)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	result, err := adp.VerifyToken(ctx, site.URL, accessToken, body.PlatformUserID, service.BuildPlatformProxyConfigForTokenWithProxyURL(h.cfg, &site, accessToken, coalescePtr(body.ProxyURL, "")))
@@ -131,7 +135,7 @@ func (h *accountsHandler) rebindSession(w http.ResponseWriter, r *http.Request) 
 
 	// Fetch updated account for response
 	var rebindAcct store.Account
-	if err := h.db.Get(&rebindAcct, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+	if err := h.db.Get(&rebindAcct, store.AccountByIDSQL, accountID); err != nil {
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to read updated account")
 		return
 	}

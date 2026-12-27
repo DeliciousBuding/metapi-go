@@ -49,6 +49,17 @@ func (n *NewApiAdapter) GetUserInfo(ctx context.Context, baseURL, accessToken st
 }
 
 func (n *NewApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, platformUserId *int, proxy *ProxyConfig) (*TokenVerifyResult, error) {
+	// A scoped dashboard PAT is not a relay key. Key inventory and reveal
+	// are separate grants, checked by token sync after the account is saved.
+	if isNewAPIPAT(token) {
+		data, _, id, err := n.dashboardProfile(ctx, baseURL, token, platformUserId, proxy)
+		if err != nil {
+			return nil, err
+		}
+		balance := parseOneApiStyleBalance(data, 500000, true)
+		return &TokenVerifyResult{TokenType: "session", UserInfo: parseUserInfo(data), PlatformUserID: id, Balance: &balance}, nil
+	}
+
 	// Try API key path first (/v1/models). nil ladder: here a rung that produces
 	// nothing is a signal to try the next credential shape, not a failure to report.
 	openAIModels := n.getOpenAIModels(ctx, baseURL, token, proxy, nil)
@@ -57,7 +68,7 @@ func (n *NewApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, 
 	}
 
 	// Try Bearer direct
-	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, authBearerHeaders(token), proxy)
+	resp, err := fetchJSON(ctx, baseURL+"/api/user/self", "GET", nil, n.authHeaders(token, platformUserId), proxy)
 	if data := successfulData(resp); data != nil {
 		return n.verifiedSession(ctx, baseURL, token, data, getIntPtr(data, "id"), proxy)
 	}
@@ -67,8 +78,8 @@ func (n *NewApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, 
 	if err != nil {
 		message = err.Error()
 	}
-	if strings.Contains(message, "New-Api-User") {
-		result, err := n.verifyWithUserIDHeader(ctx, baseURL, token, platformUserId, proxy)
+	if platformUserId == nil && strings.Contains(strings.ToLower(message), "new-api-user") {
+		result, err := n.verifyWithUserIDHeader(ctx, baseURL, token, proxy)
 		if err != nil || result != nil {
 			return result, err
 		}
@@ -83,13 +94,8 @@ func (n *NewApiAdapter) VerifyToken(ctx context.Context, baseURL, token string, 
 // Used when a site reports "New-Api-User header not provided" (as HTTP 200 with
 // a message or as HTTP 401). Returns nil when the retry does not yield a
 // verified session.
-func (n *NewApiAdapter) verifyWithUserIDHeader(ctx context.Context, baseURL, token string, platformUserId *int, proxy *ProxyConfig) (*TokenVerifyResult, error) {
-	var userID *int
-	if platformUserId != nil {
-		userID = platformUserId
-	} else {
-		userID = n.probeUserID(ctx, baseURL, token, proxy)
-	}
+func (n *NewApiAdapter) verifyWithUserIDHeader(ctx context.Context, baseURL, token string, proxy *ProxyConfig) (*TokenVerifyResult, error) {
+	userID := n.probeUserID(ctx, baseURL, token, proxy)
 	if userID == nil {
 		return nil, nil
 	}

@@ -25,13 +25,14 @@ export const sessionApi = {
       skipAuthRetry: true,
       skipErrorHandler: true,
       skipBusinessError: true,
-      disableDuplicate: true,
     }),
 
   /** Revoke the current session server-side and clear the cookie. */
   logout: () =>
     request<{ success: boolean }>('/api/auth/logout', {
       method: 'POST',
+      skipAuthRetry: true,
+      skipBusinessError: true,
       skipErrorHandler: true,
     }),
 
@@ -39,6 +40,6 @@ export const sessionApi = {
   sessionStatus: () =>
     request<{ authenticated: boolean; source?: string; expiresAt?: string }>(
       '/api/auth/session',
-      { skipErrorHandler: true, disableDuplicate: true }
+      { skipErrorHandler: true }
     ),
 }

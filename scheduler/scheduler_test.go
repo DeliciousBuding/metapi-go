@@ -209,28 +209,27 @@ func TestParseCronExpr(t *testing.T) {
 	})
 }
 
-func TestNormalizeCronExpr(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"", ""},
-		{"   ", ""},
-		{"* * * * *", "0 * * * * *"},
-		{"*/5 * * * *", "0 */5 * * * *"},
-		{"0 */6 * * *", "0 0 */6 * * *"},
-		{"0 8 * * *", "0 0 8 * * *"},
-		{"58 23 * * *", "0 58 23 * * *"},
-		{"  0 8 * * *  ", "0 0 8 * * *"},                   // with surrounding whitespace
-		{"0 0 */6 * * *", "0 0 */6 * * *"},                 // already 6-field, unchanged
-		{"0   0   */6   *  *  *", "0   0   */6   *  *  *"}, // irregular spacing preserved (not 5 fields)
-		{"@every 1h", "@every 1h"},                         // non-standard, passed through
+func TestCronRunner_FirstTrigger(t *testing.T) {
+	start := time.Date(2026, 8, 1, 0, 0, 0, 0, time.Local)
+	cr := newCronRunner()
+	for spec, wait := range map[string]time.Duration{
+		"* * * * *":             time.Minute,
+		"*/5 * * * *":           5 * time.Minute,
+		"  0 8 * * *  ":         8 * time.Hour,
+		"0   0   */6   *  *  *": 6 * time.Hour,
+		"1 0 0 * * *":           time.Second,
+	} {
+		id, err := cr.addJob(spec, func() {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next := cr.cron.Entry(id).Schedule.Next(start); !next.Equal(start.Add(wait)) {
+			t.Errorf("%q next trigger = %s, want %s", spec, next, start.Add(wait))
+		}
 	}
-
-	for _, tc := range tests {
-		got := normalizeCronExpr(tc.input)
-		if got != tc.expected {
-			t.Errorf("normalizeCronExpr(%q) = %q, want %q", tc.input, got, tc.expected)
+	for _, spec := range []string{"", "   ", "@every 1h", "bad"} {
+		if _, err := cr.addJob(spec, func() {}); err == nil {
+			t.Errorf("scheduled invalid expression %q", spec)
 		}
 	}
 }
@@ -656,6 +655,7 @@ func TestCountResults(t *testing.T) {
 			},
 			wantSuccess: 2, wantFailed: 1,
 		},
+		{name: "skipped", results: []checkin.CheckinAllResult{{Result: checkin.CheckinResult{Success: true, Status: checkin.CheckinSkipped, Skipped: true}}}, wantSuccess: 0, wantFailed: 0},
 		{name: "empty", results: nil, wantSuccess: 0, wantFailed: 0},
 	}
 	for _, tc := range tests {

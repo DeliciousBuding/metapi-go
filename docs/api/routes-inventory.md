@@ -65,6 +65,7 @@ This list is checked against the routes reachable from `router.New` by `docs/api
 - `/api/channels`
 - `/api/channels/error-summary`
 - `/api/channels/probe-history`
+- `/api/checkin/accounts`
 - `/api/checkin/logs`
 - `/api/debug/vars`
 - `/api/downstream-keys`
@@ -182,6 +183,8 @@ This list is checked against the routes reachable from `router.New` by `docs/api
 - `/api/auth/login`
 - `/api/auth/logout`
 - `/api/auth/ws-ticket`
+- `/api/checkin/reconcile/:id`
+- `/api/checkin/retry-failed`
 - `/api/checkin/trigger`
 - `/api/checkin/trigger/:id`
 - `/api/channels/:channelId/cooldown/clear`

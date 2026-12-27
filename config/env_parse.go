@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"math"
+	"net"
 	"runtime"
 	"strconv"
 	"strings"
@@ -147,6 +148,19 @@ func NormalizeTokenRouterFailureCooldownMaxSec(value float64) (int, bool) {
 	return clamped, true
 }
 
+// HealthcheckAddress uses the listener's address family. Probes for wildcard
+// bindings stay on loopback and explicit bindings use their configured host.
+func HealthcheckAddress(env map[string]string) string {
+	host := parseListenHost(env)
+	switch host {
+	case "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	return net.JoinHostPort(host, strconv.Itoa(parseTruncatedInt(env["PORT"], DefaultPort)))
+}
+
 // §1.8 parseListenHost: explicit HOST always wins. Local Windows binaries
 // default to loopback so changing go-build/go-run executable paths does not
 // trigger recurring inbound firewall prompts. Server/container platforms keep
@@ -159,6 +173,9 @@ func parseListenHostForOS(env map[string]string, goos string) string {
 	host := env["HOST"]
 	trimmed := strings.TrimSpace(host)
 	if trimmed != "" {
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && strings.Contains(trimmed, ":") {
+			return trimmed[1 : len(trimmed)-1]
+		}
 		return trimmed
 	}
 	if goos == "windows" {

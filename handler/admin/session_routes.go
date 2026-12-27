@@ -70,7 +70,7 @@ func (h *sessionRoutesHandler) login(w http.ResponseWriter, r *http.Request) {
 	if !constantTimeEqual(config.Runtime().AuthToken, body.Token) {
 		// Same status/message shape as AdminAuth's Bearer rejection so the
 		// sign-in form keeps its existing error classification.
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Invalid token"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Invalid token", "errorCode": auth.ErrorCodeAuthInvalidToken})
 		return
 	}
 
@@ -88,20 +88,17 @@ func (h *sessionRoutesHandler) login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GET /api/auth/session — bootstrap probe for the SPA. Answers 200 in every
-// case; authenticated=false means "show the sign-in page". The cookie track
-// reports the slid expiry; the Bearer track (scripts probing the API) is
-// reported as source="token".
+// GET /api/auth/session distinguishes an absent session (200) from a failed check (503).
 func (h *sessionRoutesHandler) status(w http.ResponseWriter, r *http.Request) {
-	if cookieToken := auth.SessionCookieFromRequest(r); cookieToken != "" && h.sessions != nil {
-		if sess := h.sessions.Validate(r.Context(), cookieToken); sess != nil {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"authenticated": true,
-				"source":        "session",
-				"expiresAt":     sess.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"),
-			})
-			return
-		}
+	sess, err := h.sessions.Validate(r.Context(), auth.SessionCookieFromRequest(r))
+	if sess != nil {
+		auth.RenewSessionCookie(w, r, h.sessions.TTL(), h.cfg.AdminSessionCookieSecure)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"authenticated": true,
+			"source":        "session",
+			"expiresAt":     sess.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"),
+		})
+		return
 	}
 	if bearer := bearerTokenFromRequest(r); bearer != "" &&
 		constantTimeEqual(config.Runtime().AuthToken, bearer) {
@@ -109,6 +106,10 @@ func (h *sessionRoutesHandler) status(w http.ResponseWriter, r *http.Request) {
 			"authenticated": true,
 			"source":        "token",
 		})
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "session store unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
@@ -125,6 +126,7 @@ func (h *sessionRoutesHandler) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	auth.ClearSessionCookie(w, r, h.cfg.AdminSessionCookieSecure)
+	clearMonitorAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 

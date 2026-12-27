@@ -69,8 +69,13 @@ func handleStreamUpstreamForEndpoint(w http.ResponseWriter, r *http.Request, res
 		return empty, streamEndedUpstreamFault, nil
 	}
 
+	endpoint, _ := proxy.EndpointFromPath(r.URL.Path)
 	writeSSEHeaders(w)
-	w.WriteHeader(200)
+	// The first Gemini write commits 200. An empty or undecodable stream
+	// can still return a native JSON error before any bytes reach the client.
+	if endpoint != proxy.EndpointGemini {
+		w.WriteHeader(http.StatusOK)
+	}
 
 	// A relay must not inherit the server-level WriteTimeout (60s) or the
 	// proxy-surface write budget: both bound a whole request, so a healthy long
@@ -162,7 +167,10 @@ func handleStreamUpstreamForEndpoint(w http.ResponseWriter, r *http.Request, res
 		resp.Body = withNativeTerminalBody(resp.Body, r.URL.Path, downstreamResponseModel(r))
 	}
 
-	if messageBridge != nil && !codexImage && !imageTaskStream && downstreamResponseModel(r) != "" {
+	// Provider hooks may transform native Gemini events without converting
+	// protocols. Validate their output just like a direct pass-through.
+	nativeGemini := endpoint == proxy.EndpointGemini && !bridgeDirect
+	if messageBridge != nil && !codexImage && !imageTaskStream && (downstreamResponseModel(r) != "" || nativeGemini) {
 		resp.Body = withNativeTerminalBody(resp.Body, r.URL.Path, downstreamResponseModel(r))
 	}
 	analyzer := newIncrementalSseAnalyzer()
@@ -193,15 +201,20 @@ func handleStreamUpstreamForEndpoint(w http.ResponseWriter, r *http.Request, res
 	if bodyReadable && !codexImage && !routerChatStream && !imageTaskStream {
 		relay.analyzer = analyzer
 	}
-	if endpoint, _ := proxy.EndpointFromPath(r.URL.Path); relayStream != nil && endpoint == proxy.EndpointResponses && messageBridge != nil && !codexImage && !imageTaskStream {
+	if relayStream != nil && endpoint == proxy.EndpointResponses && messageBridge != nil && !codexImage && !imageTaskStream {
 		relay.responsesBridge = messageBridge
 	}
 	end, logDetail := relay.copy(w, r, resp, latencyMs)
 
 	// Post-stream SSE analysis uses bounded incremental state instead of
 	// retaining the complete upstream body.
-	result := analyzer.Result()
 	native, _ := resp.Body.(*nativeTerminalBody)
+	if native != nil && native.completionProtocol == proxy.EndpointGemini && native.end != nil {
+		// The relay analyzer normally waits for a blank line. Gemini can end
+		// immediately after the last complete JSON value, including usage.
+		analyzer.recordFrames(analyzer.pending)
+	}
+	result := analyzer.Result()
 	if native != nil && native.original != nil {
 		result.Usage = native.original.Result().Usage
 	}
@@ -242,8 +255,8 @@ func handleStreamUpstreamForEndpoint(w http.ResponseWriter, r *http.Request, res
 		// partial) — never invent tokens.
 		return result.Usage, end, nil
 	}
-	// A native incomplete terminal can legitimately have zero output.
-	if native != nil && native.responseIncomplete && !native.terminalFailed && end == streamEndedNormally && !result.HasErrorEvent {
+	// Native limited responses and Gemini safety blocks can have zero output.
+	if native != nil && native.allowEmptyTerminal && !native.terminalFailed && end == streamEndedNormally && !result.HasErrorEvent {
 		return result.Usage, end, nil
 	}
 	verdict := judgeStreamContent(resp.StatusCode, result, latencyMs, !bodyReadable)

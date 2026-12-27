@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
@@ -48,18 +48,7 @@ func guardSMTPTarget(host string, port int, allowCustom bool) error {
 }
 
 // SMTPChannel sends notifications via SMTP email.
-type SMTPChannel struct {
-	mu                sync.Mutex
-	cachedFingerprint string
-	cachedClient      *cachedSMTPClient
-}
-
-type cachedSMTPClient struct {
-	addr   string
-	auth   smtp.Auth
-	from   string
-	useTLS bool
-}
+type SMTPChannel struct{}
 
 func (c *SMTPChannel) Name() string { return "smtp" }
 
@@ -71,46 +60,27 @@ func (c *SMTPChannel) Send(cfg *config.RuntimeSettings, title, message, level, t
 		return err
 	}
 
-	fingerprint := getSmtpFingerprint(cfg)
+	// Validate header values before dialing. Body text may contain newlines.
+	for _, value := range []string{cfg.SmtpFrom, cfg.SmtpTo, title, level} {
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("smtp invalid message header")
+		}
+	}
+	if strings.Trim(cfg.SmtpTo, ", \t") == "" {
+		return fmt.Errorf("smtp recipient is required")
+	}
 
 	subject := fmt.Sprintf("[metapi][%s] %s", strings.ToUpper(level), title)
 	body := fmt.Sprintf("%s\r\n\r\nLevel: %s\r\n%s", message, level, timeFootnote)
 	emailBody := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
 		cfg.SmtpFrom, cfg.SmtpTo, subject, body)
 
-	addr := fmt.Sprintf("%s:%d", cfg.SmtpHost, cfg.SmtpPort)
-
-	c.mu.Lock()
-	// Check if config changed and cached client is invalid
-	if c.cachedFingerprint != fingerprint {
-		c.cachedFingerprint = fingerprint
-		c.cachedClient = nil
-	}
-	cachedClient := c.cachedClient
-	c.mu.Unlock()
-
+	addr := net.JoinHostPort(cfg.SmtpHost, strconv.Itoa(cfg.SmtpPort))
 	var auth smtp.Auth
-	if cachedClient != nil && cachedClient.addr == addr && cachedClient.useTLS == cfg.SmtpSecure {
-		auth = cachedClient.auth
-	} else if cfg.SmtpUser != "" {
+	if cfg.SmtpUser != "" {
 		auth = smtp.PlainAuth("", cfg.SmtpUser, cfg.SmtpPass, cfg.SmtpHost)
 	}
-
-	if err := sendSMTP(addr, cfg.SmtpHost, cfg.SmtpSecure, auth, cfg.SmtpFrom, cfg.SmtpTo, emailBody); err != nil {
-		return err
-	}
-
-	// Cache the client config for reuse
-	c.mu.Lock()
-	c.cachedClient = &cachedSMTPClient{
-		addr:   addr,
-		auth:   auth,
-		from:   cfg.SmtpFrom,
-		useTLS: cfg.SmtpSecure,
-	}
-	c.mu.Unlock()
-
-	return nil
+	return sendSMTP(addr, cfg.SmtpHost, cfg.SmtpSecure, auth, cfg.SmtpFrom, cfg.SmtpTo, emailBody)
 }
 
 // sendSMTP runs one SMTP conversation over the guarded dialer. It mirrors the
@@ -125,7 +95,9 @@ func sendSMTP(addr, host string, secure bool, auth smtp.Auth, from, to, emailBod
 	}
 	defer conn.Close()
 	// Bound the whole conversation: net/smtp has no per-command deadline.
-	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
+	if err := conn.SetDeadline(time.Now().Add(60 * time.Second)); err != nil {
+		return fmt.Errorf("smtp deadline failed: %w", err)
+	}
 
 	tlsActive := secure
 	if secure {
@@ -151,9 +123,10 @@ func sendSMTP(addr, host string, secure bool, auth smtp.Auth, from, to, emailBod
 		}
 	}
 
-	// PlainAuth refuses to send credentials over an unencrypted connection;
-	// skip auth rather than downgrade, matching smtp.SendMail.
-	if auth != nil && tlsActive {
+	if auth != nil {
+		if !tlsActive {
+			return fmt.Errorf("smtp authentication requires TLS or STARTTLS")
+		}
 		if err := client.Auth(auth); err != nil {
 			return fmt.Errorf("smtp auth failed: %w", err)
 		}
@@ -183,11 +156,4 @@ func sendSMTP(addr, host string, secure bool, auth smtp.Auth, from, to, emailBod
 	}
 	_ = client.Quit()
 	return nil
-}
-
-func getSmtpFingerprint(cfg *config.RuntimeSettings) string {
-	return fmt.Sprintf("%s|%d|%t|%s|%s|%s|%s",
-		cfg.SmtpHost, cfg.SmtpPort, cfg.SmtpSecure,
-		cfg.SmtpUser, cfg.SmtpPass, cfg.SmtpFrom, cfg.SmtpTo,
-	)
 }

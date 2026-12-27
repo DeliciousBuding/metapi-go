@@ -23,6 +23,8 @@ export const DEFAULT_CHECKIN_PAGE_SIZE = 20
 // ---------------------------------------------------------------------------
 
 export const checkinSearchSchema = z.object({
+  view: z.enum(['accounts', 'logs']).optional().catch(undefined),
+  focus: z.enum(['attention', 'confirmed']).optional().catch(undefined),
   page: z.coerce.number().int().min(1).catch(1).default(1),
   pageSize: z.coerce
     .number()

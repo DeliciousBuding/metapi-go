@@ -1,12 +1,17 @@
 package admin
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/store"
 )
+
+const taskWriteTimeout = 2 * time.Second
 
 var (
 	bgTasksMu sync.Mutex
@@ -33,7 +38,9 @@ func updateBackgroundTaskDBMessage(taskID, message string) {
 		return
 	}
 	nowISO := time.Now().UTC().Format(time.RFC3339)
-	_, err := db.Exec(`UPDATE admin_background_tasks SET message=?, updated_at=? WHERE task_id=?`,
+	ctx, cancel := context.WithTimeout(context.Background(), taskWriteTimeout)
+	defer cancel()
+	_, err := db.ExecContext(ctx, `UPDATE admin_background_tasks SET message=?, updated_at=? WHERE task_id=? AND status IN ('pending','running')`,
 		message, nowISO, taskID)
 	if err != nil {
 		slog.Debug("admin tasks: durable message update failed", "task_id", taskID, "error", err)
@@ -62,7 +69,9 @@ func insertBackgroundTaskDB(task *BackgroundTask) {
 	if db == nil {
 		return
 	}
-	_, err := db.Exec(`
+	ctx, cancel := context.WithTimeout(context.Background(), taskWriteTimeout)
+	defer cancel()
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO admin_background_tasks (task_id, type, title, status, message, dedupe_key, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(task_id) DO NOTHING
@@ -72,7 +81,7 @@ func insertBackgroundTaskDB(task *BackgroundTask) {
 	}
 }
 
-func updateBackgroundTaskDBStatus(taskID, status string, startedAt, finishedAt, errMsg *string, result any) {
+func updateBackgroundTaskDBStatus(taskID, status, message string, startedAt, finishedAt, errMsg *string) {
 	bgTasksMu.Lock()
 	db := bgTasksDB
 	bgTasksMu.Unlock()
@@ -80,14 +89,15 @@ func updateBackgroundTaskDBStatus(taskID, status string, startedAt, finishedAt, 
 		return
 	}
 	nowISO := time.Now().UTC().Format(time.RFC3339)
-	_, e := db.Exec(`
+	ctx, cancel := context.WithTimeout(context.Background(), taskWriteTimeout)
+	defer cancel()
+	_, e := db.ExecContext(ctx, `
 		UPDATE admin_background_tasks SET status=?, message=?, error=?, started_at=COALESCE(?,started_at),
 		finished_at=?, updated_at=? WHERE task_id=? AND status NOT IN ('succeeded','failed')
-	`, status, "updated", errMsg, startedAt, finishedAt, nowISO, taskID)
+	`, status, message, errMsg, startedAt, finishedAt, nowISO, taskID)
 	if e != nil {
 		slog.Debug("admin tasks: durable status update failed", "task_id", taskID, "error", e)
 	}
-	_ = result // result_json column available for future serialization
 }
 
 type backgroundTaskRow struct {
@@ -121,38 +131,41 @@ func (rec backgroundTaskRow) task() BackgroundTask {
 	}
 }
 
-func loadBackgroundTaskDB(db *store.DB, id string) *BackgroundTask {
+func loadBackgroundTaskDB(ctx context.Context, db *store.DB, id string) (*BackgroundTask, error) {
 	if db == nil {
-		return nil
+		return nil, nil
 	}
 	var rec backgroundTaskRow
-	err := db.Get(&rec, `
+	err := db.GetContext(ctx, &rec, `
 		SELECT task_id, type, title, status, message, error, dedupe_key,
 		       created_at, updated_at, started_at, finished_at
 		FROM admin_background_tasks WHERE task_id = ?`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	task := rec.task()
-	return &task
+	return &task, nil
 }
 
-func listBackgroundTasksDB(db *store.DB, limit int) []BackgroundTask {
+func listBackgroundTasksDB(ctx context.Context, db *store.DB, limit int) ([]BackgroundTask, error) {
 	if db == nil {
-		return nil
+		return nil, nil
 	}
 	var rows []backgroundTaskRow
-	if err := db.Select(&rows, `
+	if err := db.SelectContext(ctx, &rows, `
 		SELECT task_id, type, title, status, message, error, dedupe_key,
 		       created_at, updated_at, started_at, finished_at
 		FROM admin_background_tasks ORDER BY created_at DESC LIMIT ?`, limit); err != nil {
-		return nil
+		return nil, err
 	}
 	var out []BackgroundTask
 	for _, r := range rows {
 		out = append(out, r.task())
 	}
-	return out
+	return out, nil
 }
 
 func strOrEmpty(s *string) string {

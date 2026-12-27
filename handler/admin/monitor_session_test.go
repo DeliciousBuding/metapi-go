@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -304,22 +303,22 @@ func TestMonitorSession_IgnoresSpoofedProtoFromDirectClient(t *testing.T) {
 	}
 }
 
-// TestIsMonitorHTTPS pins the helper contract directly.
-func TestIsMonitorHTTPS(t *testing.T) {
-	plain := httptest.NewRequest(http.MethodGet, "/", nil)
-	plain.Header.Set("X-Forwarded-Proto", "https")
-	if isMonitorHTTPS(plain) {
-		t.Fatal("direct client X-Forwarded-Proto must be ignored")
-	}
-
-	trusted := plain.WithContext(trustedproxy.WithTrust(plain.Context()))
-	if !isMonitorHTTPS(trusted) {
-		t.Fatal("trusted proxy X-Forwarded-Proto:https must be honored")
-	}
-
-	tlsReq := httptest.NewRequest(http.MethodGet, "/", nil)
-	tlsReq.TLS = &tls.ConnectionState{}
-	if !isMonitorHTTPS(tlsReq) {
-		t.Fatal("direct TLS must be detected")
+func TestMonitorSessionSecureBehindTLSProxy(t *testing.T) {
+	_, r, _ := setupOpsAdminStubsTest(t)
+	for _, method := range []string{"POST", "DELETE"} {
+		req := httptest.NewRequest(method, "http://admin.example/api/monitor/session", nil)
+		req.Header.Set("Origin", "https://admin.example")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		cookies := rec.Result().Cookies()
+		if rec.Code != 200 || len(cookies) == 0 {
+			t.Fatalf("%s monitor session: %d, cookies=%d", method, rec.Code, len(cookies))
+		}
+		for _, c := range cookies {
+			if !c.Secure {
+				t.Errorf("%s monitor cookie must be Secure", method)
+			}
+		}
 	}
 }

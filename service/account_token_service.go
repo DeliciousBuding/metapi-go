@@ -55,11 +55,7 @@ func MaskToken(token, platform string) string {
 // IsMaskedTokenValue checks if a token value contains masking characters.
 // Mirrors TS isMaskedTokenValue().
 func IsMaskedTokenValue(token string) bool {
-	value := strings.TrimSpace(token)
-	if value == "" {
-		return false
-	}
-	return strings.Contains(value, "*") || strings.Contains(value, "•") // bullet char
+	return store.IsMaskedTokenValue(token)
 }
 
 // ResolveAccountTokenValueStatus resolves the valueStatus for a token.
@@ -91,10 +87,15 @@ func IsUsableAccountToken(token *store.AccountToken) bool {
 
 // ---- Token CRUD ----
 
+const (
+	selectAccountTokenByID = "SELECT " + store.AccountTokenSelectColumns + " FROM account_tokens t WHERE t.id = ?"
+	selectTokensForAccount = "SELECT " + store.AccountTokenSelectColumns + " FROM account_tokens t WHERE t.account_id = ?"
+)
+
 // GetTokenByID fetches a token by its ID.
 func GetTokenByID(db *store.DB, id int64) (*store.AccountToken, error) {
 	var token store.AccountToken
-	err := db.Get(&token, "SELECT * FROM account_tokens WHERE id = ?", id)
+	err := db.Get(&token, selectAccountTokenByID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -107,8 +108,7 @@ func ListTokensWithRelations(db *store.DB, accountID *int64) ([]map[string]any, 
 	var query string
 	var args []any
 
-	baseQuery := `SELECT t.id, t.account_id, t.name, t.token, t.token_group, t.value_status,
-		t.source, t.enabled, t.is_default, t.created_at, t.updated_at,
+	baseQuery := `SELECT ` + store.AccountTokenSelectColumns + `,
 		a.id as account_id_val, a.username, a.status as account_status,
 		a.access_token, a.extra_config,
 		s.id as site_id, s.name as site_name, s.url as site_url, s.platform as site_platform

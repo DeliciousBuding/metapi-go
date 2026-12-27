@@ -57,7 +57,11 @@ func runDisabledSitePersistenceLifecycle(t *testing.T, db *store.DB, suffix stri
 		_, _ = db.Exec("DELETE FROM sites WHERE id = ?", siteID)
 	})
 
-	result := CheckinAccount(&config.Config{}, db, accountID, &CheckinOptions{SkipEvent: true})
+	results := CheckinAllContext(t.Context(), &config.Config{}, db, []int64{accountID}, "cron")
+	if len(results) != 1 || results[0].AccountID != accountID || results[0].Username != "checkin-"+suffix {
+		t.Fatalf("round returned %+v", results)
+	}
+	result := results[0].Result
 	if !result.Success || result.Status != CheckinSkipped || result.Reason != "site_disabled" {
 		t.Fatalf("CheckinAccount result = %+v, want skipped site_disabled success", result)
 	}

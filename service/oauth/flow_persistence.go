@@ -289,7 +289,7 @@ func execStoreInsertID(db *store.DB, query string, args ...any) (int64, error) {
 func findExistingOAuthAccount(db *store.DB, provider OAuthProviderId, exchange *TokenSet, rebindAccountID int64) *store.Account {
 	if rebindAccountID > 0 {
 		var account store.Account
-		err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", rebindAccountID)
+		err := db.Get(&account, store.AccountByIDSQL, rebindAccountID)
 		if err == nil {
 			return &account
 		}
@@ -307,11 +307,11 @@ func findExistingOAuthAccount(db *store.DB, provider OAuthProviderId, exchange *
 		var err error
 		if projectID != "" {
 			err = db.Get(&account,
-				"SELECT * FROM accounts WHERE oauth_provider = ? AND oauth_account_key = ? AND oauth_project_id = ? LIMIT 1",
+				"SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE oauth_provider = ? AND oauth_account_key = ? AND oauth_project_id = ? LIMIT 1",
 				string(provider), accountKey, projectID)
 		} else {
 			err = db.Get(&account,
-				"SELECT * FROM accounts WHERE oauth_provider = ? AND oauth_account_key = ? AND (oauth_project_id IS NULL OR oauth_project_id = '') LIMIT 1",
+				"SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE oauth_provider = ? AND oauth_account_key = ? AND (oauth_project_id IS NULL OR oauth_project_id = '') LIMIT 1",
 				string(provider), accountKey)
 		}
 		if err == nil {
@@ -323,7 +323,7 @@ func findExistingOAuthAccount(db *store.DB, provider OAuthProviderId, exchange *
 	if accountKey == "" && email != "" && provider != ProviderCodex {
 		var account store.Account
 		err := db.Get(&account,
-			"SELECT * FROM accounts WHERE oauth_provider = ? AND username = ? LIMIT 1",
+			"SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE oauth_provider = ? AND username = ? LIMIT 1",
 			string(provider), email)
 		if err == nil {
 			return &account

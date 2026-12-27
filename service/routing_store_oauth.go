@@ -125,6 +125,7 @@ func scanRouteUnitMemberJoin(rows *sql.Rows) (store.OAuthRouteUnitMember, store.
 		&account.OAuthAccountKey, &account.OAuthProjectID, &account.ExtraConfig, &account.CreatedAt, &account.UpdatedAt,
 		&site.ID, &site.Name, &site.URL, &site.ExternalCheckinURL, &site.Platform, &site.ProxyURL, &site.UseSystemProxy,
 		&site.CustomHeaders, &site.CustomHeadersOverrideRequestHeaders, &site.Status, &site.IsPinned, &site.SortOrder, &site.GlobalWeight, &site.APIKey,
+		&site.MaxConcurrency, &site.ResinEnabled, &site.UseUTLS, &site.CfClearance, &site.BrowserUA,
 		&site.PostRefreshProbeEnabled, &site.PostRefreshProbeModel, &site.PostRefreshProbeScope,
 		&site.PostRefreshProbeLatencyThresholdMs, &site.CreatedAt, &site.UpdatedAt,
 	)

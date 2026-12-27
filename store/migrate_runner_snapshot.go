@@ -2,9 +2,11 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 )
 
 // readAllTables reads all migration tables from the source into memory.
@@ -12,15 +14,23 @@ import (
 // from the canonical schema.
 func readAllTables(db *sql.DB) (map[string][]map[string]interface{}, error) {
 	snapshot := make(map[string][]map[string]interface{})
+	foundTable := false
 
 	for _, table := range AllTableNames() {
 		rows, err := db.Query(fmt.Sprintf(`SELECT * FROM "%s"`, table))
 		if err != nil {
-			// Table might not exist if migrations haven't created it
+			// Only absent legacy tables are optional. A failed read of an
+			// existing table could otherwise erase token policy or other data.
+			var pgErr interface{ SQLState() string }
+			if !(errors.As(err, &pgErr) && pgErr.SQLState() == "42P01") &&
+				!strings.Contains(err.Error(), "no such table: "+table+" (") {
+				return nil, fmt.Errorf("read %s: %w", table, err)
+			}
 			snapshot[table] = nil
 			continue
 		}
 
+		foundTable = true
 		cols, err := rows.Columns()
 		if err != nil {
 			rows.Close()
@@ -52,6 +62,9 @@ func readAllTables(db *sql.DB) (map[string][]map[string]interface{}, error) {
 		snapshot[table] = tableRows
 	}
 
+	if !foundTable {
+		return nil, fmt.Errorf("source database contains no Metapi application tables")
+	}
 	return snapshot, nil
 }
 

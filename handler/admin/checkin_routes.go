@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
 	checkinservice "github.com/deliciousbuding/metapi-go/service/checkin"
@@ -18,6 +19,9 @@ func RegisterCheckinRoutes(r chi.Router, db *store.DB, cfg *config.Config) {
 	}
 	handler := &checkinHandler{db: db, cfg: cfg}
 
+	r.Get("/api/checkin/accounts", handler.accounts)
+	r.Post("/api/checkin/reconcile/{id}", handler.reconcile)
+	r.Post("/api/checkin/retry-failed", handler.retryFailed)
 	r.Post("/api/checkin/trigger", handler.triggerAll)
 	r.Post("/api/checkin/trigger/{id}", handler.triggerOne)
 	r.Get("/api/checkin/logs", handler.getLogs)
@@ -29,6 +33,41 @@ type checkinHandler struct {
 	cfg *config.Config
 }
 
+func (h *checkinHandler) accounts(w http.ResponseWriter, r *http.Request) {
+	result, err := checkinservice.Accounts(r.Context(), h.db, time.Now())
+	if err != nil {
+		writeErrorWithRequest(w, r, http.StatusInternalServerError, "could not read check-in accounts")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *checkinHandler) reconcile(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	status, err := checkinservice.Reconcile(r.Context(), h.cfg, h.db, id)
+	if err != nil {
+		code := http.StatusBadGateway
+		if status == "unsupported" || status == "disabled" || status == "running" {
+			code = http.StatusConflict
+		}
+		writeJSON(w, code, map[string]any{"success": false, "status": status, "message": "check-in status could not be verified"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "status": status})
+}
+
+func (h *checkinHandler) retryFailed(w http.ResponseWriter, r *http.Request) {
+	results, err := checkinservice.RetryFailures(r.Context(), h.cfg, h.db)
+	if err != nil {
+		writeErrorWithRequest(w, r, http.StatusInternalServerError, "could not select failed accounts")
+		return
+	}
+	writeRound(w, r, results)
+}
+
 // POST /api/checkin/trigger
 //
 // The round carries the request context: if the caller goes away the same-site
@@ -38,6 +77,14 @@ type checkinHandler struct {
 // result rather than a half-written one.
 func (h *checkinHandler) triggerAll(w http.ResponseWriter, r *http.Request) {
 	results := checkinservice.CheckinAllContext(r.Context(), h.cfg, h.db, nil, "manual")
+	writeRound(w, r, results)
+}
+
+func writeRound(w http.ResponseWriter, r *http.Request, results []checkinservice.CheckinAllResult) {
+	if results == nil {
+		writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to load check-in accounts")
+		return
+	}
 	summary := summarizeCheckinResults(results)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": summary.Failed == 0,
@@ -56,7 +103,7 @@ func (h *checkinHandler) triggerOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := checkinservice.CheckinAccount(h.cfg, h.db, id, &checkinservice.CheckinOptions{
+	result := checkinservice.CheckinAccountContext(r.Context(), h.cfg, h.db, id, &checkinservice.CheckinOptions{
 		ScheduleMode: "manual",
 	})
 	if result.Message == "account not found" {

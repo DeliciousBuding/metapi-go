@@ -143,6 +143,8 @@ docker run -d --name metapi \
 
 Save the generated tokens and encryption key in your password manager. The default port binding is local-only; use a TLS reverse proxy or explicitly change the binding for remote access.
 
+For HTTPS, [verify the reverse proxy and login path](docs/deployment.md#nginx-reverse-proxy). A port published on `127.0.0.1` can still present the bridge gateway as the peer inside the container.
+
 A named volume inherits the image ownership on first mount. For a bind mount (`./data:/app/data`), run `chown -R 1001:1001 ./data` on the host first. With the repository Compose file (Docker Compose >= 2.24):
 
 ```bash

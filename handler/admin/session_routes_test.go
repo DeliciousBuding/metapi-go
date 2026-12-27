@@ -135,6 +135,11 @@ func TestLoginRejectsBadToken(t *testing.T) {
 
 	if rec := env.login(t, "wrong-token"); rec.Code != http.StatusForbidden {
 		t.Fatalf("wrong token status = %d, want 403", rec.Code)
+	} else {
+		var reply map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || reply["errorCode"] != "authInvalidToken" {
+			t.Fatalf("wrong token response: %s", rec.Body)
+		}
 	}
 	if rec := env.login(t, ""); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty token status = %d, want 400", rec.Code)

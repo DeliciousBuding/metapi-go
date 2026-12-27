@@ -22,12 +22,19 @@ afterEach(async () => {
 })
 
 it.each([
-  ['en', 'authCrossSiteRejected', 'errors.auth.crossSiteRejected'],
-  ['zhCN', 'authCrossSiteRejected', 'errors.auth.crossSiteRejected'],
-  ['en', 'unknownCode', 'errors.login.failed'],
+  ['en', 'authCrossSiteRejected', '', 'errors.auth.crossSiteRejected'],
+  [
+    'zhCN',
+    'authCrossSiteRejected',
+    'httpsProxySchemeMismatch',
+    'errors.auth.httpsProxySchemeMismatch',
+  ],
+  ['en', 'authIpBlocked', '', 'errors.login.ipNotAllowed'],
+  ['en', 'authInvalidToken', '', 'errors.login.invalidToken'],
+  ['en', 'unknownCode', '', 'errors.login.failed'],
 ])(
   'shows the %s login diagnostic for a 403 with %s',
-  async (language, errorCode, key) => {
+  async (language, errorCode, reason, key) => {
     await i18n.changeLanguage(language)
     const client = new QueryClient()
     apiClient.defaults.adapter = async (config) => {
@@ -36,7 +43,7 @@ it.each([
         status: 403,
         statusText: 'Forbidden',
         headers: {},
-        data: { errorCode, error: 'Untranslated upstream detail' },
+        data: { errorCode, reason, error: 'Untranslated upstream detail' },
       })
     }
     render(
@@ -54,6 +61,11 @@ it.each([
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toBe(i18n.t(key))
+    expect(
+      screen
+        .getByLabelText(i18n.t('auth.login.tokenLabel'))
+        .getAttribute('aria-invalid')
+    ).toBe(String(errorCode === 'authInvalidToken'))
     expect(hasValidAuthSession()).toBe(false)
     expect(navigate).not.toHaveBeenCalled()
     client.clear()

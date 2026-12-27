@@ -85,7 +85,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     -o metapi-migrate ./cmd/migrate
 
 # Stage 3: Runtime
-FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache ca-certificates tzdata
 RUN addgroup -g 1001 -S appgroup && adduser -u 1001 -S appuser -G appgroup
 RUN mkdir -p /app/data && chown -R appuser:appgroup /app/data

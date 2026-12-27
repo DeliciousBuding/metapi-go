@@ -24,14 +24,12 @@ func (e *accountCreateError) Error() string {
 	return e.Message
 }
 
-// credentialVerificationFailureMessage explains what a session-credential bind
-// needs when VerifyToken returns nil / empty / unknown. The copy is platform
-// specific where the upstream contract differs (AnyRouter is cookie/session-only
-// and rejects standard access tokens); otherwise it keeps the pre-existing
-// generic guidance plus a minimal shape hint.
+const dashboardTokenModeMessage = "This is a dashboard Access Token. Choose session mode to use it for account management and check-in."
+
 func credentialVerificationFailureMessage(platformName string) string {
-	if strings.EqualFold(platformName, "anyrouter") {
-		return "token verification failed: AnyRouter does not support Access Token/API key binding. Use session mode and paste session=<value> or the full Cookie: header into Access Token / Cookie. Platform User ID is required only if the site enforces New-Api-User/User-id headers. Click \"Verify Token\" first, then bind the account only after verification returns tokenType=session."
+	switch platform.NormalizePlatformAlias(platformName) {
+	case "anyrouter", "new-api":
+		return "token verification failed: use password login or a dashboard Access Token with profile:read in session mode. Check the Platform User ID if required. Use API Key mode for relay keys."
 	}
 	return "token verification failed; click \"Verify Token\" first, then bind the account after verification succeeds. For session platforms paste session=<value> or the full Cookie: header; for API-key platforms use API Key mode."
 }
@@ -57,6 +55,16 @@ func (h *accountsHandler) createSingleAccount(ctx context.Context, body payloads
 			Message:              "platform not supported: " + site.Platform,
 			RequiresVerification: false,
 		}
+	}
+
+	if pat := platform.NewAPIDashboardPAT(site.Platform, rawAccessToken); pat != "" {
+		if credentialMode == service.CredentialModeAPIKey {
+			return nil, &accountCreateError{Message: dashboardTokenModeMessage}
+		}
+		rawAccessToken = pat
+	}
+	if body.APIToken != nil && platform.NewAPIDashboardPAT(site.Platform, *body.APIToken) != "" {
+		return nil, &accountCreateError{Message: dashboardTokenModeMessage}
 	}
 
 	skipModelFetch := body.SkipModelFetch != nil && *body.SkipModelFetch
@@ -139,6 +147,9 @@ func (h *accountsHandler) createSingleAccount(ctx context.Context, body payloads
 		}
 
 		if tokenType == "session" {
+			if result.PlatformUserID != nil {
+				body.PlatformUserID = result.PlatformUserID
+			}
 			if resolvedUsername == "" && result.UserInfo != nil {
 				if u := strings.TrimSpace(result.UserInfo.Username); u != "" {
 					resolvedUsername = u

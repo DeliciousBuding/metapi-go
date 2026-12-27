@@ -20,6 +20,15 @@ func TestShouldCatchUpCheckin_MissedTriggerCompensates(t *testing.T) {
 	}
 }
 
+func TestCatchUpAtMidnight(t *testing.T) {
+	for _, spec := range []string{"0 0 * * *", "0 0 0 * * *"} {
+		midnight := fixedNow(0, 0)
+		if shouldCatchUpCheckin(midnight, spec, false, 1) || !shouldCatchUpCheckin(midnight.Add(time.Second), spec, false, 1) {
+			t.Errorf("expected catch-up only after midnight for %q", spec)
+		}
+	}
+}
+
 func TestShouldCatchUpCheckin_TriggerAheadNoCatchUp(t *testing.T) {
 	// Scheduled 06:07, instance back at 05:00 → cron fires normally.
 	if shouldCatchUpCheckin(fixedNow(5, 0), "7 6 * * *", false, 2) {

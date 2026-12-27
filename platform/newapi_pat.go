@@ -54,7 +54,9 @@ func (n *NewApiAdapter) promoteV1LoginCredential(
 			logoutHeaders["Origin"] = origin.Scheme + "://" + origin.Host
 		}
 		defer func() {
-			_, err := fetchNewAPIV1SessionJSON(ctx, baseURL+"/api/user/auth/logout", http.MethodPost, nil, logoutHeaders, proxy)
+			logoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_, err := fetchNewAPIV1SessionJSON(logoutCtx, baseURL+"/api/user/auth/logout", http.MethodPost, nil, logoutHeaders, proxy)
 			if err != nil {
 				// Only the fixed diagnostic/status is safe to log. An
 				// upstream error body can echo passwords, proofs or tokens.
@@ -90,7 +92,7 @@ func (n *NewApiAdapter) promoteV1LoginCredential(
 		if !requiresNewAPISecurityProof(answer) {
 			return "", fmt.Errorf("login succeeded, but New API could not issue a durable dashboard token: %w; %s", err, newAPIManualPATImport)
 		}
-		proof, err = newAPIV1PasswordProof(ctx, baseURL, password, nil, headers, proxy)
+		proof, err = n.newAPIV1PasswordProof(ctx, baseURL, password, nil, headers, proxy)
 		if err != nil {
 			return "", fmt.Errorf("login succeeded, but New API security verification failed: %w; %s", err, newAPIManualPATImport)
 		}
@@ -115,7 +117,8 @@ func (n *NewApiAdapter) promoteV1LoginCredential(
 }
 
 func (n *NewApiAdapter) scopedV1LoginCredential(ctx context.Context, baseURL, password, existing, sessionJWT string, headers map[string]string, proxy *ProxyConfig) (string, error) {
-	if strings.HasPrefix(existing, "nap_") {
+	existing = stripBearerPrefix(existing)
+	if isNewAPIPAT(existing) {
 		usable, err := n.ownedScopedPAT(ctx, baseURL, existing, headers, proxy)
 		if err != nil {
 			return "", fmt.Errorf("login succeeded, but existing New API PAT could not be reused: %w; %s", err, newAPIManualPATImport)
@@ -133,7 +136,7 @@ func (n *NewApiAdapter) scopedV1LoginCredential(ctx context.Context, baseURL, pa
 			return "", fmt.Errorf("login succeeded, but New API could not create a scoped PAT: %w; %s", err, newAPIManualPATImport)
 		}
 		context := map[string]interface{}{"scopes": newAPIMetapiPATScopes, "expires_at": 0}
-		proof, err = newAPIV1PasswordProof(ctx, baseURL, password, context, headers, proxy)
+		proof, err = n.newAPIV1PasswordProof(ctx, baseURL, password, context, headers, proxy)
 		if err != nil {
 			return "", fmt.Errorf("login succeeded, but New API security verification failed: %w; %s", err, newAPIManualPATImport)
 		}
@@ -206,9 +209,8 @@ func (n *NewApiAdapter) ownedScopedPAT(ctx context.Context, baseURL, existing st
 }
 
 // newAPIV1PasswordProof implements New API's advertised password ceremony for
-// access_token.generate. MFA and encrypted-password flows are not implemented
-// here; require manual PAT import rather than downgrading to plaintext.
-func newAPIV1PasswordProof(ctx context.Context, baseURL, password string, operationContext map[string]interface{}, headers map[string]string, proxy *ProxyConfig) (string, error) {
+// access_token.generate. Never downgrade an encrypted proof to plaintext.
+func (n *NewApiAdapter) newAPIV1PasswordProof(ctx context.Context, baseURL, password string, operationContext map[string]interface{}, headers map[string]string, proxy *ProxyConfig) (string, error) {
 	answer, err := fetchNewAPIV1SessionJSON(ctx, baseURL+"/api/verify/methods?scope="+newAPIPATVerificationScope, http.MethodGet, nil, headers, proxy)
 	if err != nil {
 		return "", fmt.Errorf("could not obtain password verification methods: %w", err)
@@ -232,13 +234,23 @@ func newAPIV1PasswordProof(ctx context.Context, baseURL, password string, operat
 		return "", fmt.Errorf("upstream requires MFA/interactive verification or password verification is unavailable")
 	}
 	encrypted, hasEncryptionPolicy := getBool(data, "password_encryption_enabled")
-	if !hasEncryptionPolicy || encrypted {
+	if !hasEncryptionPolicy || (encrypted && n.PlatformName() != "anyrouter") {
 		return "", fmt.Errorf("upstream password encryption requirements are not supported by this login flow")
 	}
 	if password == "" {
 		return "", fmt.Errorf("no password was supplied for verification")
 	}
-	body := map[string]interface{}{"method": "password", "scope": newAPIPATVerificationScope, "password": password}
+	body := map[string]interface{}{"method": "password", "scope": newAPIPATVerificationScope}
+	var key map[string]any
+	if encrypted {
+		key, err = newAPIPasswordKey(ctx, baseURL, proxy)
+		if err != nil || key == nil {
+			return "", fmt.Errorf("could not obtain required password encryption key")
+		}
+	}
+	if err := addNewAPIPassword(body, password, key); err != nil {
+		return "", err
+	}
 	if operationContext != nil {
 		body["context"] = operationContext
 	}

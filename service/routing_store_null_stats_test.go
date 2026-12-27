@@ -58,7 +58,7 @@ func insertNullStatsRouteChannel(t *testing.T, db *store.DB, routeID, accountID 
 func nullSiteStatColumns(t *testing.T, db *store.DB, siteID int64) {
 	t.Helper()
 	if _, err := db.Exec(`
-		UPDATE sites SET is_pinned = NULL, sort_order = NULL, global_weight = NULL
+		UPDATE sites SET is_pinned = NULL, sort_order = NULL, global_weight = NULL, max_concurrency = NULL
 		WHERE id = ?`, siteID); err != nil {
 		t.Fatalf("null sites stat columns: %v", err)
 	}
@@ -119,6 +119,7 @@ func TestLoadRouteChannels_NullStatsDoNotError(t *testing.T) {
 	}
 
 	site := rows[0].Site
+	checkInheritedSiteSettings(t, site)
 	if site.IsPinned != nil || site.SortOrder != nil || site.GlobalWeight != nil {
 		t.Errorf("NULL site columns must scan to nil: isPinned=%v sortOrder=%v globalWeight=%v",
 			site.IsPinned, site.SortOrder, site.GlobalWeight)
@@ -168,6 +169,7 @@ func TestLoadOAuthRouteUnitMembers_NullStatsDoNotError(t *testing.T) {
 	}
 
 	member := members[unitID][0].Member
+	checkInheritedSiteSettings(t, members[unitID][0].Site)
 	if member.SortOrder != nil || member.SuccessCount != nil || member.FailCount != nil ||
 		member.TotalLatencyMs != nil || member.TotalCost != nil {
 		t.Errorf("NULL member stat columns must scan to nil: sort=%v success=%v fail=%v latency=%v cost=%v",
@@ -179,6 +181,13 @@ func TestLoadOAuthRouteUnitMembers_NullStatsDoNotError(t *testing.T) {
 	}
 	if members[unitID][0].Site.GlobalWeightOrZero() != 0 {
 		t.Errorf("joined site GlobalWeightOrZero must return 0 for NULL global_weight")
+	}
+}
+
+func checkInheritedSiteSettings(t *testing.T, site store.Site) {
+	t.Helper()
+	if site.MaxConcurrency != 0 || site.ResinEnabled != nil || site.UseUTLS != nil || site.BrowserUA != nil || site.CfClearance != nil {
+		t.Error("expected unlimited concurrency and inherited site settings")
 	}
 }
 

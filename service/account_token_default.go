@@ -23,7 +23,7 @@ func SetDefaultToken(db *store.DB, tokenID int64) (bool, error) {
 	}()
 
 	var token store.AccountToken
-	if err := tx.Get(&token, "SELECT * FROM account_tokens WHERE id = ?", tokenID); err != nil {
+	if err := tx.Get(&token, selectAccountTokenByID, tokenID); err != nil {
 		return false, err
 	}
 	if !IsUsableAccountToken(&token) {
@@ -75,7 +75,7 @@ func RepairDefaultToken(db *store.DB, accountID int64) (*store.AccountToken, err
 	}()
 
 	var tokens []store.AccountToken
-	if err := tx.Select(&tokens, "SELECT * FROM account_tokens WHERE account_id = ?", accountID); err != nil {
+	if err := tx.Select(&tokens, selectTokensForAccount, accountID); err != nil {
 		return nil, err
 	}
 
@@ -148,7 +148,7 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 	}()
 
 	var tokens []store.AccountToken
-	if err := tx.Select(&tokens, "SELECT * FROM account_tokens WHERE account_id = ?", accountID); err != nil {
+	if err := tx.Select(&tokens, selectTokensForAccount, accountID); err != nil {
 		return 0, err
 	}
 
@@ -176,22 +176,14 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 			src = "manual"
 		}
 
-		result, err := tx.Exec(
-			`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			accountID, tokenName, normalized, tokenGroup, TokenValueStatusReady, src, enabled, true, now, now,
-		)
+		targetID, err := store.InsertAccountToken(tx, store.AccountToken{
+			AccountID: accountID, Name: tokenName, Token: normalized, TokenGroup: &tokenGroup,
+			ValueStatus: TokenValueStatusReady, Source: src, Enabled: enabled, IsDefault: true,
+			CreatedAt: now, UpdatedAt: now,
+		})
 		if err != nil {
 			return 0, err
 		}
-		id, err := result.LastInsertId()
-		if err != nil {
-			// Fallback for Postgres which doesn't support LastInsertId.
-			if err := tx.Get(&id, "SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1", accountID, normalized); err != nil {
-				return 0, err
-			}
-		}
-		targetID := id
 
 		// Clear other defaults
 		if _, err := tx.Exec("UPDATE account_tokens SET is_default = ?, updated_at = ? WHERE account_id = ? AND id != ?", false, now, accountID, targetID); err != nil {
@@ -259,7 +251,7 @@ func EnsureDefaultTokenForAccount(db *store.DB, accountID int64, tokenValue stri
 func GetDefaultTokenForAccount(db *store.DB, accountID int64) (*store.AccountToken, error) {
 	var token store.AccountToken
 	err := db.Get(&token,
-		`SELECT t.* FROM account_tokens t
+		`SELECT `+store.AccountTokenSelectColumns+` FROM account_tokens t
 		 INNER JOIN accounts a ON t.account_id = a.id
 		 WHERE t.account_id = ? AND t.is_default = TRUE`, accountID,
 	)

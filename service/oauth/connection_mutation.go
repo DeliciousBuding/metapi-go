@@ -144,7 +144,7 @@ func loadManagedOauthAccount(db *store.DB, accountID int64) (*store.Account, *Oa
 	}
 
 	var account store.Account
-	if err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+	if err := db.Get(&account, store.AccountByIDSQL, accountID); err != nil {
 		return nil, nil, fmt.Errorf("oauth account not found")
 	}
 

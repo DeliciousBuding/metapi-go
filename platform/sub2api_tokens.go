@@ -4,38 +4,34 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 )
 
 type sub2apiKeyItem struct {
-	id         int
-	key        string
-	name       string
-	enabled    bool
-	tokenGroup string
+	id int
+	ApiTokenInfo
 }
 
-// GetAPITokens: GET /api/v1/keys?page=1&page_size=100 + /api/v1/api-keys?page=1&page_size=100.
 func (s *Sub2ApiAdapter) GetAPITokens(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) ([]ApiTokenInfo, error) {
-	items, err := s.listAPIKeys(ctx, normalizeBaseURL(baseURL), accessToken, proxy)
+	tokens, _, err := s.GetAPITokensComplete(ctx, baseURL, accessToken, platformUserId, proxy)
+	return tokens, err
+}
+
+// GetAPITokensComplete reports whether a stable total accounts for every key.
+// Legacy listings without a total can still supply keys for sync and discovery.
+func (s *Sub2ApiAdapter) GetAPITokensComplete(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) ([]ApiTokenInfo, bool, error) {
+	listing, err := s.listAPIKeys(ctx, normalizeBaseURL(baseURL), accessToken, proxy)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	result := make([]ApiTokenInfo, 0, len(items))
-	for _, item := range items {
-		info := ApiTokenInfo{
-			Name:    item.name,
-			Key:     item.key,
-			Enabled: item.enabled,
-		}
-		if item.tokenGroup != "" {
-			info.TokenGroup = item.tokenGroup
-		}
-		result = append(result, info)
+	result := make([]ApiTokenInfo, len(listing.items))
+	for i, item := range listing.items {
+		result[i] = item.ApiTokenInfo
 	}
-	return result, nil
+	return result, listing.complete, nil
 }
 
 // GetAPIToken: returns first enabled token.
@@ -102,30 +98,26 @@ func (s *Sub2ApiAdapter) CreateAPIToken(ctx context.Context, baseURL, accessToke
 		}
 	}
 
+	// Only an unsupported route warrants trying the other version. A timeout
+	// or malformed response can follow an already committed write.
 	headers := authBearerHeaders(accessToken)
-	endpoints := []string{"/api/v1/keys", "/api/v1/api-keys"}
-	// Two endpoints because sub2api versions expose different paths, so one of them
-	// failing is expected — the same ladder listAPIKeys uses. When neither produced
-	// a key the caller has to hear why: `false, nil` reads as "the upstream refused",
-	// which is a different fact from "no request reached the upstream".
-	lastReason := ""
-	for _, endpoint := range endpoints {
-		resp, err := fetchJSON(ctx, normalized+endpoint, "POST", payload, headers, proxy)
-		if err != nil {
-			lastReason = err.Error()
-			continue
-		}
-		if err := s.parseSub2ApiEnvelope(resp, endpoint); err != nil {
-			lastReason = err.Error()
-			continue
-		}
-		return true, nil
+	ctx = WithoutRequestRedirects(ctx)
+	endpoint := sub2apiKeysPath
+	resp, err := fetchJSON(ctx, normalized+endpoint, http.MethodPost, payload, headers, proxy)
+	if err != nil && (strings.HasPrefix(err.Error(), "HTTP 404:") || strings.HasPrefix(err.Error(), "HTTP 405:")) {
+		endpoint = sub2apiAltKeysPath
+		resp, err = fetchJSON(ctx, normalized+endpoint, http.MethodPost, payload, headers, proxy)
 	}
-
-	return false, fmt.Errorf("create upstream key: %s", lastReason)
+	if err == nil {
+		err = s.parseSub2ApiEnvelope(resp, endpoint)
+	}
+	if err != nil {
+		return false, fmt.Errorf("create upstream key: %w", err)
+	}
+	return true, nil
 }
 
-// DeleteAPIToken: list -> find key -> DELETE /api/v1/keys/{id} + /api/v1/api-keys/{id}.
+// DeleteAPIToken sends a single DELETE to the endpoint that supplied the ID.
 func (s *Sub2ApiAdapter) DeleteAPIToken(ctx context.Context, baseURL, accessToken, tokenKey string, platformUserId *int, proxy *ProxyConfig) error {
 	targetKey := normalizeTokenKeyForCompare(tokenKey)
 	if targetKey == "" {
@@ -133,49 +125,29 @@ func (s *Sub2ApiAdapter) DeleteAPIToken(ctx context.Context, baseURL, accessToke
 	}
 
 	normalized := normalizeBaseURL(baseURL)
-	items, err := s.listAPIKeys(ctx, normalized, accessToken, proxy)
+	listing, err := s.listAPIKeys(ctx, normalized, accessToken, proxy)
 	if err != nil {
-		// Cannot know whether the key exists upstream, so cannot claim it is gone.
-		// listAPIKeys already names the operation; wrapping it again stutters.
 		return err
 	}
 
-	var tokenID *int
-	for _, item := range items {
-		if normalizeTokenKeyForCompare(item.key) == targetKey {
-			id := item.id
-			tokenID = &id
-			break
+	for _, item := range listing.items {
+		if normalizeTokenKeyForCompare(item.Key) != targetKey {
+			continue
 		}
-	}
-
-	if tokenID == nil {
-		return nil // already absent upstream: nothing to delete
-	}
-
-	headers := authBearerHeaders(accessToken)
-	endpoints := []string{
-		fmt.Sprintf("/api/v1/keys/%d", *tokenID),
-		fmt.Sprintf("/api/v1/api-keys/%d", *tokenID),
-	}
-	// The caller deletes the local row only when this returns nil, so "neither
-	// variant worked" has to be an error: otherwise the row disappears while the
-	// upstream key stays live.
-	lastReason := ""
-	for _, endpoint := range endpoints {
-		resp, err := fetchJSON(ctx, normalized+endpoint, "DELETE", nil, headers, proxy)
+		endpoint := fmt.Sprintf("%s/%d", listing.endpoint, item.id)
+		resp, err := fetchJSON(WithoutRequestRedirects(ctx), normalized+endpoint, http.MethodDelete, nil, authBearerHeaders(accessToken), proxy)
+		if err == nil {
+			err = s.parseSub2ApiEnvelope(resp, endpoint)
+		}
 		if err != nil {
-			lastReason = err.Error()
-			continue
-		}
-		if err := s.parseSub2ApiEnvelope(resp, endpoint); err != nil {
-			lastReason = err.Error()
-			continue
+			return fmt.Errorf("delete upstream key %d: %w", item.id, err)
 		}
 		return nil
 	}
-
-	return fmt.Errorf("delete upstream key %d: %s", *tokenID, lastReason)
+	if !listing.complete {
+		return fmt.Errorf("cannot confirm upstream key absence: incomplete listing")
+	}
+	return nil
 }
 
 func (s *Sub2ApiAdapter) resolveExpiresInDays(expiredTime int64) int {
@@ -198,113 +170,46 @@ func (s *Sub2ApiAdapter) resolveExpiresInDays(expiredTime int64) int {
 	return days
 }
 
-func (s *Sub2ApiAdapter) listAPIKeys(ctx context.Context, baseURL, accessToken string, proxy *ProxyConfig) ([]sub2apiKeyItem, error) {
-	endpoints := []string{
-		fmt.Sprintf("/api/v1/keys?page=1&page_size=%d", UpstreamTokenListPageLimit),
-		fmt.Sprintf("/api/v1/api-keys?page=1&page_size=%d", UpstreamTokenListPageLimit),
+func parseSub2APIKey(m map[string]any) (sub2apiKeyItem, error) {
+	id, ok := getFloat(m, "id")
+	if !ok || id <= 0 || id > 1<<53-1 || id != float64(int(id)) {
+		return sub2apiKeyItem{}, fmt.Errorf("invalid key id")
+	}
+	key, _ := getString(m, "key")
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return sub2apiKeyItem{}, fmt.Errorf("missing key")
+	}
+	name, _ := getString(m, "name")
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = fmt.Sprintf("token-%d", int(id))
 	}
 
-	headers := authBearerHeaders(accessToken)
-	// terminalError mirrors GetUserGroups: the two endpoints exist because sub2api
-	// versions expose different paths, so one failing is expected. Both failing is
-	// a fetch failure, and returning an empty list for it made "cannot reach the
-	// upstream" indistinguishable from "this account has no keys".
-	terminalError := ""
-	answered := false
-	for _, endpoint := range endpoints {
-		resp, err := fetchJSON(ctx, baseURL+endpoint, "GET", nil, headers, proxy)
-		if err != nil {
-			terminalError = err.Error()
-			continue
-		}
-		rawData, err := s.parseSub2ApiEnvelopeRaw(resp, endpoint)
-		if err != nil {
-			terminalError = err.Error()
-			continue
-		}
-		answered = true
-		items := s.parseTokenItems(rawData)
-		if len(items) > 0 {
-			return items, nil
-		}
-	}
-	if !answered && terminalError != "" {
-		return nil, fmt.Errorf("list upstream keys: %s", terminalError)
+	enabled := true
+	switch v := m["status"].(type) {
+	case bool:
+		enabled = v
+	case float64:
+		enabled = v == 1
+	case string:
+		lower := strings.ToLower(strings.TrimSpace(v))
+		enabled = lower != "inactive" && lower != "disabled" && lower != "false" && lower != "0" && lower != "off"
 	}
 
-	return nil, nil
-}
-
-func (s *Sub2ApiAdapter) parseTokenItems(raw interface{}) []sub2apiKeyItem {
-	var rawItems []interface{}
-	switch v := raw.(type) {
-	case []interface{}:
-		rawItems = v
-	case map[string]interface{}:
-		if items, ok := v["items"].([]interface{}); ok {
-			rawItems = items
-		} else if items, ok := v["list"].([]interface{}); ok {
-			rawItems = items
-		} else if items, ok := v["data"].([]interface{}); ok {
-			rawItems = items
-		}
+	tokenGroup := ""
+	if gid, ok := m["group_id"].(float64); ok && gid > 0 {
+		tokenGroup = fmt.Sprintf("%d", int(gid))
+	} else if g, ok := getString(m, "group_name"); ok {
+		tokenGroup = g
+	} else if g, ok := getString(m, "group"); ok {
+		tokenGroup = g
 	}
 
-	items := make([]sub2apiKeyItem, 0, len(rawItems))
-	for _, rawItem := range rawItems {
-		m, ok := rawItem.(map[string]interface{})
-		if !ok {
-			continue
-		}
-
-		key, _ := getString(m, "key")
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
-		}
-
-		idFloat, ok := m["id"].(float64)
-		if !ok || idFloat <= 0 {
-			continue
-		}
-
-		name, _ := getString(m, "name")
-		name = strings.TrimSpace(name)
-		if name == "" {
-			name = fmt.Sprintf("token-%d", int(idFloat))
-		}
-
-		enabled := true
-		if status, ok := m["status"]; ok {
-			switch v := status.(type) {
-			case bool:
-				enabled = v
-			case float64:
-				enabled = v == 1
-			case string:
-				lower := strings.ToLower(strings.TrimSpace(v))
-				enabled = lower != "inactive" && lower != "disabled" && lower != "false" && lower != "0" && lower != "off"
-			}
-		}
-
-		tokenGroup := ""
-		if gid, ok := m["group_id"].(float64); ok && gid > 0 {
-			tokenGroup = fmt.Sprintf("%d", int(gid))
-		} else if g, ok := getString(m, "group_name"); ok {
-			tokenGroup = g
-		} else if g, ok := getString(m, "group"); ok {
-			tokenGroup = g
-		}
-
-		items = append(items, sub2apiKeyItem{
-			id:         int(idFloat),
-			key:        key,
-			name:       name,
-			enabled:    enabled,
-			tokenGroup: tokenGroup,
-		})
-	}
-	return items
+	return sub2apiKeyItem{
+		id:           int(id),
+		ApiTokenInfo: ApiTokenInfo{Name: name, Key: key, Enabled: enabled, TokenGroup: tokenGroup},
+	}, nil
 }
 
 func parseGroupID(raw string) (int, error) {

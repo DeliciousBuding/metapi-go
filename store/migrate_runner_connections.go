@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -33,11 +34,14 @@ func openSourceDB(raw string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Open the source without touching its journal mode. Forcing
-	// `_journal_mode=WAL` would contradict the documented read-only promise for
-	// the source (docs/migration.md) and fails on a read-only source; a WAL
-	// source (the TypeScript version's default) is read correctly regardless.
-	return sql.Open("sqlite", sourcePath)
+	// A plain path silently creates a missing database. Use a read-only
+	// SQLite URI, escaping filename characters independently of URI options.
+	abs, err := filepath.Abs(sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	path := (&url.URL{Path: filepath.ToSlash(abs)}).EscapedPath()
+	return sql.Open("sqlite", "file:"+path+"?mode=ro")
 }
 
 // openTargetDB opens a SQLite path or a PostgreSQL URL as the target via

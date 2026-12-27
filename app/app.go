@@ -3,11 +3,12 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -59,7 +60,7 @@ func (a *App) OnClose() {
 // a shutdown signal (SIGINT/SIGTERM) is received, then performs a
 // graceful shutdown with a 5-second timeout.
 func (a *App) Start() error {
-	addr := fmt.Sprintf("%s:%d", a.Config.ListenHost, a.Config.Port)
+	addr := net.JoinHostPort(a.Config.ListenHost, strconv.Itoa(a.Config.Port))
 	a.Server = newHTTPServer(addr, a.Router)
 	// Honest registration for Responses WS. Noop transport is OK;
 	// must be called from boot so capability is not a silent uncalled stub.
@@ -78,6 +79,7 @@ func (a *App) Start() error {
 	// Wait for signal or listen error
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 
 	select {
 	case err := <-errCh:

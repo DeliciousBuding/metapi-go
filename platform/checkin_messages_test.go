@@ -173,6 +173,10 @@ func TestIsManualVerificationRequiredMessage(t *testing.T) {
 func TestEveryAdapterCheckinAnswerIsRecognized(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/user/self" {
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":42,"username":"probe"}}`))
+			return
+		}
 		http.Error(w, `{"success":false,"message":"invalid url (POST /api/user/checkin)"}`, http.StatusNotFound)
 	}))
 	t.Cleanup(srv.Close)

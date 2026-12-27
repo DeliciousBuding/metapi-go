@@ -181,24 +181,21 @@ func requestOrigin(r *http.Request) string {
 // Malformed non-empty JSON is rejected with 400.
 func decodeOptionalOAuthStartBody(w http.ResponseWriter, r *http.Request) (oauthStartBody, bool) {
 	var body oauthStartBody
-	if r.Body == nil || r.Body == http.NoBody {
-		return body, true
-	}
-	if err := decodeJSONRequest(r, &body); err != nil {
-		if isEmptyJSONBodyError(err) {
-			return oauthStartBody{}, true
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "invalid request body"})
+	if !optionalOAuthBodyOK(w, r, &body) {
 		return oauthStartBody{}, false
 	}
 	return body, true
 }
 
-func isEmptyJSONBodyError(err error) bool {
-	if err == nil {
+func optionalOAuthBodyOK(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if err := decodeOptionalJSONRequest(r, dst); err != nil {
+		status := http.StatusBadRequest
+		if isJSONBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		// OAuth clients consume the legacy message envelope.
+		writeJSON(w, status, map[string]any{"message": "invalid request body"})
 		return false
 	}
-	msg := err.Error()
-	return strings.Contains(msg, "EOF") ||
-		strings.Contains(msg, "unexpected end of JSON input")
+	return true
 }

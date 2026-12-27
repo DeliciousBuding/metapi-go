@@ -79,11 +79,18 @@ func (h *accountsHandler) refreshBalance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"balance":     result.Balance,
 		"balanceUsed": result.Used,
 		"quota":       result.Quota,
 		"skipped":     result.Skipped,
 		"reason":      result.Reason,
-	})
+	}
+	if info := result.BalanceInfo; info != nil && info.BalanceOnly {
+		out["balanceUsed"], out["quota"] = nil, nil
+		if info.BalanceConversion != nil {
+			out["balanceConversion"] = info.BalanceConversion
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

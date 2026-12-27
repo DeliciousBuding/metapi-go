@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -53,7 +52,7 @@ func (c *DingtalkChannel) Send(cfg *config.RuntimeSettings, title, message, leve
 
 	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("dingtalk request build failed: %w", err)
+		return fmt.Errorf("dingtalk request build failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := doNotifyRequest(req)
@@ -61,21 +60,7 @@ func (c *DingtalkChannel) Send(cfg *config.RuntimeSettings, title, message, leve
 		return fmt.Errorf("dingtalk request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("dingtalk response status %d", resp.StatusCode)
-	}
-	var result struct {
-		ErrCode int    `json:"errcode"`
-		ErrMsg  string `json:"errmsg"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return fmt.Errorf("dingtalk webhook returned invalid JSON")
-	}
-	if result.ErrCode != 0 {
-		return fmt.Errorf("dingtalk webhook error %d: %s", result.ErrCode, result.ErrMsg)
-	}
-	return nil
+	return checkBotResponse(resp, "dingtalk")
 }
 
 // dingtalkSign computes the DingTalk custom-bot signature: HMAC-SHA256

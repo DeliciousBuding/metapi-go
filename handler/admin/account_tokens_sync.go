@@ -2,6 +2,8 @@ package admin
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -156,16 +158,14 @@ func executeAccountTokenSync(ctx context.Context, db *store.DB, cfg *config.Conf
 	return base, nil
 }
 
-func executeSyncAllAccountTokens(ctx context.Context, db *store.DB, cfg *config.Config) (map[string]int, []map[string]any) {
+func executeSyncAllAccountTokens(ctx context.Context, db *store.DB, cfg *config.Config) (map[string]int, []map[string]any, error) {
 	type accountIDRow struct {
 		ID int64 `db:"id"`
 	}
 	var ids []accountIDRow
-	if err := db.Select(&ids, `SELECT id FROM accounts WHERE status = 'active' ORDER BY id`); err != nil {
+	if err := db.SelectContext(ctx, &ids, `SELECT id FROM accounts WHERE status = 'active' ORDER BY id`); err != nil {
 		slog.Error("sync-all account tokens: list accounts failed", "err", err)
-		return map[string]int{
-			"total": 0, "synced": 0, "skipped": 0, "failed": 0, "created": 0, "updated": 0,
-		}, []map[string]any{}
+		return nil, nil, errors.New("failed to load accounts")
 	}
 
 	summary := map[string]int{
@@ -175,6 +175,9 @@ func executeSyncAllAccountTokens(ctx context.Context, db *store.DB, cfg *config.
 
 	const batchSize = 3
 	for i := 0; i < len(ids); i += batchSize {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		end := i + batchSize
 		if end > len(ids) {
 			end = len(ids)
@@ -192,12 +195,16 @@ func executeSyncAllAccountTokens(ctx context.Context, db *store.DB, cfg *config.
 				defer wg.Done()
 				row, err := service.GetAccountWithSiteByID(db, accountID)
 				if err != nil {
+					reason, message := "account_load_failed", "failed to load account"
+					if errors.Is(err, sql.ErrNoRows) {
+						reason, message = "account_not_found", "account not found"
+					}
 					out[idx] = batchItem{result: map[string]any{
 						"success":   false,
 						"accountId": accountID,
 						"status":    "failed",
-						"reason":    "account_not_found",
-						"message":   "account not found",
+						"reason":    reason,
+						"message":   message,
 						"synced":    false,
 						"created":   0,
 						"updated":   0,
@@ -246,7 +253,7 @@ func executeSyncAllAccountTokens(ctx context.Context, db *store.DB, cfg *config.
 		}
 	}
 
-	return summary, results
+	return summary, results, ctx.Err()
 }
 
 // Post-create token sync statuses. These are reported truthfully in account

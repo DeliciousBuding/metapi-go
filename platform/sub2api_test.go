@@ -411,6 +411,9 @@ func TestSub2ApiAdapter_CreateAPIToken(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "upstream refused the create") {
 			t.Fatalf("error should carry the upstream reason, got %v", err)
 		}
+		if got := f.callLog(); len(got) != 1 {
+			t.Fatalf("refused create replayed: %v", got)
+		}
 	})
 }
 
@@ -441,12 +444,27 @@ func TestSub2ApiAdapter_DeleteAPIToken(t *testing.T) {
 	t.Run("key already absent upstream is idempotent", func(t *testing.T) {
 		f := &sub2apiKeyUpstream{
 			allow:    onlyAPIKeys,
-			listBody: `{"code":0,"data":[{"id":1,"key":"sk-someone-else"}]}`,
+			listBody: `{"code":0,"data":{"total":1,"items":[{"id":1,"key":"sk-someone-else"}]}}`,
 		}
 		srv := httptest.NewServer(f)
 		defer srv.Close()
 		if err := s.DeleteAPIToken(ctx, srv.URL, "token", "sk-test", nil, nil); err != nil {
-			t.Fatalf("an answered listing without this key is not an error: %v", err)
+			t.Fatalf("a complete listing without this key is not an error: %v", err)
+		}
+	})
+
+	t.Run("legacy listing cannot confirm absence", func(t *testing.T) {
+		f := &sub2apiKeyUpstream{
+			allow:    bothKeyFamilies,
+			listBody: `{"code":0,"data":[{"id":1,"key":"sk-someone-else"}]}`,
+		}
+		srv := httptest.NewServer(f)
+		defer srv.Close()
+		if err := s.DeleteAPIToken(ctx, srv.URL, "token", "sk-test", nil, nil); err == nil {
+			t.Fatal("unproven absence reported as a completed delete")
+		}
+		if got := f.callLog(); len(got) != 1 || got[0] != "GET /api/v1/keys" {
+			t.Fatalf("unexpected calls: %v", got)
 		}
 	})
 
@@ -464,14 +482,14 @@ func TestSub2ApiAdapter_DeleteAPIToken(t *testing.T) {
 		got := f.callLog()
 		want := []string{
 			"GET /api/v1/keys", "GET /api/v1/api-keys",
-			"DELETE /api/v1/keys/7", "DELETE /api/v1/api-keys/7",
+			"DELETE /api/v1/api-keys/7",
 		}
 		if strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Fatalf("calls = %v, want %v", got, want)
 		}
 	})
 
-	t.Run("both delete variants refusing is a failure", func(t *testing.T) {
+	t.Run("a refused delete is never replayed", func(t *testing.T) {
 		f := &sub2apiKeyUpstream{
 			allow:    bothKeyFamilies,
 			listBody: `{"code":0,"data":[{"id":7,"key":"sk-test"}]}`,
@@ -481,7 +499,10 @@ func TestSub2ApiAdapter_DeleteAPIToken(t *testing.T) {
 		defer srv.Close()
 		err := s.DeleteAPIToken(ctx, srv.URL, "token", "sk-test", nil, nil)
 		if err == nil {
-			t.Fatal("neither DELETE landed, so the upstream key may still be live")
+			t.Fatal("DELETE failed, so the upstream key may still be live")
+		}
+		if got := f.callLog(); strings.Join(got, "|") != "GET /api/v1/keys|DELETE /api/v1/keys/7" {
+			t.Fatalf("unexpected calls: %v", got)
 		}
 		if !strings.Contains(err.Error(), "delete upstream key 7") ||
 			!strings.Contains(err.Error(), "upstream refused the delete") {

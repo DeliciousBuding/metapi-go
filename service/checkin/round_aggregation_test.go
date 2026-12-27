@@ -284,7 +284,7 @@ func TestSendCheckinRoundNotification_TwoFailuresSendsExactlyOneNotification(t *
 	rec := swapNotifySend(t)
 
 	results := resultsFixture(3, 2, 0) // 3 successes + 2 failures
-	sendCheckinRoundNotification(&config.Config{}, results)
+	sendCheckinRoundNotification(results)
 
 	calls := rec.snapshot()
 	if len(calls) != 1 {
@@ -308,7 +308,7 @@ func TestSendCheckinRoundNotification_TwoFailuresSendsExactlyOneNotification(t *
 
 func TestSendCheckinRoundNotification_AllSuccessSendsNothing(t *testing.T) {
 	rec := swapNotifySend(t)
-	sendCheckinRoundNotification(&config.Config{}, resultsFixture(5, 0, 0))
+	sendCheckinRoundNotification(resultsFixture(5, 0, 0))
 	if calls := rec.snapshot(); len(calls) != 0 {
 		t.Errorf("expected 0 notifications on clean round, got %d", len(calls))
 	}
@@ -316,7 +316,7 @@ func TestSendCheckinRoundNotification_AllSuccessSendsNothing(t *testing.T) {
 
 func TestSendCheckinRoundNotification_SingleFailureStillSendsOne(t *testing.T) {
 	rec := swapNotifySend(t)
-	sendCheckinRoundNotification(&config.Config{}, resultsFixture(0, 1, 0))
+	sendCheckinRoundNotification(resultsFixture(0, 1, 0))
 	calls := rec.snapshot()
 	if len(calls) != 1 {
 		t.Fatalf("expected 1 notification for single failure, got %d", len(calls))
@@ -328,7 +328,7 @@ func TestSendCheckinRoundNotification_SingleFailureStillSendsOne(t *testing.T) {
 
 func TestSendCheckinRoundNotification_EmptyResultsSendsNothing(t *testing.T) {
 	rec := swapNotifySend(t)
-	sendCheckinRoundNotification(&config.Config{}, nil)
+	sendCheckinRoundNotification(nil)
 	if calls := rec.snapshot(); len(calls) != 0 {
 		t.Errorf("expected 0 notifications for empty round, got %d", len(calls))
 	}

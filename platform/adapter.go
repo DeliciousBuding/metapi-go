@@ -59,9 +59,12 @@ type ProxyConfig struct {
 
 // CheckinResult is the outcome of a daily checkin.
 type CheckinResult struct {
-	Success bool
-	Message string
-	Reward  string // optional
+	Stats          *CheckinStats
+	ConfirmedWrite bool // the POST itself and the daily status both confirmed the claim
+	Success        bool
+	Message        string
+	Reward         string // optional
+	InProgress     bool   // another connection is already checking in this dashboard user
 }
 
 // SubscriptionPlanSummary describes a single subscription plan.
@@ -94,14 +97,18 @@ type BalanceInfo struct {
 	TodayIncome           *float64             `json:"todayIncome,omitempty"`
 	TodayQuotaConsumption *float64             `json:"todayQuotaConsumption,omitempty"`
 	SubscriptionSummary   *SubscriptionSummary `json:"subscriptionSummary,omitempty"`
+	// BalanceOnly means the upstream did not report Used or Quota.
+	BalanceOnly       bool               `json:"-"`
+	BalanceConversion *BalanceConversion `json:"balanceConversion,omitempty"`
 }
 
 // LoginResult is the outcome of a login attempt.
 type LoginResult struct {
-	Success     bool
-	AccessToken string
-	Username    string
-	Message     string
+	PlatformUserID *int
+	Success        bool
+	AccessToken    string
+	Username       string
+	Message        string
 }
 
 // UserInfo holds the authenticated user's profile.
@@ -114,11 +121,12 @@ type UserInfo struct {
 
 // TokenVerifyResult reports the result of token verification.
 type TokenVerifyResult struct {
-	TokenType string // "session", "apikey", "unknown"
-	UserInfo  *UserInfo
-	Balance   *BalanceInfo
-	APIToken  string // first discovered API key (optional)
-	Models    []string
+	PlatformUserID *int
+	TokenType      string // "session", "apikey", "unknown"
+	UserInfo       *UserInfo
+	Balance        *BalanceInfo
+	APIToken       string // first discovered API key (optional)
+	Models         []string
 }
 
 // UpstreamTokenListPageLimit is the per-endpoint page size every adapter uses

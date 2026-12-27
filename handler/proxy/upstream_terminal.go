@@ -47,13 +47,14 @@ type nativeTerminalBody struct {
 	end           error
 	passthrough   bool
 	// Completion is independent of tool-stop repair and public model mapping.
-	// Only protocols with an explicit stream terminator participate.
+	// Gemini reports completion per candidate instead of a stream terminator.
 	completionProtocol proxy.UpstreamEndpoint
 	terminalSeen       bool
 	terminalFailed     bool
-	responseIncomplete bool
+	allowEmptyTerminal bool
 	nextSequence       int64
-	chatChoices        map[int]bool
+	finishedChoices    map[int]bool
+	finishedCandidates int
 	readBuf            [4096]byte
 }
 
@@ -64,10 +65,10 @@ func withNativeTerminalBody(body io.ReadCloser, path string, responseModels ...s
 	}
 	protocol := nativeTerminalProtocol(path)
 	completion, _ := proxy.EndpointFromPath(path)
-	if completion != proxy.EndpointChat && completion != proxy.EndpointMessages && completion != proxy.EndpointResponses {
+	if protocol == 0 && completion != proxy.EndpointGemini {
 		completion = ""
 	}
-	if protocol == 0 && model == "" && completion == "" {
+	if model == "" && completion == "" {
 		return body
 	}
 	result := &nativeTerminalBody{ReadCloser: body, normalizer: transformshared.NativeTerminalStream{Protocol: protocol}, responseModel: model, completionProtocol: completion}
@@ -132,17 +133,21 @@ func (b *nativeTerminalBody) Read(p []byte) (int, error) {
 			}
 		}
 		if err != nil {
-			if err == io.EOF {
-				b.observeTerminalEvent(parseSseBlock(string(b.pending)))
-			}
-			if b.responseModel != "" && err == io.EOF {
+			if b.completionProtocol == proxy.EndpointGemini || b.responseModel != "" && err == io.EOF {
+				// A complete Gemini usage event may lack its final blank line,
+				// even when the underlying read ended with a transport error.
 				b.output = append(b.output, b.normalizeBlock(b.pending)...)
 			} else {
+				if err == io.EOF {
+					b.observeTerminalEvent(parseSseBlock(string(b.pending)))
+				}
 				b.output = append(b.output, b.pending...)
 			}
 			b.pending = nil
 			b.end = err
-			if err == io.EOF && b.completionProtocol != "" && (!b.terminalSeen || b.terminalFailed) {
+			if err == io.EOF && b.completionProtocol == proxy.EndpointGemini && (b.passthrough || b.terminalFailed || !b.terminalSeen) {
+				b.end = fmt.Errorf("invalid Gemini stream or missing candidate finishReason")
+			} else if err == io.EOF && b.completionProtocol != "" && (!b.terminalSeen || b.terminalFailed) {
 				b.end = fmt.Errorf("native %s stream ended without a successful terminal event", b.completionProtocol)
 			}
 		}
@@ -169,11 +174,14 @@ func (b *nativeTerminalBody) normalizeBlock(block []byte) []byte {
 		}
 	}
 	b.observeTerminalEvent(event)
-	if event == nil || event.Data == "" {
+	if event == nil || event.Data == "" || b.normalizer.Protocol == 0 && b.responseModel == "" {
 		return block
 	}
 	raw := []byte(event.Data)
-	normalized := b.normalizer.AddData(raw)
+	normalized := raw
+	if b.normalizer.Protocol != 0 {
+		normalized = b.normalizer.AddData(raw)
+	}
 	normalized = restoreDownstreamResponseModel(normalized, b.responseModel)
 	if bytes.Equal(normalized, raw) {
 		return block
@@ -188,11 +196,22 @@ func (b *nativeTerminalBody) observeTerminalEvent(event *SseEvent) {
 	if b.completionProtocol == proxy.EndpointChat && strings.TrimSpace(event.Data) == "[DONE]" {
 		// [DONE] closes the stream; a choice still needs its finish_reason.
 		if !b.terminalSeen {
-			for _, finished := range b.chatChoices {
+			for _, finished := range b.finishedChoices {
 				b.terminalFailed = b.terminalFailed || !finished
 			}
 		}
 		b.terminalSeen = true
+		return
+	}
+	// The existing SSE error analyzer owns provider errors. Treat the event as
+	// terminal so EOF does not add a duplicate error frame. IsSseErrorEvent
+	// separately marks the request failed, including response.failed.
+	if IsSseErrorEvent(*event) {
+		b.terminalSeen = true
+		return
+	}
+	if b.completionProtocol == proxy.EndpointGemini {
+		b.observeGemini(event.Data)
 		return
 	}
 	var payload struct {
@@ -211,13 +230,6 @@ func (b *nativeTerminalBody) observeTerminalEvent(event *SseEvent) {
 	if err == nil && payload.Type != "" {
 		kind = payload.Type
 	}
-	// The existing SSE error analyzer owns provider errors. Treat the event as
-	// terminal so EOF does not add a duplicate error frame. IsSseErrorEvent
-	// separately marks the request failed, including response.failed.
-	if IsSseErrorEvent(*event) {
-		b.terminalSeen = true
-		return
-	}
 	if err != nil {
 		return
 	}
@@ -226,10 +238,10 @@ func (b *nativeTerminalBody) observeTerminalEvent(event *SseEvent) {
 	}
 	if b.completionProtocol == proxy.EndpointChat {
 		for _, choice := range payload.Choices {
-			if b.chatChoices == nil {
-				b.chatChoices = make(map[int]bool)
+			if b.finishedChoices == nil {
+				b.finishedChoices = make(map[int]bool)
 			}
-			b.chatChoices[choice.Index] = b.chatChoices[choice.Index] || strings.TrimSpace(choice.FinishReason) != ""
+			b.finishedChoices[choice.Index] = b.finishedChoices[choice.Index] || strings.TrimSpace(choice.FinishReason) != ""
 		}
 		return
 	}
@@ -246,10 +258,96 @@ func (b *nativeTerminalBody) observeTerminalEvent(event *SseEvent) {
 			}
 		} else if kind == "response.incomplete" {
 			b.terminalSeen = true
-			b.responseIncomplete = payload.Response.Status == "incomplete"
-			b.terminalFailed = !b.responseIncomplete
+			b.allowEmptyTerminal = payload.Response.Status == "incomplete"
+			b.terminalFailed = !b.allowEmptyTerminal
 		}
 	}
+}
+
+// Gemini has no stream-wide terminator. A blocked prompt can stand alone,
+// otherwise each observed candidate must finish, even across separate frames.
+func (b *nativeTerminalBody) observeGemini(data string) {
+	data = strings.TrimSpace(data)
+	if data == "" || data == "[DONE]" || data[0] != '{' && data[0] != '[' {
+		return
+	}
+	var payload struct {
+		Candidates []struct {
+			Index        *int   `json:"index"`
+			FinishReason string `json:"finishReason"`
+		} `json:"candidates"`
+		PromptFeedback struct {
+			BlockReason        string `json:"blockReason"`
+			BlockReasonMessage string `json:"blockReasonMessage"`
+			SafetyRatings      []struct {
+				Blocked bool `json:"blocked"`
+			} `json:"safetyRatings"`
+		} `json:"promptFeedback"`
+	}
+	if json.Unmarshal([]byte(data), &payload) != nil {
+		b.terminalFailed = true
+		return
+	}
+	if len(payload.Candidates) == 0 {
+		if len(b.finishedChoices) != 0 || b.terminalSeen {
+			return
+		}
+		feedback := payload.PromptFeedback
+		reason := strings.TrimSpace(feedback.BlockReason)
+		blocked := reason != "" && reason != "BLOCK_REASON_UNSPECIFIED"
+		for _, rating := range feedback.SafetyRatings {
+			blocked = blocked || rating.Blocked
+		}
+		b.terminalSeen = blocked || strings.TrimSpace(feedback.BlockReasonMessage) != ""
+		b.allowEmptyTerminal = b.terminalSeen
+		return
+	}
+
+	// Missing indices default to the position in this frame. Reserve explicit
+	// indices first, so a later explicit zero cannot close an implicit sibling.
+	used := make([]bool, len(payload.Candidates))
+	for _, candidate := range payload.Candidates {
+		if candidate.Index == nil {
+			continue
+		}
+		index := *candidate.Index
+		if index < 0 {
+			b.terminalFailed = true
+			return
+		}
+		if index < len(used) {
+			used[index] = true
+		}
+	}
+	if b.finishedChoices == nil {
+		b.finishedChoices = make(map[int]bool)
+		b.allowEmptyTerminal = false
+	}
+	next := 0
+	for position, candidate := range payload.Candidates {
+		index := position
+		if candidate.Index != nil {
+			index = *candidate.Index
+		} else {
+			if used[index] {
+				for used[next] {
+					next++
+				}
+				index = next
+			}
+			used[index] = true
+		}
+		if b.finishedChoices[index] {
+			continue
+		}
+		reason := strings.TrimSpace(candidate.FinishReason)
+		b.finishedChoices[index] = reason != "" && reason != "FINISH_REASON_UNSPECIFIED"
+		if b.finishedChoices[index] {
+			b.finishedCandidates++
+			b.allowEmptyTerminal = b.allowEmptyTerminal || reason != "STOP"
+		}
+	}
+	b.terminalSeen = b.finishedCandidates == len(b.finishedChoices)
 }
 
 func replaceSSEBlockData(block, normalized []byte) []byte {

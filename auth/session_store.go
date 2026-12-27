@@ -70,41 +70,50 @@ func (sm *SessionManager) Create(ctx context.Context, clientIP, userAgent string
 	return raw, sess, nil
 }
 
-// Validate resolves a raw cookie credential to a live session. Expired or
-// unknown credentials return nil (the caller answers 401). A live session is
-// slid forward (last_seen_at + expires_at) on every validation — admin
-// traffic is rate-limited, so the per-request UPDATE is cheap enough and
-// keeps the semantics trivial.
-func (sm *SessionManager) Validate(ctx context.Context, rawToken string) *Session {
-	if sm == nil || strings.TrimSpace(rawToken) == "" {
-		return nil
+// Validate returns (nil, nil) for missing, expired or revoked credentials.
+// Store failures must not look like expiry or authorize an unconfirmed session.
+func (sm *SessionManager) Validate(ctx context.Context, rawToken string) (*Session, error) {
+	if strings.TrimSpace(rawToken) == "" {
+		return nil, nil
+	}
+	if sm == nil {
+		return nil, errors.New("auth: session store unavailable")
 	}
 	hash := hashSessionToken(rawToken)
 	var createdAt, lastSeenAt, expiresAt, clientIP, userAgent string
 	err := sm.db.QueryRowxContext(ctx,
 		`SELECT created_at, last_seen_at, expires_at, COALESCE(client_ip, ''), COALESCE(user_agent, '') FROM admin_sessions WHERE token_hash = ?`,
 		hash).Scan(&createdAt, &lastSeenAt, &expiresAt, &clientIP, &userAgent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("auth: session lookup: %w", err)
 	}
 	now := nowSessionTime()
-	expires := parseSessionTime(expiresAt)
-	if expires.IsZero() || !now.Before(expires) {
+	expires, err := time.Parse(sessionTimeFormat, expiresAt)
+	if err != nil {
+		return nil, fmt.Errorf("auth: session expiry: %w", err)
+	}
+	if !now.Before(expires) {
 		// Lazy GC: the row is dead, drop it.
 		_, _ = sm.db.ExecContext(ctx, `DELETE FROM admin_sessions WHERE token_hash = ?`, hash)
-		return nil
+		return nil, nil
 	}
 	slid := now.Add(sm.ttl)
 	result, err := sm.db.ExecContext(ctx,
 		`UPDATE admin_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?`,
 		formatSessionTime(now), formatSessionTime(slid), hash)
 	if err != nil {
-		// A failed slide is not fatal: the row still validates until the
-		// previously stored expiry. Log-free on purpose (hot path).
-		slid = expires
-	} else if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return nil, fmt.Errorf("auth: session refresh: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("auth: session refresh count: %w", err)
+	}
+	if n != 1 {
 		// Revocation between the lookup and the slide wins.
-		return nil
+		return nil, nil
 	}
 	return &Session{
 		TokenHash:  hash,
@@ -113,7 +122,7 @@ func (sm *SessionManager) Validate(ctx context.Context, rawToken string) *Sessio
 		ExpiresAt:  slid,
 		ClientIP:   clientIP,
 		UserAgent:  userAgent,
-	}
+	}, nil
 }
 
 // Revoke deletes the session behind a raw cookie credential (logout). Unknown

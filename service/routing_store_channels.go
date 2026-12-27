@@ -17,6 +17,7 @@ const channelAccountSiteSelect = `
 		a.oauth_account_key, a.oauth_project_id, a.extra_config, a.created_at, a.updated_at,
 		s.id, s.name, s.url, s.external_checkin_url, s.platform, s.proxy_url, s.use_system_proxy,
 		s.custom_headers, s.custom_headers_override_request_headers, s.status, s.is_pinned, s.sort_order, s.global_weight, s.api_key,
+		COALESCE(s.max_concurrency, 0), s.resin_enabled, s.use_utls, s.cf_clearance, s.browser_ua,
 		s.post_refresh_probe_enabled, s.post_refresh_probe_model, s.post_refresh_probe_scope,
 		s.post_refresh_probe_latency_threshold_ms, s.created_at, s.updated_at`
 
@@ -86,6 +87,7 @@ func scanRouteChannelJoin(rows *sql.Rows) (routeChannelRow, error) {
 		&account.OAuthAccountKey, &account.OAuthProjectID, &account.ExtraConfig, &account.CreatedAt, &account.UpdatedAt,
 		&site.ID, &site.Name, &site.URL, &site.ExternalCheckinURL, &site.Platform, &site.ProxyURL, &site.UseSystemProxy,
 		&site.CustomHeaders, &site.CustomHeadersOverrideRequestHeaders, &site.Status, &site.IsPinned, &site.SortOrder, &site.GlobalWeight, &site.APIKey,
+		&site.MaxConcurrency, &site.ResinEnabled, &site.UseUTLS, &site.CfClearance, &site.BrowserUA,
 		&site.PostRefreshProbeEnabled, &site.PostRefreshProbeModel, &site.PostRefreshProbeScope,
 		&site.PostRefreshProbeLatencyThresholdMs, &site.CreatedAt, &site.UpdatedAt,
 	}

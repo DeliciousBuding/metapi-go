@@ -239,3 +239,39 @@ func TestCheckinAllContext_KeepsPacingWhenNotCancelled(t *testing.T) {
 		t.Fatalf("upstream checkin calls = %d, want 2", got)
 	}
 }
+
+func TestCheckinRoundCancellationStopsInFlightRequest(t *testing.T) {
+	db := openCheckinEdgeTestDB(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopped := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/user/self" {
+			t.Error("issued a request after cancellation")
+			return
+		}
+		cancel()
+		select {
+		case <-r.Context().Done():
+			close(stopped)
+		case <-time.After(2 * time.Second):
+			t.Error("round cancellation never reached the upstream")
+		}
+	}))
+	defer srv.Close()
+	site := insertEdgeSite(t, db, srv.URL, "anyrouter")
+	id := insertEdgeAccount(t, db, site, "nap_demo", buildEdgeExtraConfig(t, 42, "", ""))
+	results := CheckinAllContext(ctx, &config.Config{}, db, []int64{id}, "cron")
+	if len(results) != 0 {
+		t.Fatal(results)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("request not stopped")
+	}
+	var count int
+	if err := db.Get(&count, "SELECT COUNT(*) FROM checkin_logs WHERE account_id=?", id); err != nil || count != 0 {
+		t.Fatalf("cancelled read was recorded as an account failure: count=%d err=%v", count, err)
+	}
+}

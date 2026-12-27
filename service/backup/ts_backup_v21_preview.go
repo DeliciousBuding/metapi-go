@@ -36,41 +36,35 @@ func PreviewTSV21(db *store.DB, raw []byte) (*TSV21PreviewResult, error) {
 	for _, table := range parsed.TableOrder {
 		rows := parsed.Tables[table]
 		plan := TSV21TablePreview{Rows: int64(len(rows))}
-		if table == "settings" {
-			plan.SkippedRows = parsed.SkippedSettings
-		}
 		pkColumn := "id"
 		if table == "settings" {
+			plan.SkippedRows = parsed.SkippedSettings
 			pkColumn = "key"
 		}
 
-		existing := map[string]bool{}
 		var pkValues []string
-		hasPKColumn := false
 		for _, row := range rows {
-			rawValue, present := row[pkColumn]
-			if !present {
-				plan.ToInsert++
-				continue
+			if value, present := row[pkColumn]; present {
+				pkValues = append(pkValues, fmt.Sprint(value))
 			}
-			hasPKColumn = true
-			pk := fmt.Sprintf("%v", rawValue)
-			if _, duplicate := existing[pk]; duplicate {
-				plan.Duplicates++
-				continue
-			}
-			existing[pk] = true
-			pkValues = append(pkValues, pk)
 		}
-		if hasPKColumn && len(pkValues) > 0 {
-			existingInDB := tsV21QueryExistingPKs(db, table, pkColumn, pkValues)
-			for _, pk := range pkValues {
-				if existingInDB[pk] {
+		existing, err := tsV21QueryExistingPKs(db, table, pkColumn, pkValues)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if value, present := row[pkColumn]; present {
+				pk := fmt.Sprint(value)
+				if existing[pk] {
 					plan.Duplicates++
-				} else {
-					plan.ToInsert++
+					continue
 				}
+				existing[pk] = true
 			}
+			if err := parsed.bindings.inserted(table, row); err != nil {
+				return nil, err
+			}
+			plan.ToInsert++
 		}
 		preview.Plan[table] = plan
 	}

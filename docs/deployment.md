@@ -275,7 +275,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -287,9 +287,34 @@ server {
 }
 ```
 
-If this service is reachable only through that proxy and admin IP allowlists depend on the client IP, set `TRUSTED_PROXY_CIDRS` to the proxy source CIDR. Leave it empty when clients can reach Metapi directly.
+Preserve the browser's public host **including a non-default port**. The TLS
+terminator must overwrite `X-Forwarded-Proto` and append the real client address
+to the forwarding chain. Only accept the intended hostnames on this listener.
 
-`TRUSTED_PROXY_CIDRS` also gates the other forwarding hints: `X-Forwarded-Proto` is honored for `Secure` session/monitor cookies and for exported key URLs only when the direct peer is listed, and `X-Forwarded-Host` is only a fallback for exports when the proxy rewrote `Host` to an empty value. Direct clients cannot spoof these headers. The nginx example above preserves `Host $host`, so exported URLs use the public hostname; alternatively set `SERVER_ADDRESS` explicitly.
+For production, set `TRUSTED_PROXY_CIDRS` to the actual proxy peer as seen by
+Metapi. Publishing a Docker port on `127.0.0.1` limits who can connect to the
+port. Inside the container, connections from the host may arrive from the
+bridge gateway instead. Check the peer from inside the container's network
+namespace during a request, then verify it belongs to the proxy. For example,
+a dedicated proxy at `192.0.2.10` needs only `192.0.2.10/32`. Avoid trusting a
+whole private network or a shared gateway that also forwards untrusted traffic.
+Recreate the service after changing its environment.
+
+Check the browser route after deploying. From an authorized client, send an
+empty JSON object through the public proxy with the page's exact Origin.
+
+```bash
+origin=https://metapi.example.com
+curl -i -H "Origin: $origin" -H 'Content-Type: application/json' \
+  -d '{}' "$origin/api/auth/login"
+```
+
+Expect `400` with `token is required`. This verifies the request reached login
+validation without sending a credential. A `403` with `authCrossSiteRejected`
+and `reason: httpsProxySchemeMismatch` means the external scheme was not
+recognized. Check the proxy peer and header first. A successful health probe
+does not exercise this check. Finally, sign in through the browser, verify
+the session cookie is Secure, reload and sign out.
 
 ## TLS with Let's Encrypt
 
@@ -341,7 +366,7 @@ For certificate validation, set `DB_SSLMODE=verify-full` and configure the Postg
 
 Schema migrations run automatically at startup. Use `metapi-migrate` to transfer data from an existing SQLite database.
 
-Use PostgreSQL for multi-instance deployments. Side-effecting schedulers use PostgreSQL advisory locks, so only one replica runs each job batch at a time. `usage-aggregation` uses its own checkpoint lease.
+Use PostgreSQL for multi-instance deployments. Side-effecting schedulers use PostgreSQL advisory locks, so only one replica runs each job batch at a time. Reserve one additional PostgreSQL connection per instance for scheduler locks, including when `DB_MAX_OPEN_CONNS` is 1 or 2. Under connection pressure jobs back off and retry the database lock. `usage-aggregation` uses its own checkpoint lease.
 
 Optional Redis (`REDIS_URL` / `METAPI_REDIS_URL`) is used only for multi-instance shared downstream-key **RPM/TPM admission** via `auth.ConfigureSharedAdmissionFromRedisURL` and `internal/sharedcount`. Admission is fail-open: if Redis is unreachable, counters fall back to process-local windows. Leave empty for single-node deployments — no Redis process is required. Sticky session bindings remain process-local; Redis does **not** share sticky maps across instances (sticky sessions are process-local, not cluster-wide).
 
@@ -374,6 +399,8 @@ pg_dump -Fc 'postgres://<user>:<password>@<host>:5432/metapi?sslmode=require' > 
 - Metrics: `GET /metrics` needs no token and serves Prometheus text directly; see [API health](api/health.md#get-metrics) for the series contract. Scrape it from a network you control, or allowlist the path in your reverse proxy.
 - Docker healthcheck runs `metapi healthcheck`, which polls `/ready` every 30 seconds by default
 - Override the healthcheck target with `METAPI_HEALTHCHECK_URL` or `METAPI_HEALTHCHECK_PATH`
+- The default readiness probe checks the JSON status and database fields. It uses the configured listener address or the corresponding loopback address for a wildcard listener. Redirects fail the probe.
+- A missing `.env` is allowed. The server and healthcheck stop if a present file cannot be read or parsed.
 - Startup exits before binding the HTTP port when database bootstrap, runtime settings load, or runtime schema migration fails.
 - Admin events are logged in the database `events` table
 - Proxy request logs are stored in `proxy_logs`
@@ -430,7 +457,8 @@ without any restart.
 
 - `X-Forwarded-For` and `X-Real-IP` are ignored by default.
 - Set `TRUSTED_PROXY_CIDRS` only to reverse-proxy source ranges you control.
-- Admin login and write requests enforce same-origin scheme matching (`SameOriginGuard`). When terminating HTTPS at a reverse proxy (Nginx, Caddy, Traefik, Cloudflare) in front of the HTTP container, configure `TRUSTED_PROXY_CIDRS` (e.g. `127.0.0.1/32,172.16.0.0/12`) so `X-Forwarded-Proto: https` is trusted, or explicitly list the public URL in `ADMIN_CORS_ALLOWED_ORIGINS`; otherwise browser login/write requests return `403` (`authCrossSiteRejected`).
+- Modern browsers sending `Sec-Fetch-Site: same-origin` and the exact HTTPS origin (including port) can sign in and write through an HTTP backend even when the proxy peer is unknown. This does not enable forwarded IPs or change generated URLs. Older clients that send only Origin still need correct proxy configuration.
+- `ADMIN_CORS_ALLOWED_ORIGINS` is for additional admin origins. It does not grant proxy trust or change the user portal's origin policy.
 - Admin IP allowlists and rate limits use the direct peer IP unless the peer matches `TRUSTED_PROXY_CIDRS`.
 - When the peer is trusted, the forwarded chain is resolved from the **right**: every `X-Forwarded-For` header is joined in order, the direct peer is appended as the last hop, and hops inside `TRUSTED_PROXY_CIDRS` are skipped until the first address outside them is found. That address is the client. A value the client injected at the left of the chain is therefore never trusted, which matches the append semantics of `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` in the nginx example above.
 - List **every** proxy layer in `TRUSTED_PROXY_CIDRS` (edge plus internal load balancers). A layer missing from the list becomes the resolved "client" for all traffic behind it: allowlist entries stop matching and those callers share one rate-limit bucket. The failure mode is closed, not open.

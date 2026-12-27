@@ -159,7 +159,7 @@ schedule:
 			// dereference) must not take the process down; the wg/sem
 			// defers above still run, so the pass drains normally.
 			safeJob("model-probe-target", func() {
-				outcome := s.probeOne(target, timeoutMs, dbw)
+				outcome := s.probeOneContext(ctx, target, timeoutMs, dbw)
 				mu.Lock()
 				switch outcome {
 				case "success":

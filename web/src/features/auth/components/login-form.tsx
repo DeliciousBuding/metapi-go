@@ -29,9 +29,10 @@ import { loginFormSchema, type LoginFormValues } from '../lib/login-schema'
 
 type LoginFormProps = {
   redirectTo?: string
+  onAttempt?: () => void
 }
 
-export function LoginForm({ redirectTo }: LoginFormProps) {
+export function LoginForm({ redirectTo, onAttempt }: LoginFormProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const login = useLogin()
@@ -41,7 +42,10 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
     defaultValues: { token: '' },
   })
 
+  const serverError = form.formState.errors.root?.server?.message
+
   async function onSubmit(values: LoginFormValues) {
+    onAttempt?.()
     try {
       await login.mutateAsync({ token: values.token })
       toast.success(t('auth.login.welcomeBack'))
@@ -51,7 +55,10 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
     } catch (error) {
       const messageKey =
         (error as { messageKey?: string })?.messageKey ?? 'errors.login.failed'
-      form.setError('token', { message: messageKey })
+      form.setError(
+        messageKey === 'errors.login.invalidToken' ? 'token' : 'root.server',
+        { message: messageKey }
+      )
     }
   }
 
@@ -83,6 +90,11 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
             </FormItem>
           )}
         />
+        {serverError && (
+          <p role='alert' className='text-destructive text-sm wrap-anywhere'>
+            {t(serverError)}
+          </p>
+        )}
         <Button
           type='submit'
           size='lg'

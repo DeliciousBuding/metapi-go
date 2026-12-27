@@ -88,7 +88,7 @@ func (h *accountsHandler) batchAccounts(w http.ResponseWriter, r *http.Request) 
 		}
 
 		var existing store.Account
-		err := h.db.Get(&existing, "SELECT * FROM accounts WHERE id = ?", id)
+		err := h.db.Get(&existing, store.AccountByIDSQL, id)
 		if err != nil {
 			failedItems = append(failedItems, map[string]any{"id": id, "message": "Account not found"})
 			continue

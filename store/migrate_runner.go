@@ -100,6 +100,9 @@ func RunMigration(opts RunMigrationOptions) (*MigrationSummary, error) {
 	}
 
 	reportUncopiedSourceColumns(logw, snapshot)
+	if err := checkTSSnapshot(snapshot); err != nil {
+		return nil, fmt.Errorf("cannot copy source database: %w", err)
+	}
 
 	// 3. Build insert statements with full type coercion (matching TS buildStatements)
 	inserts := buildStatements(snapshot)

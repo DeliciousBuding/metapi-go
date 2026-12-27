@@ -10,6 +10,60 @@ import (
 	"testing"
 )
 
+func TestRunMigrationRequiresApplicationTables(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.db")
+	dst, err := openTargetDB(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if _, err := dst.Exec("INSERT INTO settings (key, value) VALUES ('keep', 'original')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"missing", "empty", "unrelated", "empty-app"} {
+		t.Run(name, func(t *testing.T) {
+			source := filepath.Join(dir, name+" #1.db")
+			switch name {
+			case "empty":
+				if err := os.WriteFile(source, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "unrelated", "empty-app":
+				db, err := Open(DialectSQLite, source, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ddl := "CREATE TABLE unrelated (id INTEGER PRIMARY KEY)"
+				if name == "empty-app" {
+					ddl = "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)"
+				}
+				if _, err := db.Exec(ddl); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			summary, err := RunMigration(RunMigrationOptions{FromPath: source, ToURL: target, Overwrite: true, Verify: true})
+			if name == "empty-app" {
+				if err != nil || summary == nil || countRows(t, dst, "settings") != 0 {
+					t.Fatalf("empty application database: %v", err)
+				}
+				return
+			}
+			if name == "missing" {
+				if _, err := os.Stat(source); !os.IsNotExist(err) {
+					t.Error("missing source created")
+				}
+			}
+			if err == nil || summary != nil || countRows(t, dst, "settings") != 1 {
+				t.Fatalf("invalid source should fail before overwrite: %v", err)
+			}
+		})
+	}
+}
+
 // TestRunMigration_SQLiteToSQLiteRoundTrip guards the extraction of
 // runMigration into the package-level RunMigration callable: a source SQLite
 // DB with a sites row + a non-runtime setting must land in a fresh target

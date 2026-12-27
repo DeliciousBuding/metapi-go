@@ -12,6 +12,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
+	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -92,11 +93,11 @@ func (h *accountsHandler) createAccount(w http.ResponseWriter, r *http.Request) 
 
 	// Return the initialized credential state, not the pre-sync snapshot.
 	var account store.Account
-	if err := h.db.Get(&account, "SELECT * FROM accounts WHERE id = ?", created.ID); err != nil {
+	if err := h.db.Get(&account, store.AccountByIDSQL, created.ID); err != nil {
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "Account saved, but its initialized state could not be loaded.")
 		return
 	}
-	caps := service.BuildCapabilitiesForAccount(&account)
+	caps := service.SiteAccountCapabilities(&account, site.Platform, site.URL)
 	routing.InvalidateCache()
 	globalAccountsCache.clear()
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -108,6 +109,7 @@ func (h *accountsHandler) createAccount(w http.ResponseWriter, r *http.Request) 
 		"tokenType":        created.TokenType,
 		"credentialMode":   string(service.ResolveStoredCredentialMode(&account)),
 		"capabilities":     caps,
+		"checkinStatus":    checkin.InspectBinding(r.Context(), h.cfg, h.db, &site, &account),
 		"modelCount":       modelCount,
 		"modelRefresh":     modelRefresh,
 		"apiTokenFound":    account.APIToken != nil && strings.TrimSpace(*account.APIToken) != "",

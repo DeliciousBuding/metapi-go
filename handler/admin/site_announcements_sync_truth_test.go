@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -344,5 +345,32 @@ func TestSiteAnnouncementFailureDeduplicatesPerSite(t *testing.T) {
 	}
 	if !strings.Contains(result.FailedSites[0].Message, "insert: first") || !strings.Contains(result.FailedSites[0].Message, "event: second") {
 		t.Fatalf("failure stages missing: %+v", result.FailedSites[0])
+	}
+}
+
+func TestSyncSiteAnnouncementsStopsOnLeaseCancellation(t *testing.T) {
+	db, _ := setupEventsAnnouncementsTest(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopped := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		select {
+		case <-r.Context().Done():
+			close(stopped)
+		case <-time.After(2 * time.Second):
+			t.Error("upstream notice fetch ignored cancellation")
+		}
+	}))
+	defer server.Close()
+	id := seedSiteAnnouncementSyncSite(t, db, "cancel", server.URL)
+	result := syncSiteAnnouncements(ctx, db, &id)
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("notice fetch did not stop")
+	}
+	if result.Inserted != 0 || result.Events != 0 || result.Notifications != 0 {
+		t.Fatalf("cancelled pass persisted a notice: %+v", result)
 	}
 }

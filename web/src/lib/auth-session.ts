@@ -33,7 +33,7 @@ export interface SessionStatus {
 
 export type AuthenticationOutcome =
   | { kind: 'authenticated'; expiresAtMs: number }
-  | { kind: 'anonymous'; expired: boolean }
+  | { kind: 'anonymous'; expired: boolean; unavailable?: true }
 
 export type AuthBootstrapState = 'idle' | 'checking' | 'complete'
 
@@ -45,13 +45,14 @@ type StorageLike = {
 
 function resolveStorage(storage?: StorageLike | null): StorageLike | null {
   if (storage) return storage
-  if (
-    typeof localStorage !== 'undefined' &&
-    typeof (localStorage as { getItem?: unknown }).getItem === 'function'
-  ) {
-    return localStorage
+  try {
+    return typeof globalThis.localStorage?.getItem === 'function'
+      ? globalThis.localStorage
+      : null
+  } catch {
+    // The storage getter itself can throw before getItem is reached.
+    return null
   }
-  return null
 }
 
 /** Result of the one-time startup probe (root route beforeLoad). */
@@ -144,35 +145,52 @@ export function clearAuthentication(): void {
  * cleared so the sign-in page shows.
  */
 export async function bootstrapAuthentication(): Promise<AuthenticationOutcome> {
-  const localMeta = readSessionMeta()
-  // "Expired" covers both the TTL elapsing AND the server ending a session
-  // that the client still considered live (logout elsewhere, revocation on
-  // token rotation): either way the user had a session that is now over.
-  const expiredLocally = localMeta !== null
-
+  const started = bootOutcome
+  const hadSession =
+    started?.kind === 'authenticated' || readSessionMeta() !== null
   try {
     const res = await fetch('/api/auth/session', {
       method: 'GET',
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
     })
     if (res.ok) {
-      const status = (await res.json()) as SessionStatus
-      if (status.authenticated && status.expiresAt) {
-        const expiresAtMs = Date.parse(status.expiresAt)
-        if (Number.isFinite(expiresAtMs)) {
-          return establishAuthentication(expiresAtMs)
-        }
+      const status: SessionStatus = await res.json()
+      if (bootOutcome && bootOutcome !== started) return bootOutcome
+      if (status.authenticated === false) {
+        clearAuthSession()
+        bootOutcome = { kind: 'anonymous', expired: hadSession }
+        return bootOutcome
       }
+      const expiresAtMs = confirmedSessionExpiry(status)
+      if (expiresAtMs !== null) return establishAuthentication(expiresAtMs)
     }
   } catch {
-    // Server unreachable during boot: fall through to the anonymous path.
-    // An authenticated cookie would still work once requests resume; the
-    // 401 interceptor reconciles if the server actually rejects us later.
+    // Network and JSON failures say nothing about the session's validity.
   }
-
+  if (bootOutcome && bootOutcome !== started) return bootOutcome
   clearAuthSession()
-  bootOutcome = { kind: 'anonymous', expired: expiredLocally }
+  bootOutcome = { kind: 'anonymous', expired: false, unavailable: true }
   return bootOutcome
+}
+
+// Active API calls slide the server cookie. Check once at the old deadline
+// instead of redirecting a still-active session or polling while idle.
+export async function ensureActiveSession(): Promise<boolean> {
+  if (hasValidAuthSession()) return true
+  if (bootOutcome?.kind !== 'authenticated') return false
+  return (await bootstrapAuthentication()).kind === 'authenticated'
+}
+
+export function confirmedSessionExpiry(status: SessionStatus): number | null {
+  if (status?.authenticated !== true || typeof status.expiresAt !== 'string')
+    return null
+  const expiresAtMs = Date.parse(status.expiresAt)
+  return expiresAtMs > Date.now() ? expiresAtMs : null
+}
+
+export function wasSessionCheckUnavailable(): boolean {
+  return bootOutcome?.kind === 'anonymous' && bootOutcome.unavailable === true
 }
 
 /**

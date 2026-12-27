@@ -94,3 +94,71 @@ func TestAccounts_Login_NewAPIScopedPATIsReused(t *testing.T) {
 		t.Fatal("the durable PAT was not persisted and reused")
 	}
 }
+
+func TestAccounts_NewAPIPATBindingAndMode(t *testing.T) {
+	for _, name := range []string{"anyrouter", "new-api"} {
+		t.Run(name, func(t *testing.T) {
+			db, r, _ := setupAccountsTest(t)
+			var hits atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				hits.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				if req.Header.Get("Authorization") != "Bearer nap_profile" || req.Header.Get("Cookie") != "" {
+					t.Error("unexpected auth shape")
+				}
+				switch req.URL.Path {
+				case "/api/user/self":
+					fmt.Fprint(w, `{"success":true,"data":{"id":37,"username":"demo","quota":500000}}`)
+				case "/api/token/":
+					http.Error(w, `{"success":false,"message":"missing key read scope"}`, http.StatusForbidden)
+				case "/api/user/models":
+					fmt.Fprint(w, `{"success":true,"data":["model"]}`)
+				default:
+					http.NotFound(w, req)
+				}
+			}))
+			defer upstream.Close()
+			site := doPostJSON(t, r, "/api/sites", map[string]any{"platform": name, "name": name, "url": upstream.URL})
+			var saved struct{ ID int64 }
+			if err := json.Unmarshal(site.Body.Bytes(), &saved); err != nil || saved.ID == 0 {
+				t.Fatal("missing site")
+			}
+			before := hits.Load()
+			body := map[string]any{"siteId": saved.ID, "accessToken": "Bearer nap_profile", "credentialMode": "apikey", "skipModelFetch": true}
+			for _, path := range []string{"/api/accounts/verify-token", "/api/accounts"} {
+				resp := doPostJSON(t, r, path, body)
+				if resp.Code != 400 || hits.Load() != before {
+					t.Fatalf("%s accepted a PAT in relay mode or sent it upstream, status=%d", path, resp.Code)
+				}
+			}
+			body["credentialMode"] = "session"
+			delete(body, "skipModelFetch")
+			resp := doPostJSON(t, r, "/api/accounts", body)
+			if resp.Code != 200 {
+				t.Fatalf("expected session bind, HTTP %d", resp.Code)
+			}
+			var acct struct {
+				ID              int64
+				TokenType       string
+				TokenSyncStatus string
+			}
+			if err := json.Unmarshal(resp.Body.Bytes(), &acct); err != nil || acct.ID == 0 || acct.TokenType != "session" || acct.TokenSyncStatus != "failed" {
+				t.Fatalf("binding failed to distinguish profile from relay key permissions: %+v", acct)
+			}
+			update := doPutJSON(t, r, "/api/accounts/"+itoa(acct.ID), map[string]any{"apiToken": "nap_profile", "credentialMode": "apikey"})
+			if update.Code != 400 {
+				t.Fatalf("editing relay key accepted PAT: %d", update.Code)
+			}
+			var checkin bool
+			var credential, extra string
+			var relay *string
+			if err := db.QueryRow("SELECT access_token,api_token,extra_config,checkin_enabled FROM accounts WHERE id=?", acct.ID).Scan(&credential, &relay, &extra, &checkin); err != nil {
+				t.Fatal(err)
+			}
+			var cfg struct{ PlatformUserID int64 }
+			if err := json.Unmarshal([]byte(extra), &cfg); err != nil || cfg.PlatformUserID != 37 || !checkin || credential != "nap_profile" || relay != nil {
+				t.Error("wrong stored account identity or credential mode")
+			}
+		})
+	}
+}

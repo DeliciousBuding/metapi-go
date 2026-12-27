@@ -8,6 +8,9 @@ import (
 )
 
 func (n *NewApiAdapter) Checkin(ctx context.Context, baseURL, accessToken string, platformUserId *int, proxy *ProxyConfig) (*CheckinResult, error) {
+	if isNewAPIPAT(accessToken) {
+		return n.standardCheckin(ctx, baseURL, accessToken, platformUserId, proxy), nil
+	}
 	resolvedUserID := n.resolveUserID(ctx, baseURL, accessToken, platformUserId, proxy)
 
 	var firstFailureMessage string

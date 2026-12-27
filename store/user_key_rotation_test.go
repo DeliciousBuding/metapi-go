@@ -22,7 +22,7 @@ func TestUserKeyRotationPreservesState(t *testing.T) {
 			}
 			// Expired, disabled and exhausted Keys can replace their secret, but
 			// rotation must not reactivate them or replenish any budget.
-			if _, err := f.db.Exec(`UPDATE downstream_api_keys SET enabled=FALSE,used_cost=3,used_requests=7,
+			if _, err := f.db.Exec(`UPDATE downstream_api_keys SET enabled=FALSE,used_cost=3,used_requests=7,updated_at='2001-01-01T00:00:00Z',
 				max_rpm=2,max_tpm=50,ip_allowlist='192.0.2.0/24',ip_blocklist='192.0.2.8',
 				allowed_route_ids='[1]',access_policy='{"version":1}',last_used_at='2001-01-01T00:00:00Z'
 				WHERE id=?`, key.ID); err != nil {

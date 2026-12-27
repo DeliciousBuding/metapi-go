@@ -5,6 +5,7 @@ import { clearAuthentication } from '@/lib/auth-session'
 import { toast } from '@/lib/toast'
 
 import {
+  resolveAuthErrorCode,
   resolveErrorMessage,
   resolveResponseMessage,
 } from './http-error-message'
@@ -25,8 +26,6 @@ declare module 'axios' {
     skipBusinessError?: boolean
     /** Skip all error toasts (caller will surface the error itself). */
     skipErrorHandler?: boolean
-    /** Skip GET request dedup for this call. */
-    disableDuplicate?: boolean
     /** Skip the 401 -> clear session -> redirect flow (login owns errors). */
     skipAuthRetry?: boolean
   }
@@ -52,6 +51,7 @@ export type FetchAuthenticatedOptions = RequestInit & {
 export type ApiErrorBody = {
   error?: string
   errorCode?: string
+  reason?: string
   request_id?: string
   /** Legacy TS-era error shape still answered by a few endpoints. */
   message?: string
@@ -75,41 +75,9 @@ export const apiClient = axios.create({
 })
 
 // ---------------------------------------------------------------------------
-// GET dedup — collapse identical in-flight GETs by URL and params.
-// Disabled per-request via `disableDuplicate`.
-// ---------------------------------------------------------------------------
-
-const inFlightGet = new Map<string, Promise<unknown>>()
-const originalGet = apiClient.get.bind(apiClient)
-
-apiClient.get = ((url: string, config: ApiRequestConfig = {}) => {
-  if (config.disableDuplicate) return originalGet(url, config)
-
-  const params = config.params ? JSON.stringify(config.params) : '{}'
-  const key = `${url}?${params}`
-  const existingRequest = inFlightGet.get(key)
-  if (existingRequest) return existingRequest
-
-  const request = originalGet(url, config).finally(() => {
-    inFlightGet.delete(key)
-  })
-  inFlightGet.set(key, request)
-  return request
-}) as typeof apiClient.get
-
-// ---------------------------------------------------------------------------
 // Response + error interceptors — business error toasts, session-end handling
 // on 401, and reauthRequired pass-through for sensitive operations (#1034).
 // ---------------------------------------------------------------------------
-
-/**
- * True when a 403 body carries the backend's "Invalid token" semantics
- * (rotated master token presented via the legacy Bearer track) rather than
- * an IP-allowlist rejection.
- */
-function isInvalidTokenMessage(message: string | undefined): boolean {
-  return !!message && message.toLowerCase().includes('invalid token')
-}
 
 apiClient.interceptors.response.use(
   (response) => {
@@ -151,7 +119,7 @@ apiClient.interceptors.response.use(
     // through to the generic error toast below.
     const sessionInvalid =
       status === 401 ||
-      (status === 403 && isInvalidTokenMessage(resolveResponseMessage(data)))
+      (status === 403 && resolveAuthErrorCode(data) === 'authInvalidToken')
     const sessionInvalidMessageKey =
       status === 401 ? 'common.sessionExpired' : 'common.tokenInvalid'
 

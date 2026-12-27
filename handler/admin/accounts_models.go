@@ -102,7 +102,7 @@ func (h *accountsHandler) manualModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var account store.Account
-	if err := h.db.Get(&account, "SELECT * FROM accounts WHERE id = ?", id); err != nil {
+	if err := h.db.Get(&account, store.AccountByIDSQL, id); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "account not found"})
 		return
 	}

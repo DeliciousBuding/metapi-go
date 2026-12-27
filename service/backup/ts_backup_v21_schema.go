@@ -19,6 +19,7 @@ type tsV21Field struct {
 	// (route_channels.weight, sites.global_weight, ...): importing explicit
 	// null as the DDL default instead of NULL keeps #933-family NULL rows out
 	// of the routing tables (a single NULL used to break the routing loads).
+	// Explicit null enabled flags fail closed. Omission retains the DDL default.
 	// nil keeps NULL — the right semantics for text and truly-nullable
 	// columns (accounts.balance stays unknown/nil per #933).
 	nullDefault any
@@ -62,11 +63,13 @@ var tsV21AccountTableSpecs = []tsV21TableSpec{
 		tsV21Field{"proxyUrl", "proxy_url", tsV21Text, nil},
 		tsV21Field{"useSystemProxy", "use_system_proxy", tsV21Bool, false},
 		tsV21Field{"customHeaders", "custom_headers", tsV21JSONText, nil},
+		tsV21Field{"customHeadersOverrideRequestHeaders", "custom_headers_override_request_headers", tsV21Bool, false},
 		tsV21Field{"status", "status", tsV21Text, nil},
 		tsV21Field{"isPinned", "is_pinned", tsV21Bool, false},
 		tsV21Field{"sortOrder", "sort_order", tsV21Int, int64(0)},
 		tsV21Field{"globalWeight", "global_weight", tsV21Real, float64(1)},
 		tsV21Field{"apiKey", "api_key", tsV21Text, nil},
+		tsV21Field{"maxConcurrency", "max_concurrency", tsV21Int, nil},
 		tsV21Field{"postRefreshProbeEnabled", "post_refresh_probe_enabled", tsV21Bool, false},
 		tsV21Field{"postRefreshProbeModel", "post_refresh_probe_model", tsV21Text, nil},
 		tsV21Field{"postRefreshProbeScope", "post_refresh_probe_scope", tsV21Text, nil},
@@ -79,7 +82,7 @@ var tsV21AccountTableSpecs = []tsV21TableSpec{
 		tsV21Field{"id", "id", tsV21Int, nil},
 		tsV21Field{"siteId", "site_id", tsV21Int, nil},
 		tsV21Field{"url", "url", tsV21Text, nil},
-		tsV21Field{"enabled", "enabled", tsV21Bool, nil},
+		tsV21Field{"enabled", "enabled", tsV21Bool, false},
 		tsV21Field{"sortOrder", "sort_order", tsV21Int, nil},
 		tsV21Field{"cooldownUntil", "cooldown_until", tsV21Text, nil},
 		tsV21Field{"lastSelectedAt", "last_selected_at", tsV21Text, nil},
@@ -127,7 +130,7 @@ var tsV21AccountTableSpecs = []tsV21TableSpec{
 		tsV21Field{"tokenGroup", "token_group", tsV21Text, nil},
 		tsV21Field{"valueStatus", "value_status", tsV21Text, nil},
 		tsV21Field{"source", "source", tsV21Text, nil},
-		tsV21Field{"enabled", "enabled", tsV21Bool, nil},
+		tsV21Field{"enabled", "enabled", tsV21Bool, false},
 		tsV21Field{"isDefault", "is_default", tsV21Bool, nil},
 		tsV21Field{"createdAt", "created_at", tsV21Text, nil},
 		tsV21Field{"updatedAt", "updated_at", tsV21Text, nil},
@@ -143,7 +146,7 @@ var tsV21AccountTableSpecs = []tsV21TableSpec{
 		tsV21Field{"decisionSnapshot", "decision_snapshot", tsV21JSONText, nil},
 		tsV21Field{"decisionRefreshedAt", "decision_refreshed_at", tsV21Text, nil},
 		tsV21Field{"routingStrategy", "routing_strategy", tsV21Text, nil},
-		tsV21Field{"enabled", "enabled", tsV21Bool, true},
+		tsV21Field{"enabled", "enabled", tsV21Bool, false},
 		tsV21Field{"createdAt", "created_at", tsV21Text, nil},
 		tsV21Field{"updatedAt", "updated_at", tsV21Text, nil},
 	),
@@ -163,7 +166,7 @@ var tsV21AccountTableSpecs = []tsV21TableSpec{
 		tsV21Field{"sourceModel", "source_model", tsV21Text, nil},
 		tsV21Field{"priority", "priority", tsV21Int, int64(0)},
 		tsV21Field{"weight", "weight", tsV21Int, int64(10)},
-		tsV21Field{"enabled", "enabled", tsV21Bool, true},
+		tsV21Field{"enabled", "enabled", tsV21Bool, false},
 		tsV21Field{"manualOverride", "manual_override", tsV21Bool, false},
 		tsV21Field{"successCount", "success_count", tsV21Int, int64(0)},
 		tsV21Field{"failCount", "fail_count", tsV21Int, int64(0)},
@@ -183,7 +186,7 @@ var tsV21AccountTableSpecs = []tsV21TableSpec{
 		tsV21Field{"description", "description", tsV21Text, nil},
 		tsV21Field{"groupName", "group_name", tsV21Text, nil},
 		tsV21Field{"tags", "tags", tsV21JSONText, nil},
-		tsV21Field{"enabled", "enabled", tsV21Bool, nil},
+		tsV21Field{"enabled", "enabled", tsV21Bool, false},
 		tsV21Field{"expiresAt", "expires_at", tsV21Text, nil},
 		tsV21Field{"maxCost", "max_cost", tsV21Real, nil},
 		tsV21Field{"usedCost", "used_cost", tsV21Real, nil},

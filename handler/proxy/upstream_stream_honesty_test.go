@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,12 @@ import (
 // difference between "upstream finished" and "upstream died mid-stream".
 func abruptSSEUpstream(prefix string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Closing a socket with unread request bytes can reset it before the
+		// client sees any response. Truncate the chunked response only after
+		// the request has arrived, so this tests a mid-stream failure.
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			return
+		}
 		hj, ok := w.(http.Hijacker)
 		if !ok {
 			return

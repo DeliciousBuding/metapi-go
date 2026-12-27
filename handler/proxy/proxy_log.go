@@ -69,13 +69,20 @@ func logProxy(ctx context.Context, cfg *UpstreamConfig, entry proxy.ProxyLogEntr
 	if cfg == nil {
 		return
 	}
+	settleProxyAttempt(ctx, &entry)
+	persistProxyLog(ctx, cfg, entry)
+}
+
+// Settle from the wire observation exactly once, even if the upstream
+// observation will be enriched later or the downstream write fails.
+func settleProxyAttempt(ctx context.Context, entry *proxy.ProxyLogEntry) {
 	if pac := auth.GetProxyAuth(ctx); pac != nil {
 		entry.OwnerUserID, entry.UserGroupID = pac.OwnerUserID, pac.UserGroupID
 	}
 	if wire := directProviderWireFromContext(ctx); wire != nil && wire.ProtocolSession != nil {
 		entry.ConversionDetails = wire.ProtocolSession.ConversionDetails()
 	}
-	requestLifecycleFromContext(ctx).recordAttempt(ctx, &entry)
+	requestLifecycleFromContext(ctx).recordAttempt(ctx, entry)
 	// Prefer explicit entry.RequestID; otherwise inherit chi/Metapi request id.
 	if entry.RequestID == "" {
 		entry.RequestID = proxy.RequestIDFromContext(ctx)
@@ -88,6 +95,9 @@ func logProxy(ctx context.Context, cfg *UpstreamConfig, entry proxy.ProxyLogEntr
 		}
 		auth.RecordManagedKeyQuotaUsage(proxyScopeFromContext(ctx).db, *entry.DownstreamAPIKeyID, quotaReservationID(ctx, *entry.DownstreamAPIKeyID), entry.TotalTokens, cost)
 	}
+}
+
+func persistProxyLog(ctx context.Context, cfg *UpstreamConfig, entry proxy.ProxyLogEntry) {
 	writer := cfg.LogProxy
 	if writer == nil {
 		writer = defaultLogProxyWriter

@@ -26,7 +26,7 @@ func enrichAccountOverviewRow(account map[string]any) map[string]any {
 		OAuthProvider: oauthProvider,
 	}
 	credentialMode := ResolveStoredCredentialMode(acct)
-	capabilities := BuildCapabilitiesFromCredentialMode(credentialMode, HasSessionToken(accessToken))
+	capabilities := SiteAccountCapabilities(acct, asString(account["sitePlatform"]), asString(account["siteUrl"]))
 	sessionCapable := capabilities.CanRefreshBalance
 
 	account["credentialMode"] = string(credentialMode)

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -889,16 +890,23 @@ func tableExists(db *DB, table string) (bool, error) {
 	return n > 0, nil
 }
 
+// Use the caller's connection for metadata lookups, including inside a Tx.
+type columnQueryer interface {
+	DriverName() string
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
 // columnExists reports whether table.column is present.
 // SQLite: PRAGMA table_info; PostgreSQL: information_schema.columns.
-func columnExists(db *DB, table, column string) (bool, error) {
+func columnExists(db columnQueryer, table, column string) (bool, error) {
 	table = strings.TrimSpace(table)
 	column = strings.TrimSpace(column)
 	if table == "" || column == "" {
 		return false, fmt.Errorf("store: columnExists: empty table or column")
 	}
 
-	if db.Dialect == DialectPostgres {
+	if db.DriverName() == "pgx" {
 		var n int
 		err := db.QueryRow(`
 			SELECT COUNT(*) FROM information_schema.columns

@@ -13,6 +13,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
+	"github.com/deliciousbuding/metapi-go/service/checkin"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -50,7 +51,7 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	var existing store.Account
 	err := h.db.Get(&existing,
-		"SELECT * FROM accounts WHERE site_id = ? AND username = ?",
+		"SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE a.site_id = ? AND a.username = ?",
 		body.SiteID, body.Username,
 	)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -98,6 +99,9 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	if uid := loginResult.PlatformUserID; uid != nil && *uid > 0 {
+		extraConfig["platformUserId"] = *uid
+	}
 	extraConfigStr := service.MarshalExtraConfig(extraConfig)
 
 	if reused {
@@ -127,7 +131,7 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 
 	// Fetch the created/updated account for response
 	var loginAcct store.Account
-	if err := h.db.Get(&loginAcct, "SELECT * FROM accounts WHERE site_id = ? AND username = ?", body.SiteID, body.Username); err != nil {
+	if err := h.db.Get(&loginAcct, "SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE a.site_id = ? AND a.username = ?", body.SiteID, body.Username); err != nil {
 		slog.Error("Failed to load login account", "err", err, "site_id", body.SiteID)
 		writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "Failed to load account.")
 		return
@@ -171,5 +175,6 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		"tokenSyncMessage": syncReport.Message,
 		"modelRefresh":     modelRefresh,
 		"reusedAccount":    reused,
+		"checkinStatus":    checkin.InspectBinding(r.Context(), h.cfg, h.db, &site, &loginAcct),
 	})
 }

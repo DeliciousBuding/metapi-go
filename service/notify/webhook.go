@@ -52,7 +52,7 @@ func (c *WebhookChannel) Send(cfg *config.RuntimeSettings, title, message, level
 
 	req, err := http.NewRequest(http.MethodPost, cfg.WebhookUrl, strings.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("webhook request build failed: %w", err)
+		return fmt.Errorf("webhook request build failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := doNotifyRequest(req)
@@ -61,41 +61,13 @@ func (c *WebhookChannel) Send(cfg *config.RuntimeSettings, title, message, level
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("webhook response status %d", resp.StatusCode)
-	}
-
-	// Parse response for known bot types
-	respBody, err := readNotifyResponseBody(resp.Body)
-	if err != nil {
-		return fmt.Errorf("webhook response read failed: %w", err)
-	}
 	if isWeCom {
-		var payload struct {
-			ErrCode int    `json:"errcode"`
-			ErrMsg  string `json:"errmsg"`
-		}
-		if err := json.Unmarshal(respBody, &payload); err != nil {
-			return fmt.Errorf("wecom webhook returned invalid JSON")
-		}
-		if payload.ErrCode != 0 {
-			return fmt.Errorf("wecom webhook error %d: %s", payload.ErrCode, payload.ErrMsg)
-		}
+		return checkBotResponse(resp, "wecom")
 	}
 	if isFeishu {
-		var payload struct {
-			Code int    `json:"code"`
-			Msg  string `json:"msg"`
-		}
-		if err := json.Unmarshal(respBody, &payload); err != nil {
-			return fmt.Errorf("feishu webhook returned invalid JSON")
-		}
-		if payload.Code != 0 {
-			return fmt.Errorf("feishu webhook error %d: %s", payload.Code, payload.Msg)
-		}
+		return checkBotResponse(resp, "feishu")
 	}
-
-	return nil
+	return checkBotResponse(resp, "webhook")
 }
 
 func isWeComBotWebhook(webhookURL string) bool {

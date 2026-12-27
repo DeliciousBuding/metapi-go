@@ -618,7 +618,7 @@ func TestImportTSV21RollsBackOnFailure(t *testing.T) {
 // TestImportTSV21NormalizesExplicitNullStats guards the #933-family residual
 // at the import edge: explicit JSON nulls on the nullable numeric/boolean stat
 // columns of sites / token_routes / route_channels must import as their DDL
-// defaults (0 / 10 / 1 / false / true) instead of NULL, so a TS backup can
+// defaults (enabled fails closed) instead of NULL, so a TS backup can
 // never seed a row that breaks the routing loaders' scans. Truly nullable
 // columns (accounts.balance) keep NULL semantics.
 func TestImportTSV21NormalizesExplicitNullStats(t *testing.T) {
@@ -687,8 +687,8 @@ func TestImportTSV21NormalizesExplicitNullStats(t *testing.T) {
 	if err := db.Get(&routeEnabled, "SELECT enabled FROM token_routes WHERE id = 1"); err != nil {
 		t.Fatalf("read imported token_route: %v", err)
 	}
-	if !routeEnabled.Valid || routeEnabled.Bool != true {
-		t.Errorf("token_routes.enabled = %+v, want true (DDL default), not NULL", routeEnabled)
+	if !routeEnabled.Valid || routeEnabled.Bool {
+		t.Errorf("token_routes.enabled = %+v, want false for explicit null", routeEnabled)
 	}
 
 	var channel struct {
@@ -714,8 +714,8 @@ func TestImportTSV21NormalizesExplicitNullStats(t *testing.T) {
 	if !channel.Weight.Valid || channel.Weight.Int64 != 10 {
 		t.Errorf("weight = %+v, want 10 (DDL default), not NULL", channel.Weight)
 	}
-	if !channel.Enabled.Valid || channel.Enabled.Bool != true {
-		t.Errorf("enabled = %+v, want true (DDL default), not NULL", channel.Enabled)
+	if !channel.Enabled.Valid || channel.Enabled.Bool {
+		t.Errorf("enabled = %+v, want false for explicit null", channel.Enabled)
 	}
 	if !channel.ManualOverride.Valid || channel.ManualOverride.Bool != false {
 		t.Errorf("manual_override = %+v, want false (DDL default), not NULL", channel.ManualOverride)

@@ -29,7 +29,7 @@ func (c *BarkChannel) Send(cfg *config.RuntimeSettings, title, message, level, t
 
 	req, err := http.NewRequest(http.MethodGet, reqURL, nil)
 	if err != nil {
-		return fmt.Errorf("bark request build failed: %w", err)
+		return fmt.Errorf("bark request build failed")
 	}
 	resp, err := doNotifyRequest(req)
 	if err != nil {
@@ -37,7 +37,7 @@ func (c *BarkChannel) Send(cfg *config.RuntimeSettings, title, message, level, t
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("bark response status %d", resp.StatusCode)
 	}
 	return nil

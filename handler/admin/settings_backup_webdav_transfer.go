@@ -27,8 +27,7 @@ func (h *backupHandler) exportToWebdav(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Type string `json:"type"`
 	}
-	if err := decodeOptionalJSONRequest(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !optionalBodyOK(w, r, &body) {
 		return
 	}
 	exportType := cfg.ExportType
@@ -168,20 +167,6 @@ func (h *backupHandler) importFromWebdav(w http.ResponseWriter, r *http.Request)
 	}
 	logImportedDownstreamKeys(h.db, result.newDownstreamApiKeys)
 	writeJSON(w, http.StatusOK, payload)
-}
-
-func decodeOptionalJSONRequest(r *http.Request, dst any) error {
-	raw, err := readAdminJSONBody(r.Body)
-	if err != nil {
-		return err
-	}
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil
-	}
-	if err := rejectDuplicateJSONKeys(raw); err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, dst)
 }
 
 func readLimitedWebdavBody(body io.Reader, maxBytes int64) ([]byte, error) {

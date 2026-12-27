@@ -62,7 +62,7 @@ func (n *NewApiAdapter) getAPITokensWithUserComplete(ctx context.Context, baseUR
 	for headers := range n.authThenCookies(accessToken, userID, nil) {
 		tokens, started, complete, err := n.fetchNewAPITokens(ctx, baseURL, headers, proxy)
 		// Once a page answers, the snapshot and any later error belong to this identity.
-		if started || err == nil {
+		if started || err == nil || isNewAPIPAT(accessToken) {
 			return tokens, complete, err
 		}
 		if headers["Cookie"] != "" {

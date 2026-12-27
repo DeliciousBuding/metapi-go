@@ -52,7 +52,7 @@ export type KeyContextDecisionResponse = {
   decision: RouteDecision
 }
 
-import { request, buildQueryString } from './transport'
+import { confirmHeader, request, buildQueryString } from './transport'
 
 /** PUT /api/channels/batch response envelope — per-item truth. */
 export type BatchUpdateChannelsResult = {
@@ -65,13 +65,6 @@ export type BatchUpdateChannelsResult = {
 // Only explicit synchronous callers wait for a fleet-wide rebuild. The UI
 // submits wait:false and observes the task through the existing tasks API.
 const REBUILD_ROUTES_TIMEOUT_MS = 300_000
-
-/** Master-token re-confirmation header for sensitive admin reads (#1034). */
-function confirmHeader(
-  confirmToken?: string
-): Record<string, string> | undefined {
-  return confirmToken ? { 'X-Admin-Confirm-Token': confirmToken } : undefined
-}
 
 type AccountTokenValueResponse = {
   success: boolean
@@ -93,9 +86,6 @@ export const tokenRoutesApi = {
   getAccountTokenValue: (id: number, confirmToken?: string) =>
     request<AccountTokenValueResponse>(`/api/account-tokens/${id}/value`, {
       headers: confirmHeader(confirmToken),
-      // Never join another in-flight GET: the request carries a one-shot
-      // confirmation header and must run exactly when the operator submits.
-      disableDuplicate: true,
       skipErrorHandler: true,
     }),
   addAccountToken: (data: unknown) =>
@@ -124,6 +114,14 @@ export const tokenRoutesApi = {
   // render that breakdown themselves, so the generic interceptor toast — whose
   // message is the always-"执行完成" envelope text and would read as success
   // even on partial failure — is suppressed in favour of the precise feedback.
+  getCheckinAccounts: () => request('/api/checkin/accounts'),
+  reconcileCheckin: (id: number) =>
+    request(`/api/checkin/reconcile/${id}`, { method: 'POST' }),
+  retryFailedCheckins: () =>
+    request('/api/checkin/retry-failed', {
+      method: 'POST',
+      skipBusinessError: true,
+    }),
   triggerCheckinAll: () =>
     request('/api/checkin/trigger', {
       method: 'POST',

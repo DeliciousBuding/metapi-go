@@ -14,9 +14,10 @@ func (n *NewApiAdapter) GetModels(ctx context.Context, baseURL, token string, pl
 	// classify the last one (#1232 is a report about exactly that ambiguity).
 	lad := &modelFetchLadder{}
 
-	openAIModels := n.getOpenAIModels(ctx, baseURL, token, proxy, lad)
-	if len(openAIModels) > 0 {
-		return openAIModels, nil
+	if !isNewAPIPAT(token) {
+		if openAIModels := n.getOpenAIModels(ctx, baseURL, token, proxy, lad); len(openAIModels) > 0 {
+			return openAIModels, nil
+		}
 	}
 
 	userID := n.resolveUserID(ctx, baseURL, token, platformUserId, proxy)

@@ -2,6 +2,7 @@ package alert
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -30,13 +31,34 @@ type TokenExpiredParams struct {
 // network, 429, and 5xx must never force-mark accounts.status='expired'.
 // Mirrors TS reportTokenExpired() with a hard mark guard.
 func ReportTokenExpired(cfg *config.RuntimeSettings, db *store.DB, params TokenExpiredParams) {
+	PrepareTokenExpired(db, params).report(cfg, db)
+}
+
+// AccountAlert separates the database changes from network delivery. Balance
+// refreshes record the alert while the target is locked and send after commit.
+type AccountAlert struct {
+	accountID                 int64
+	eventType, title, message string
+	level                     notifypkg.NotificationLevel
+	taskTag                   string
+	expiredReason             string
+}
+
+type accountAlertStore interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Get(dest any, query string, args ...any) error
+	DriverName() string
+}
+
+// PrepareTokenExpired classifies and enriches the alert without writing state.
+func PrepareTokenExpired(db *store.DB, params TokenExpiredParams) *AccountAlert {
 	if !ShouldMarkAccountExpired(params.HTTPStatus, params.Detail) {
 		slog.Info("ReportTokenExpired skipped: detail is not confirmed credential expiry",
 			"accountID", params.AccountID,
 			"httpStatus", params.HTTPStatus,
 			"detail", params.Detail,
 		)
-		return
+		return nil
 	}
 
 	accountLabel := orID(params.Username, params.AccountID)
@@ -54,31 +76,16 @@ func ReportTokenExpired(cfg *config.RuntimeSettings, db *store.DB, params TokenE
 		detail = fmt.Sprintf(" (%s)", detailText)
 	}
 
-	createdAt := service.FormatUtcSqlDateTime(time.Now())
-
-	// Write events
-	_ = createdAt
 	message := enrichAlertMessage(db, fmt.Sprintf("%s @ %s token is invalid or expired%s", accountLabel, siteLabel, detail),
 		alertEnrichmentScope{accountID: &params.AccountID})
-	service.CreateEvent(db, "token", "Token expired",
-		message, "error", params.AccountID, "account")
-
-	// Update account status
-	db.Exec("UPDATE accounts SET status = 'expired', updated_at = ? WHERE id = ?",
-		time.Now().UTC().Format(time.RFC3339), params.AccountID)
-
-	// Set runtime health
 	healthReason := "access token expired"
 	if detailText != "" {
 		healthReason = "access token expired: " + detailText
 	}
-	service.SetAccountRuntimeHealth(db, params.AccountID, service.RuntimeHealthEntry{
-		State: service.HealthUnhealthy, Reason: healthReason, Source: service.HealthSourceAuth,
-	})
-
-	// Send notification
-	notifypkg.SendNotification(cfg, "Token expired", message,
-		string(notifypkg.LevelError), &notifypkg.SendNotificationOptions{TaskTag: "token_expired"})
+	return &AccountAlert{
+		accountID: params.AccountID, eventType: "token", title: "Token expired", message: message,
+		level: notifypkg.LevelError, taskTag: "token_expired", expiredReason: healthReason,
+	}
 }
 
 // LowBalanceParams holds parameters for reportLowBalance.
@@ -104,19 +111,13 @@ const lowBalanceEventWindow = 24 * time.Hour
 // (balance < 1) — it never fired a real-time trigger. metapi-go does better:
 // the alert lands as soon as the refresh observes the low balance.
 func ReportLowBalance(cfg *config.RuntimeSettings, db *store.DB, params LowBalanceParams) {
-	if db == nil || params.Balance >= params.Threshold {
-		return
-	}
+	PrepareLowBalance(db, params).report(cfg, db)
+}
 
-	// Dedup: skip if a low-balance event for this account was logged recently.
-	since := time.Now().UTC().Add(-lowBalanceEventWindow).Format(time.RFC3339)
-	var recent int
-	if err := db.Get(&recent,
-		`SELECT COUNT(*) FROM events
-		 WHERE type = 'balance' AND related_id = ? AND related_type = 'account'
-		   AND created_at >= ?`,
-		params.AccountID, since); err == nil && recent > 0 {
-		return
+// PrepareLowBalance resolves the message before starting a write transaction.
+func PrepareLowBalance(db *store.DB, params LowBalanceParams) *AccountAlert {
+	if db == nil || params.Balance >= params.Threshold {
+		return nil
 	}
 
 	accountLabel := orID(params.Username, params.AccountID)
@@ -130,11 +131,64 @@ func ReportLowBalance(cfg *config.RuntimeSettings, db *store.DB, params LowBalan
 			accountLabel, siteLabel, params.Balance, params.Threshold),
 		alertEnrichmentScope{accountID: &params.AccountID})
 
-	service.CreateEvent(db, "balance", "Low balance", msg, "warning",
-		params.AccountID, "account")
+	return &AccountAlert{
+		accountID: params.AccountID, eventType: "balance", title: "Low balance", message: msg,
+		level: notifypkg.LevelWarning, taskTag: "low_balance",
+	}
+}
 
-	notifypkg.SendNotification(cfg, "Low balance", msg, string(notifypkg.LevelWarning),
-		&notifypkg.SendNotificationOptions{TaskTag: "low_balance"})
+// MarkExpired persists the status and auth health of a confirmed expiry.
+func (a *AccountAlert) MarkExpired(db accountAlertStore) error {
+	if a == nil || a.expiredReason == "" {
+		return nil
+	}
+	if err := service.UpdateAccountFields(db, a.accountID, map[string]any{"status": "expired"}); err != nil {
+		return err
+	}
+	return service.SetAccountRuntimeHealth(db, a.accountID, service.RuntimeHealthEntry{
+		State: service.HealthUnhealthy, Reason: a.expiredReason, Source: service.HealthSourceAuth,
+	})
+}
+
+// RecordEvent deduplicates under the account lock. A duplicate is the only
+// reason to suppress delivery: event storage has always been best effort.
+func (a *AccountAlert) RecordEvent(db accountAlertStore) (send bool, err error) {
+	if a.eventType == "balance" {
+		since := time.Now().UTC().Add(-lowBalanceEventWindow).Format(time.RFC3339)
+		var recent int
+		if err := db.Get(&recent,
+			`SELECT COUNT(*) FROM events
+			 WHERE type = 'balance' AND related_id = ? AND related_type = 'account'
+			   AND created_at >= ?`, a.accountID, since); err != nil {
+			return true, err
+		}
+		if recent > 0 {
+			return false, nil
+		}
+	}
+	return true, service.CreateEvent(db, a.eventType, a.title, a.message, string(a.level), a.accountID, "account")
+}
+
+// Send performs network I/O and must run after a successful commit.
+func (a *AccountAlert) Send(cfg *config.RuntimeSettings) {
+	notifypkg.SendNotification(cfg, a.title, a.message, string(a.level),
+		&notifypkg.SendNotificationOptions{TaskTag: a.taskTag})
+}
+
+func (a *AccountAlert) report(cfg *config.RuntimeSettings, db *store.DB) {
+	if a == nil {
+		return
+	}
+	send, err := a.RecordEvent(db)
+	if err != nil {
+		slog.Warn("failed to record account alert", "error", err)
+	}
+	if err := a.MarkExpired(db); err != nil {
+		slog.Warn("failed to mark account expired", "accountID", a.accountID, "error", err)
+	}
+	if send {
+		a.Send(cfg)
+	}
 }
 
 type ProxyAllFailedParams struct {

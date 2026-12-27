@@ -46,8 +46,8 @@ func TestSessionCreateValidateRevoke(t *testing.T) {
 		t.Fatalf("Count = %d, want 1", sm.Count(ctx))
 	}
 
-	got := sm.Validate(ctx, raw)
-	if got == nil {
+	got, err := sm.Validate(ctx, raw)
+	if err != nil || got == nil {
 		t.Fatal("Validate(live token) = nil, want session")
 	}
 	if got.TokenHash != sess.TokenHash {
@@ -55,12 +55,12 @@ func TestSessionCreateValidateRevoke(t *testing.T) {
 	}
 
 	// A truncated/altered credential must not validate.
-	if sm.Validate(ctx, raw[:len(raw)-2]) != nil {
+	if got, err := sm.Validate(ctx, raw[:len(raw)-2]); got != nil || err != nil {
 		t.Fatal("Validate accepted a mutated credential")
 	}
 
 	sm.Revoke(ctx, raw)
-	if sm.Validate(ctx, raw) != nil {
+	if got, err := sm.Validate(ctx, raw); got != nil || err != nil {
 		t.Fatal("Validate after Revoke must be nil")
 	}
 	if sm.Count(ctx) != 0 {
@@ -80,7 +80,7 @@ func TestSessionExpiryAndLazyGC(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	time.Sleep(1100 * time.Millisecond)
-	if sm.Validate(ctx, raw) != nil {
+	if got, err := sm.Validate(ctx, raw); got != nil || err != nil {
 		t.Fatal("Validate must reject an expired session")
 	}
 	if sm.Count(ctx) != 0 {
@@ -98,12 +98,27 @@ func TestSessionSlidingExpiry(t *testing.T) {
 	}
 	first := sess.ExpiresAt
 	time.Sleep(1100 * time.Millisecond)
-	got := sm.Validate(ctx, raw)
-	if got == nil {
+	got, err := sm.Validate(ctx, raw)
+	if err != nil || got == nil {
 		t.Fatal("Validate inside TTL = nil")
 	}
 	if !got.ExpiresAt.After(first) {
 		t.Fatalf("expiry did not slide: was %s, now %s", first, got.ExpiresAt)
+	}
+}
+
+func TestSessionValidationFailsClosedOnRefreshError(t *testing.T) {
+	sm := newTestSessionManager(t, time.Hour)
+	raw, _, err := sm.Create(t.Context(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm.db.SetMaxOpenConns(1)
+	if _, err := sm.db.ExecContext(t.Context(), "PRAGMA query_only = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if sess, err := sm.Validate(t.Context(), raw); sess != nil || err == nil {
+		t.Fatal("a failed session renewal must return an error and no session")
 	}
 }
 
@@ -152,7 +167,7 @@ func TestSessionRevokeAllOnRotation(t *testing.T) {
 	}
 	sm.RevokeAll(ctx)
 	for i, raw := range raws {
-		if sm.Validate(ctx, raw) != nil {
+		if got, err := sm.Validate(ctx, raw); got != nil || err != nil {
 			t.Fatalf("session %d survived RevokeAll", i)
 		}
 	}
@@ -166,7 +181,7 @@ func TestSessionManagerNilFailsClosed(t *testing.T) {
 	if _, _, err := sm.Create(context.Background(), "", ""); err == nil {
 		t.Fatal("nil manager Create must error")
 	}
-	if sm.Validate(context.Background(), "anything") != nil {
+	if got, err := sm.Validate(context.Background(), "anything"); got != nil || err == nil {
 		t.Fatal("nil manager Validate must be nil")
 	}
 	sm.Revoke(context.Background(), "anything") // must not panic
@@ -234,8 +249,8 @@ func TestSessionCookieSecureModes(t *testing.T) {
 			if tc.trusted {
 				req = req.WithContext(trustedproxy.WithTrust(req.Context()))
 			}
-			if got := cookieSecure(req, tc.mode); got != tc.secure {
-				t.Fatalf("cookieSecure(%q) = %v, want %v", tc.mode, got, tc.secure)
+			if got := CookieSecure(req, tc.mode); got != tc.secure {
+				t.Fatalf("CookieSecure(%q) = %v, want %v", tc.mode, got, tc.secure)
 			}
 		})
 	}

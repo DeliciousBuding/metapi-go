@@ -74,8 +74,11 @@ func (s *CheckinScheduler) runStaleAccountCatchUp(dbw *store.DB) {
 	defer cancel()
 	runWithSchedulerLease(jobCtx, dbw, s.Name(), func(passCtx context.Context) {
 		results := checkin.CheckinAllContext(passCtx, s.cfg, dbw, staleIDs, "catchup")
+		if results == nil || passCtx.Err() != nil {
+			return
+		}
 		ok, bad := countResults(results)
-		slog.Info("checkin: stale account catch-up done", "enqueued", len(staleIDs), "success", ok, "failed", bad)
+		slog.Info("checkin: stale account catch-up done", "enqueued", len(staleIDs), "success", ok, "failed", bad, "skipped", len(results)-ok-bad)
 	})
 }
 

@@ -24,7 +24,7 @@ func TestQueryTableAsJSONRejectsUnknownTable(t *testing.T) {
 		"not_a_table",
 		"",
 	} {
-		rows, _, err := queryTableAsJSON(db, table, nil)
+		rows, _, err := queryTableAsJSON(t.Context(), db, table, nil)
 		if err == nil {
 			t.Errorf("queryTableAsJSON(%q) returned %d rows and no error, want an unknown-table rejection", table, len(rows))
 			continue
@@ -42,7 +42,7 @@ func TestQueryTableAsJSONReadsAKnownTable(t *testing.T) {
 		t.Fatalf("seed setting: %v", err)
 	}
 
-	rows, _, err := queryTableAsJSON(db, "settings", nil)
+	rows, _, err := queryTableAsJSON(t.Context(), db, "settings", nil)
 	if err != nil {
 		t.Fatalf("queryTableAsJSON(settings) = %v", err)
 	}

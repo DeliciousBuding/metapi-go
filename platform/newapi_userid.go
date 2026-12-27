@@ -23,7 +23,7 @@ func (n *NewApiAdapter) userIDHeaders(userID *int) map[string]string {
 
 func (n *NewApiAdapter) authHeaders(accessToken string, userID *int) map[string]string {
 	headers := n.userIDHeaders(userID)
-	headers["Authorization"] = "Bearer " + accessToken
+	headers["Authorization"] = "Bearer " + stripBearerPrefix(accessToken)
 	return headers
 }
 
@@ -51,6 +51,9 @@ func (n *NewApiAdapter) authThenCookies(token string, userID *int, probeCookieID
 
 func (n *NewApiAdapter) cookieHeaderCandidates(token string, userID *int) iter.Seq[map[string]string] {
 	return func(yield func(map[string]string) bool) {
+		if isNewAPIPAT(token) {
+			return
+		}
 		for _, cookie := range buildCookieCandidates(token) {
 			if !yield(n.cookieHeaders(cookie, userID)) {
 				return
@@ -76,6 +79,9 @@ func (n *NewApiAdapter) fetchUserSelfByCookie(ctx context.Context, baseURL, toke
 }
 
 func (n *NewApiAdapter) probeUserIDByCookie(ctx context.Context, baseURL, token string, proxy *ProxyConfig) *int {
+	if isNewAPIPAT(token) {
+		return nil
+	}
 	candidates := n.buildUserIDProbeCandidates(token)
 	for _, cookie := range buildCookieCandidates(token) {
 		for _, id := range candidates {

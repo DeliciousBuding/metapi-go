@@ -18,9 +18,6 @@ func RevalidateQueuedRequest(db *store.DB, r *http.Request, previous *ProxyAuthC
 	if !result.OK || result.Key == nil {
 		return result
 	}
-	sameID := func(a, b *int64) bool {
-		return a == nil && b == nil || a != nil && b != nil && *a == *b
-	}
 	if result.Key.ID != *previous.KeyID || !sameID(result.Key.OwnerUserID, previous.OwnerUserID) || !sameID(result.Key.UserGroupID, previous.UserGroupID) {
 		return DownstreamTokenAuthResult{StatusCode: 403, Reason: "identity_changed", Error: "Queued request identity changed"}
 	}
@@ -28,4 +25,8 @@ func RevalidateQueuedRequest(db *store.DB, r *http.Request, previous *ProxyAuthC
 		return DownstreamTokenAuthResult{StatusCode: 403, Reason: reason, Error: "IP address is not allowed for this API key"}
 	}
 	return result
+}
+
+func sameID(a, b *int64) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }

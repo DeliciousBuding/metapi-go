@@ -15,7 +15,9 @@ export function CheckinPageHeader({
   query,
   accountsEmpty,
   onManualCheckin,
+  showRefresh = true,
 }: {
+  showRefresh?: boolean
   query: ReturnType<typeof useCheckinLogs>
   accountsEmpty: boolean
   onManualCheckin: () => void
@@ -62,24 +64,28 @@ export function CheckinPageHeader({
       description={t('checkin.page.description')}
       actions={
         <>
-          <QuietRefreshStatus
-            updatedAt={dataUpdatedAt ?? 0}
-            hasError={Boolean(error)}
-            className='hidden sm:inline'
-          />
-          <Button
-            variant='outline'
-            size='icon-sm'
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            aria-label={t('proxyLogs.page.refresh')}
-            data-hit-area
-          >
-            <RefreshCw
-              aria-hidden='true'
-              className={showRefreshSpin ? 'animate-spin' : undefined}
-            />
-          </Button>
+          {showRefresh && (
+            <>
+              <QuietRefreshStatus
+                updatedAt={dataUpdatedAt ?? 0}
+                hasError={Boolean(error)}
+                className='hidden sm:inline'
+              />
+              <Button
+                variant='outline'
+                size='icon-sm'
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                aria-label={t('proxyLogs.page.refresh')}
+                data-hit-area
+              >
+                <RefreshCw
+                  aria-hidden='true'
+                  className={showRefreshSpin ? 'animate-spin' : undefined}
+                />
+              </Button>
+            </>
+          )}
           <Button
             variant='outline'
             onClick={onManualCheckin}

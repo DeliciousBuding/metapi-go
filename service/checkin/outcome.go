@@ -1,6 +1,7 @@
 package checkin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -22,11 +23,11 @@ func skipIneligibleAccount(db *store.DB, aws *service.AccountWithSite, options *
 	var reason, message, eventWarning string
 	disabled := false
 	switch {
-	case isAccountDisabled(aws.Account.Status):
+	case isDisabled(aws.Account.Status):
 		reason, message = "account_disabled", "account disabled"
 		eventWarning = "CheckinAccount: failed to persist disabled-account skipped event"
 		disabled = true
-	case IsSiteDisabled(aws.Site.Status):
+	case isDisabled(aws.Site.Status):
 		reason, message = "site_disabled", "site disabled"
 		eventWarning = "CheckinAccount: failed to persist skipped event"
 		disabled = true
@@ -60,174 +61,137 @@ func skipIneligibleAccount(db *store.DB, aws *service.AccountWithSite, options *
 	return &CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: reason, Message: message}
 }
 
-func recordCheckinResult(cfg *config.Config, db *store.DB, aws *service.AccountWithSite, options *CheckinOptions, result *platform.CheckinResult, guessedPlatformUserID int64) CheckinResult {
+func normalizeResult(result *platform.CheckinResult) (CheckinResult, service.RuntimeHealthEntry) {
+	out := CheckinResult{Status: CheckinSuccess, Message: result.Message, Reward: result.Reward}
+	health := service.RuntimeHealthEntry{State: service.HealthHealthy, Source: service.HealthSourceCheckin, Reason: result.Message}
+	switch {
+	case platform.IsUnsupportedCheckinMessage(result.Message):
+		out.Status = CheckinSkipped
+		health.State, health.Reason = service.HealthDegraded, "site does not support check-in endpoint"
+	case platform.IsManualVerificationRequiredMessage(result.Message):
+		out.Status = CheckinSkipped
+		out.Message = "the site requires Turnstile verification; manual check-in is needed"
+		health.State, health.Reason = service.HealthDegraded, out.Message
+	case platform.IsAlreadyCheckedInMessage(result.Message):
+		health.Reason = "already checked in today"
+	case !result.Success:
+		out.Status = CheckinFailed
+		health.State = service.HealthUnhealthy
+	case health.Reason == "":
+		health.Reason = "check-in succeeded"
+	}
+	out.Success = out.Status != CheckinFailed
+	out.Skipped = out.Status == CheckinSkipped
+	return out, health
+}
+
+// Commit the log, health and daily state together. Balance and notification
+// requests run after releasing the account lock.
+func (s *accountState) recordResult(parent, ctx context.Context, cfg *config.Config, db *store.DB, aws *service.AccountWithSite, opts *CheckinOptions, result *platform.CheckinResult, standard bool) CheckinResult {
+	out, health := normalizeResult(result)
 	account, site := &aws.Account, &aws.Site
-	accountID := account.ID
-	isCloudflare := alert.IsCloudflareChallenge(result.Message)
-	alreadyCheckedIn := platform.IsAlreadyCheckedInMessage(result.Message)
-	// One vocabulary, four readers (runner, failure classifier, health reader,
-	// New API cookie ladder): platform owns it.
-	unsupportedCheckin := platform.IsUnsupportedCheckinMessage(result.Message)
-	manualVerificationRequired := platform.IsManualVerificationRequiredMessage(result.Message)
-	manualVerificationMessage := "the site requires Turnstile verification; manual check-in is needed"
-	logMessage := result.Message
-	if manualVerificationRequired {
-		logMessage = manualVerificationMessage
+	already := platform.IsAlreadyCheckedInMessage(result.Message)
+	now := siteTime(site.Platform, time.Now())
+	s.finish(&out, result, now, standard)
+	var expired *alert.AccountAlert
+	if !out.Success && alert.ShouldMarkAccountExpired(0, out.Message) {
+		expired = alert.PrepareTokenExpired(db, alert.TokenExpiredParams{
+			AccountID: account.ID, Username: account.Username, SiteName: &site.Name, Detail: out.Message,
+		})
 	}
-	effectiveSuccess := result.Success || alreadyCheckedIn || unsupportedCheckin || manualVerificationRequired
-	shouldRefreshBalance := result.Success || alreadyCheckedIn
-	directCheckinSuccess := result.Success && !alreadyCheckedIn && !unsupportedCheckin
-	shouldAdvanceLastCheckinAt := directCheckinSuccess || (alreadyCheckedIn && options.ScheduleMode != "interval")
-
-	normalizedStatus := CheckinSuccess
-	if !effectiveSuccess {
-		normalizedStatus = CheckinFailed
-	} else if unsupportedCheckin || manualVerificationRequired {
-		normalizedStatus = CheckinSkipped
+	var logID int64
+	err := service.WithAccountTarget(parent, db, aws, func(tx *store.Tx, current *service.AccountWithSite) error {
+		if err := s.save(parent, tx); err != nil {
+			return err
+		}
+		stamp := now.UTC().Format(time.RFC3339)
+		if out.Status == CheckinSuccess {
+			if !already || opts.ScheduleMode != "interval" {
+				if _, err := tx.Exec("UPDATE accounts SET last_checkin_at=? WHERE id=?", stamp, account.ID); err != nil {
+					return err
+				}
+			}
+			if err := updateCheckedAccount(tx, &current.Account); err != nil {
+				return err
+			}
+		}
+		if expired != nil {
+			if err := expired.MarkExpired(tx); err != nil {
+				return err
+			}
+		} else if err := service.SetAccountRuntimeHealth(tx, account.ID, health); err != nil {
+			return err
+		}
+		return tx.Get(&logID, "INSERT INTO checkin_logs (account_id, status, message, reward, failure_reason, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+			account.ID, string(out.Status), out.Message, out.Reward, classifyAndMarshalFailureReason(out.Message, out.Status), stamp)
+	})
+	if err != nil {
+		return stateError(err)
 	}
-
-	logReward := result.Reward
-	var refreshedBalanceInfo *platform.BalanceInfo
-
-	// Post-success processing
-	if effectiveSuccess {
-		var healthState service.RuntimeHealthState
-		healthReason := ""
-		if unsupportedCheckin {
-			healthState = service.HealthDegraded
-			healthReason = "site does not support check-in endpoint"
-		} else if manualVerificationRequired {
-			healthState = service.HealthDegraded
-			healthReason = manualVerificationMessage
-		} else if alreadyCheckedIn {
-			healthState = service.HealthHealthy
-			healthReason = "already checked in today"
-		} else {
-			healthState = service.HealthHealthy
-			healthReason = "check-in succeeded"
-			if result.Message != "" {
-				healthReason = result.Message
-			}
-		}
-		if err := service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
-			State: healthState, Reason: healthReason, Source: service.HealthSourceCheckin,
-		}); err != nil {
-			return CheckinResult{Success: false, Status: CheckinFailed, Message: "failed to persist runtime health: " + err.Error()}
-		}
-
-		// Update account fields
-		var setClauses []string
-		var args []any
-
-		if shouldAdvanceLastCheckinAt {
-			now := time.Now().UTC().Format(time.RFC3339)
-			setClauses = append(setClauses, "last_checkin_at = ?")
-			args = append(args, now)
-		}
-
-		if guessedPlatformUserID != 0 {
-			newConfig := service.MergeExtraConfig(account.ExtraConfig, map[string]any{
-				"platformUserId": float64(guessedPlatformUserID),
-			})
-			if newConfig != nil {
-				setClauses = append(setClauses, "extra_config = ?")
-				args = append(args, *newConfig)
-			}
-		}
-
-		if account.Status == "expired" {
-			setClauses = append(setClauses, "status = ?", "updated_at = ?")
-			args = append(args, "active", time.Now().UTC().Format(time.RFC3339))
-		}
-
-		if len(setClauses) > 0 {
-			query := "UPDATE accounts SET " + strings.Join(setClauses, ", ") + " WHERE id = ?"
-			args = append(args, accountID)
-			if _, err := db.Exec(query, args...); err != nil {
-				return CheckinResult{Success: false, Status: CheckinFailed, Message: "failed to update account after checkin: " + err.Error()}
-			}
-		}
-
-		// Refresh balance if needed
-		if shouldRefreshBalance {
-			balanceResult, balErr := balance.RefreshBalance(cfg, db, accountID)
-			if balErr == nil && balanceResult != nil {
-				refreshedBalanceInfo = balanceResult.BalanceInfo
-			}
-		}
-
-		// The adapter owns native award fields and their units. A non-empty
-		// reward (including explicit "0") is authoritative; free-form message
-		// numbers may be dates or total balances, not money awarded here.
-		// The account snapshot predates the refresh above. DEFAULT 0 is not a
-		// known baseline: require evidence of a prior successful balance read.
-		if directCheckinSuccess && strings.TrimSpace(logReward) == "" &&
-			refreshedBalanceInfo != nil && account.Balance != nil &&
-			account.LastBalanceRefresh != nil && strings.TrimSpace(*account.LastBalanceRefresh) != "" {
-			inferredReward := InferRewardFromBalanceDelta(*account.Balance, refreshedBalanceInfo.Balance)
-			if inferredReward > 0 {
-				logReward = strconv.FormatFloat(inferredReward, 'f', -1, 64)
-			}
+	if out.Status == CheckinSuccess {
+		bal, err := balance.RefreshBalanceContext(ctx, cfg, db, account.ID)
+		if err == nil && bal != nil && bal.BalanceInfo != nil && !already && result.Stats == nil && strings.TrimSpace(out.Reward) == "" {
+			out.Reward = recordBalanceDelta(parent, db, aws, logID, bal.BalanceInfo.Balance)
 		}
 	}
 
-	// Write checkin_logs
-	createdAt := time.Now().UTC().Format(time.RFC3339)
-	if _, err := db.Exec("INSERT INTO checkin_logs (account_id, status, message, reward, failure_reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-		accountID, string(normalizedStatus), logMessage, logReward, classifyAndMarshalFailureReason(logMessage, normalizedStatus), createdAt); err != nil {
-		return CheckinResult{Success: false, Status: CheckinFailed, Message: "failed to persist checkin log: " + err.Error()}
+	isCloudflare := alert.IsCloudflareChallenge(out.Message)
+	if !opts.SkipEvent {
+		writeCheckinEvent(db, aws, out, isCloudflare)
 	}
-
-	outcome := CheckinResult{
-		Success: effectiveSuccess,
-		Status:  normalizedStatus,
-		Skipped: normalizedStatus == CheckinSkipped,
-		Message: logMessage,
-		Reward:  logReward,
-	}
-	if !options.SkipEvent {
-		writeCheckinEvent(db, aws, outcome, isCloudflare)
-	}
-
-	// Post-failure processing
-	if !effectiveSuccess {
-		if err := service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
-			State: service.HealthUnhealthy, Reason: result.Message,
-			Source: service.HealthSourceCheckin,
-		}); err != nil {
-			return CheckinResult{Success: false, Status: CheckinFailed, Message: "failed to persist runtime health: " + err.Error()}
+	if expired != nil {
+		send, err := expired.RecordEvent(db)
+		if err != nil {
+			slog.Warn("could not record token expiration", "accountID", account.ID, "error", err)
 		}
-
-		if alert.ShouldMarkAccountExpired(0, result.Message) {
-			alert.ReportTokenExpired(config.RuntimeSafe(), db, alert.TokenExpiredParams{
-				AccountID: account.ID, Username: account.Username,
-				SiteName: &site.Name, Detail: result.Message,
-			})
-		}
-
-		// Per-account failure notifications are suppressed when the caller
-		// aggregates the round itself (CheckinAll → one consolidated alert,
-		// issue #667). Single-account manual triggers leave it on.
-		if !options.SkipNotification {
-			if isCloudflare {
-				notifypkg.SendNotification(config.RuntimeSafe(),
-					"Cloudflare challenge",
-					fmt.Sprintf("%s @ %s: %s", orUsername(account.Username, accountID), site.Name, result.Message),
-					string(notifypkg.LevelWarning), nil,
-				)
-			}
-
-			if !unsupportedCheckin && !manualVerificationRequired {
-				notifypkg.SendNotification(config.RuntimeSafe(),
-					"checkin failed",
-					fmt.Sprintf("%s @ %s: %s", orUsername(account.Username, accountID), site.Name, result.Message),
-					string(notifypkg.LevelError), nil,
-				)
-			}
+		if send && !opts.SkipNotification {
+			expired.Send(config.RuntimeSafe())
 		}
 	}
+	if !out.Success && !opts.SkipNotification {
+		message := fmt.Sprintf("%s @ %s: %s", orUsername(account.Username, account.ID), site.Name, out.Message)
+		if isCloudflare {
+			notifypkg.SendNotification(config.RuntimeSafe(), "Cloudflare challenge", message, string(notifypkg.LevelWarning), nil)
+		}
+		notifypkg.SendNotification(config.RuntimeSafe(), "checkin failed", message, string(notifypkg.LevelError), nil)
+	}
+	return out
+}
 
-	return outcome
+// Only legacy sites without a native award need a balance comparison.
+// A default zero is not a measured baseline. Recheck identity after refresh.
+func recordBalanceDelta(ctx context.Context, db *store.DB, aws *service.AccountWithSite, logID int64, balanceAfter float64) string {
+	a := &aws.Account
+	if a.Balance == nil || a.LastBalanceRefresh == nil || strings.TrimSpace(*a.LastBalanceRefresh) == "" {
+		return ""
+	}
+	delta := InferRewardFromBalanceDelta(*a.Balance, balanceAfter)
+	if delta <= 0 {
+		return ""
+	}
+	reward := strconv.FormatFloat(delta, 'f', -1, 64)
+	err := service.WithAccountTarget(ctx, db, aws, func(tx *store.Tx, _ *service.AccountWithSite) error {
+		_, err := tx.Exec("UPDATE checkin_logs SET reward=? WHERE id=? AND account_id=?", reward, logID, a.ID)
+		return err
+	})
+	if err != nil {
+		slog.Warn("check-in reward unavailable", "accountID", a.ID, "error", err)
+		return ""
+	}
+	return reward
+}
+
+func updateCheckedAccount(tx *store.Tx, a *store.Account) error {
+	updates := map[string]any{}
+	if a.Status == "expired" {
+		updates["status"] = "active"
+	}
+	if _, stored := service.GetPlatformUserIdFromExtraConfig(a.ExtraConfig); !stored {
+		if id := service.GuessPlatformUserIdFromUsername(a.Username); id != 0 {
+			updates["extraConfig"] = service.MergeExtraConfig(a.ExtraConfig, map[string]any{"platformUserId": float64(id)})
+		}
+	}
+	return service.UpdateAccountFieldsTx(tx, a.ID, updates)
 }
 
 func writeCheckinEvent(db *store.DB, aws *service.AccountWithSite, outcome CheckinResult, isCloudflare bool) {
@@ -249,11 +213,6 @@ func writeCheckinEvent(db *store.DB, aws *service.AccountWithSite, outcome Check
 		"site":    aws.Site.Name,
 	}
 	if eventRef.Key == "checkinSuccess" {
-		// The registry's success definition carries the reward, not a reason:
-		// its MessageEn is the historical "{{account}} @ {{site}}: {{reward}}",
-		// and WriteEvent rejects params a definition does not declare. Sending
-		// reason for every key made each successful check-in lose its event and
-		// leave a WARN behind, so the feed only ever showed failures and skips.
 		params["reward"] = outcome.Reward
 	} else {
 		params["reason"] = outcome.Message
@@ -286,8 +245,8 @@ func classifyAndMarshalFailureReason(message string, status CheckinExecutionStat
 }
 
 func orUsername(username *string, id int64) string {
-	if username != nil && strings.TrimSpace(*username) != "" {
-		return *username
+	if username == nil {
+		return accountLabel("", id)
 	}
-	return fmt.Sprintf("ID:%d", id)
+	return accountLabel(*username, id)
 }

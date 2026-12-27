@@ -164,11 +164,11 @@ apply the `GET /api/sites` policy (`apiKeyMasked` / `hasApiKey`, no
 
 ### GET /api/tasks
 
-List background tasks.
+List background tasks. A failed database read returns 500 with `resourceLoadFailed`. Completed tasks remain in memory for the configured retention period. Running tasks keep their deduplication key until completion.
 
 ### GET /api/tasks/:id
 
-Get task status.
+Get task status. A missing task returns 404. A failed database lookup returns 500 with `resourceLoadFailed`.
 
 ---
 

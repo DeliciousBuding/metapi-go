@@ -29,7 +29,7 @@ func (c *NtfyChannel) Send(cfg *config.RuntimeSettings, title, message, level, t
 
 	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("ntfy request build failed: %w", err)
+		return fmt.Errorf("ntfy request build failed")
 	}
 	req.Header.Set("Content-Type", "text/plain")
 	req.Header.Set("Title", fmt.Sprintf("[metapi][%s] %s", strings.ToUpper(level), title))
@@ -46,7 +46,7 @@ func (c *NtfyChannel) Send(cfg *config.RuntimeSettings, title, message, level, t
 		return fmt.Errorf("ntfy request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("ntfy response status %d", resp.StatusCode)
 	}
 	return nil

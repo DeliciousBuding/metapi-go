@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -22,8 +23,13 @@ func parseTSV21AccountsSectionInto(raw json.RawMessage, parsed *TSV21Parsed) err
 
 	// Parent tables first, manualModels in the middle (model_availability
 	// references accounts), children afterwards.
+	parsed.bindings = tsV21Bindings{
+		accountRevisions: make(map[int64]int64),
+		tokenOwners:      make(map[int64]int64),
+		routeIDs:         make(map[int64]bool),
+	}
 	for _, spec := range tsV21AccountTableSpecs[:5] {
-		if err := appendTSV21SectionRows(section, spec, parsed); err != nil {
+		if err := parsed.appendSectionRows(section, spec); err != nil {
 			return err
 		}
 	}
@@ -31,19 +37,19 @@ func parseTSV21AccountsSectionInto(raw json.RawMessage, parsed *TSV21Parsed) err
 		return err
 	}
 	for _, spec := range tsV21AccountTableSpecs[5:] {
-		if err := appendTSV21SectionRows(section, spec, parsed); err != nil {
+		if err := parsed.appendSectionRows(section, spec); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func appendTSV21SectionRows(section map[string]json.RawMessage, spec tsV21TableSpec, parsed *TSV21Parsed) error {
+func (parsed *TSV21Parsed) appendSectionRows(section map[string]json.RawMessage, spec tsV21TableSpec) error {
 	rawRows, present := section[spec.section]
 	if !present || isRawJSONNull(rawRows) {
 		return nil
 	}
-	rows, err := parseTSV21SectionRows(spec, rawRows, &parsed.Warnings)
+	rows, err := parsed.parseSectionRows(spec, rawRows)
 	if err != nil {
 		return err
 	}
@@ -54,7 +60,7 @@ func appendTSV21SectionRows(section map[string]json.RawMessage, spec tsV21TableS
 	return nil
 }
 
-func parseTSV21SectionRows(spec tsV21TableSpec, raw json.RawMessage, warnings *[]string) ([]map[string]any, error) {
+func (parsed *TSV21Parsed) parseSectionRows(spec tsV21TableSpec, raw json.RawMessage) ([]map[string]any, error) {
 	var rawRows []json.RawMessage
 	if err := json.Unmarshal(raw, &rawRows); err != nil {
 		return nil, TSV21ClientError{Message: fmt.Sprintf("invalid import data: accounts.%s must be an array", spec.section)}
@@ -67,14 +73,22 @@ func parseTSV21SectionRows(spec tsV21TableSpec, raw json.RawMessage, warnings *[
 	rows := make([]map[string]any, 0, len(rawRows))
 	for i, rawRow := range rawRows {
 		var row map[string]any
-		if err := json.Unmarshal(rawRow, &row); err != nil || row == nil {
-			*warnings = append(*warnings, fmt.Sprintf("ignored account row %d in %s: not a JSON object", i+1, spec.section))
+		decoder := json.NewDecoder(bytes.NewReader(rawRow))
+		decoder.UseNumber() // Never round distinct identity revisions to the same float.
+		if err := decoder.Decode(&row); err != nil || row == nil {
+			parsed.Warnings = append(parsed.Warnings, fmt.Sprintf("ignored account row %d in %s: not a JSON object", i+1, spec.section))
 			continue
 		}
 
 		converted, err := convertTSV21Row(spec, row, i+1)
 		if err != nil {
 			return nil, err
+		}
+		if err := parsed.bindings.checkRow(spec.section, row, converted); err != nil {
+			return nil, TSV21ClientError{Message: fmt.Sprintf("import failed: accounts.%s row %d: %v", spec.section, i+1, err)}
+		}
+		if converted["id"] != nil {
+			parsed.hasExplicitIDs = true
 		}
 		if TSV21MaxColumnsPerRow > 0 && len(converted) > TSV21MaxColumnsPerRow {
 			return nil, TSV21ClientError{Message: fmt.Sprintf("import failed: account row %d in %s exceeds the max columns of %d", i+1, spec.section, TSV21MaxColumnsPerRow)}
@@ -92,9 +106,9 @@ func parseTSV21SectionRows(spec tsV21TableSpec, raw json.RawMessage, warnings *[
 	for _, field := range sortedStringKeys(unknownFieldCounts) {
 		count := unknownFieldCounts[field]
 		if count > 1 {
-			*warnings = append(*warnings, fmt.Sprintf("ignored unknown field %s.%s (%d rows)", spec.section, field, count))
+			parsed.Warnings = append(parsed.Warnings, fmt.Sprintf("ignored unknown field %s.%s (%d rows)", spec.section, field, count))
 		} else {
-			*warnings = append(*warnings, fmt.Sprintf("ignored unknown field %s.%s", spec.section, field))
+			parsed.Warnings = append(parsed.Warnings, fmt.Sprintf("ignored unknown field %s.%s", spec.section, field))
 		}
 	}
 	return rows, nil
@@ -122,6 +136,30 @@ func convertTSV21Row(spec tsV21TableSpec, row map[string]any, rowIndex int) (map
 }
 
 func convertTSV21FieldValue(field tsV21Field, value any) (any, error) {
+	// Validate before float conversion. PostgreSQL stores this limit as INTEGER.
+	if field.goColumn == "max_concurrency" {
+		number, _ := value.(json.Number)
+		limit, err := number.Int64()
+		if err != nil || limit < 0 || limit > math.MaxInt32 {
+			return nil, TSV21ClientError{Message: "import failed: maxConcurrency must be an integer between 0 and 2147483647"}
+		}
+		return limit, nil
+	}
+	if number, ok := value.(json.Number); ok {
+		switch field.goColumn {
+		case "id", "account_id", "token_id", "route_id":
+			id, err := tsV21PositiveInteger(number, field.tsName)
+			if err != nil {
+				return nil, TSV21ClientError{Message: "import failed: " + err.Error()}
+			}
+			return id, nil
+		}
+		n, err := number.Float64()
+		if err != nil {
+			return nil, TSV21ClientError{Message: fmt.Sprintf("import failed: invalid number in field %s", field.tsName)}
+		}
+		value = n
+	}
 	switch field.kind {
 	case tsV21Text:
 		switch v := value.(type) {

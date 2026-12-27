@@ -57,7 +57,7 @@ func RefreshOauthQuotaSnapshot(db *store.DB, accountID int64) (*OauthQuotaSnapsh
 	}
 
 	var account store.Account
-	if err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+	if err := db.Get(&account, store.AccountByIDSQL, accountID); err != nil {
 		return nil, fmt.Errorf("oauth account not found")
 	}
 
@@ -242,7 +242,7 @@ func persistQuotaSnapshot(db *store.DB, accountID int64, snapshot *OauthQuotaSna
 	const maxAttempts = 3
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		var account store.Account
-		if err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+		if err := db.Get(&account, store.AccountByIDSQL, accountID); err != nil {
 			return
 		}
 		extraConfig := mergeAccountOAuthSubfield(account.ExtraConfig, "quota", quotaMap)
