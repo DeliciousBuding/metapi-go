@@ -25,6 +25,20 @@ export function resolveResponseErrorCode(data: unknown): string | undefined {
   return undefined
 }
 
+// Older servers returned only these exact messages. Never end a session
+// because an unrelated upstream detail happens to mention an invalid token.
+export function resolveAuthErrorCode(data: unknown): string | undefined {
+  const code = resolveResponseErrorCode(data)
+  if (code) return code
+  const text = typeof data === 'string' ? data : resolveResponseMessage(data)
+  switch (text?.trim().toLowerCase()) {
+    case 'invalid token':
+      return 'authInvalidToken'
+    case 'ip not allowed':
+      return 'authIpBlocked'
+  }
+}
+
 /**
  * errorCode → i18n key for codes the console should render localized instead
  * of the backend's English fallback text (auth-middleware rejections are the
@@ -51,12 +65,18 @@ const ERROR_CODE_I18N_KEYS: Record<string, string> = {
   resourceLoadFailed: 'errors.api.resourceLoadFailed',
 }
 
-/** Localized copy for a known errorCode; undefined when unmapped. */
-function resolveErrorCodeMessage(data: unknown): string | undefined {
+export function resolveErrorCodeKey(data: unknown): string | undefined {
   const code = resolveResponseErrorCode(data)
   if (!code) return undefined
-  const key = ERROR_CODE_I18N_KEYS[code]
-  return key ? i18n.t(key) : undefined
+  if (
+    code === 'authCrossSiteRejected' &&
+    (data as ApiErrorBody).reason === 'httpsProxySchemeMismatch'
+  ) {
+    return 'errors.auth.httpsProxySchemeMismatch'
+  }
+  return Object.hasOwn(ERROR_CODE_I18N_KEYS, code)
+    ? ERROR_CODE_I18N_KEYS[code]
+    : undefined
 }
 
 /**
@@ -82,8 +102,8 @@ export function resolveErrorMessage(
   error: unknown,
   status: number | undefined
 ): string {
-  const codeMessage = resolveErrorCodeMessage(data)
-  if (codeMessage) return codeMessage
+  const key = resolveErrorCodeKey(data)
+  if (key) return i18n.t(key)
   const dataMessage = resolveResponseMessage(data)
   if (dataMessage) return dataMessage
   if (status !== undefined && status >= 500) {

@@ -1,5 +1,5 @@
 import i18n from '@/i18n/config'
-import { clearAuthSession } from '@/lib/auth-session'
+import { clearAuthentication } from '@/lib/auth-session'
 
 import type { FetchAuthenticatedOptions } from './http-client'
 import { classify403 } from './http-fetch-response'
@@ -57,7 +57,7 @@ export async function fetchAuthenticatedResponse(
       headers,
     })
     if (res.status === 401) {
-      clearAuthSession()
+      clearAuthentication()
       redirectToSignIn()
       throw new Error('Session expired')
     }
@@ -67,7 +67,7 @@ export async function fetchAuthenticatedResponse(
         throw new ReauthRequiredError(verdict.message)
       }
       if (verdict.kind === 'invalid-token') {
-        clearAuthSession()
+        clearAuthentication()
         redirectToSignIn()
         throw new Error('Session expired')
       }

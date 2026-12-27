@@ -17,6 +17,7 @@ import i18n from '@/i18n/config'
 import {
   apiClient,
   extractApiErrorBody,
+  fetchAuthenticatedResponse,
   resolveResponseErrorCode,
 } from '../http-client'
 
@@ -185,6 +186,51 @@ describe('apiClient auth interceptor', () => {
     expect(adapterCalls).toHaveLength(1)
     expect(storage.has(SESSION_META_KEY)).toBe(false)
     expect(replaceMock).toHaveBeenCalledWith('/sign-in?redirect=%2Faccounts')
+  })
+
+  it.each([
+    [{ errorCode: 'authCrossSiteRejected', error: 'Invalid token' }, false],
+    [{ error: 'Upstream returned invalid token' }, false],
+    [{ errorCode: 'authInvalidToken', error: 'Rejected' }, true],
+    [{ error: 'Invalid token' }, true],
+  ] as const)(
+    'keeps Axios and fetch session decisions consistent for %o',
+    async (data, expires) => {
+      installStatusAdapter([], 403, data)
+      vi.stubGlobal('fetch', async () => Response.json(data, { status: 403 }))
+      for (const request of [
+        () => apiClient.get('/api/protected'),
+        () => fetchAuthenticatedResponse('/api/protected'),
+      ]) {
+        replaceMock.mockClear()
+        const storage = memoryStorage({ [SESSION_META_KEY]: 'fixture' })
+        vi.stubGlobal('localStorage', storage as unknown as Storage)
+        await expect(request()).rejects.toThrow()
+        expect(storage.has(SESSION_META_KEY)).toBe(!expires)
+        expect(replaceMock).toHaveBeenCalledTimes(expires ? 1 : 0)
+      }
+    }
+  )
+
+  it('recognizes reauthentication in formatted JSON without ending the session', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          JSON.stringify(
+            { reauthRequired: true, error: 'Confirm action' },
+            null,
+            2
+          ),
+          { status: 403 }
+        )
+    )
+    await expect(
+      fetchAuthenticatedResponse('/api/protected')
+    ).rejects.toMatchObject({
+      name: 'ReauthRequiredError',
+    })
+    expect(replaceMock).not.toHaveBeenCalled()
   })
 
   it('surfaces a 403 reauthRequired without clearing or redirecting', async () => {

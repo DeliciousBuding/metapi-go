@@ -89,6 +89,23 @@ describe('login session transition', () => {
     expect(hasValidAuthSession()).toBe(false)
   })
 
+  it('rejects a malformed authentication flag even with a valid expiry', async () => {
+    await bootstrapAuthentication()
+    api.login.mockResolvedValue({
+      authenticated: 'false',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const login = renderHook(() => useLogin(), { wrapper })
+    await act(async () => {
+      await expect(
+        login.result.current.mutateAsync({ token: 'fixture' })
+      ).rejects.toMatchObject({
+        messageKey: 'errors.login.failed',
+      })
+    })
+    expect(hasValidAuthSession()).toBe(false)
+  })
+
   it('does not authenticate the guard when the server rejects login', async () => {
     await bootstrapAuthentication()
     api.login.mockRejectedValue({

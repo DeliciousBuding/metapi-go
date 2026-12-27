@@ -5,6 +5,7 @@ import { clearAuthentication } from '@/lib/auth-session'
 import { toast } from '@/lib/toast'
 
 import {
+  resolveAuthErrorCode,
   resolveErrorMessage,
   resolveResponseMessage,
 } from './http-error-message'
@@ -52,6 +53,7 @@ export type FetchAuthenticatedOptions = RequestInit & {
 export type ApiErrorBody = {
   error?: string
   errorCode?: string
+  reason?: string
   request_id?: string
   /** Legacy TS-era error shape still answered by a few endpoints. */
   message?: string
@@ -102,15 +104,6 @@ apiClient.get = ((url: string, config: ApiRequestConfig = {}) => {
 // on 401, and reauthRequired pass-through for sensitive operations (#1034).
 // ---------------------------------------------------------------------------
 
-/**
- * True when a 403 body carries the backend's "Invalid token" semantics
- * (rotated master token presented via the legacy Bearer track) rather than
- * an IP-allowlist rejection.
- */
-function isInvalidTokenMessage(message: string | undefined): boolean {
-  return !!message && message.toLowerCase().includes('invalid token')
-}
-
 apiClient.interceptors.response.use(
   (response) => {
     if (
@@ -151,7 +144,7 @@ apiClient.interceptors.response.use(
     // through to the generic error toast below.
     const sessionInvalid =
       status === 401 ||
-      (status === 403 && isInvalidTokenMessage(resolveResponseMessage(data)))
+      (status === 403 && resolveAuthErrorCode(data) === 'authInvalidToken')
     const sessionInvalidMessageKey =
       status === 401 ? 'common.sessionExpired' : 'common.tokenInvalid'
 

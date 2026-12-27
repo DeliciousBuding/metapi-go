@@ -33,7 +33,7 @@ export interface SessionStatus {
 
 export type AuthenticationOutcome =
   | { kind: 'authenticated'; expiresAtMs: number }
-  | { kind: 'anonymous'; expired: boolean }
+  | { kind: 'anonymous'; expired: boolean; unavailable?: true }
 
 export type AuthBootstrapState = 'idle' | 'checking' | 'complete'
 
@@ -144,35 +144,40 @@ export function clearAuthentication(): void {
  * cleared so the sign-in page shows.
  */
 export async function bootstrapAuthentication(): Promise<AuthenticationOutcome> {
-  const localMeta = readSessionMeta()
-  // "Expired" covers both the TTL elapsing AND the server ending a session
-  // that the client still considered live (logout elsewhere, revocation on
-  // token rotation): either way the user had a session that is now over.
-  const expiredLocally = localMeta !== null
-
+  const hadSession = readSessionMeta() !== null
   try {
     const res = await fetch('/api/auth/session', {
       method: 'GET',
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
     })
     if (res.ok) {
-      const status = (await res.json()) as SessionStatus
-      if (status.authenticated && status.expiresAt) {
-        const expiresAtMs = Date.parse(status.expiresAt)
-        if (Number.isFinite(expiresAtMs)) {
-          return establishAuthentication(expiresAtMs)
-        }
+      const status: SessionStatus = await res.json()
+      if (status.authenticated === false) {
+        clearAuthSession()
+        bootOutcome = { kind: 'anonymous', expired: hadSession }
+        return bootOutcome
       }
+      const expiresAtMs = confirmedSessionExpiry(status)
+      if (expiresAtMs !== null) return establishAuthentication(expiresAtMs)
     }
   } catch {
-    // Server unreachable during boot: fall through to the anonymous path.
-    // An authenticated cookie would still work once requests resume; the
-    // 401 interceptor reconciles if the server actually rejects us later.
+    // Network and JSON failures say nothing about the session's validity.
   }
-
   clearAuthSession()
-  bootOutcome = { kind: 'anonymous', expired: expiredLocally }
+  bootOutcome = { kind: 'anonymous', expired: false, unavailable: true }
   return bootOutcome
+}
+
+export function confirmedSessionExpiry(status: SessionStatus): number | null {
+  if (status?.authenticated !== true || typeof status.expiresAt !== 'string')
+    return null
+  const expiresAtMs = Date.parse(status.expiresAt)
+  return expiresAtMs > Date.now() ? expiresAtMs : null
+}
+
+export function wasSessionCheckUnavailable(): boolean {
+  return bootOutcome?.kind === 'anonymous' && bootOutcome.unavailable === true
 }
 
 /**

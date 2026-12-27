@@ -5,7 +5,7 @@
 import { z } from 'zod'
 
 export const loginFormSchema = z.object({
-  token: z.string().min(1, 'auth.login.tokenRequired'),
+  token: z.string().trim().min(1, 'auth.login.tokenRequired'),
 })
 
 export type LoginFormValues = z.infer<typeof loginFormSchema>

@@ -577,6 +577,7 @@
         "submitting": "Signing in…",
         "welcomeBack": "Welcome back!",
         "tokenChangedNotice": "The admin token was updated. Sign in with your new token.",
+        "sessionCheckUnavailable": "Could not check your session. Reload the page to try again.",
         "sessionExpiredNotice": "Your session has expired. Please sign in again."
       }
     },
@@ -594,7 +595,8 @@
         "invalidToken": "Invalid token",
         "ipBlocked": "IP not allowed",
         "reauthRequired": "Sensitive operation requires master token confirmation",
-        "crossSiteRejected": "Cross-site request rejected. If you run behind an HTTPS reverse proxy, configure TRUSTED_PROXY_CIDRS or ADMIN_CORS_ALLOWED_ORIGINS."
+        "crossSiteRejected": "The request origin does not match this site. Reopen the console at its public address.",
+        "httpsProxySchemeMismatch": "The browser used HTTPS but the server received HTTP. Check the forwarded protocol and add the proxy address seen by the server to TRUSTED_PROXY_CIDRS."
       },
       "api": {
         "accountNotFound": "Account not found",

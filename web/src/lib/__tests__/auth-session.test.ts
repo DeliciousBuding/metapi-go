@@ -160,7 +160,28 @@ describe('bootstrapAuthentication', () => {
     expect(mod.wasAuthSessionExpiredOnLastBoot()).toBe(false)
   })
 
+  it.each([
+    [503, { error: 'unavailable' }],
+    [200, {}],
+    [200, { authenticated: 'false', expiresAt: '2099-01-01T00:00:00Z' }],
+    [200, { authenticated: true, expiresAt: 'invalid' }],
+  ] as const)(
+    'does not infer expiry or authentication from a failed check (%i, %o)',
+    async (status, body) => {
+      mod.persistSessionMeta(FIXED_NOW + 60_000, localStorage)
+      mockFetchOnce(body, status === 200, status)
+      const outcome = await mod.bootstrapAuthentication()
+      expect(outcome).toEqual({
+        kind: 'anonymous',
+        expired: false,
+        unavailable: true,
+      })
+      expect(mod.hasValidAuthSession()).toBe(false)
+    }
+  )
+
   it('treats an unreachable server as anonymous (fail closed for UI)', async () => {
+    mod.persistSessionMeta(FIXED_NOW + 60_000, localStorage)
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
@@ -171,6 +192,7 @@ describe('bootstrapAuthentication', () => {
     const outcome = await mod.bootstrapAuthentication()
 
     expect(outcome.kind).toBe('anonymous')
+    expect(mod.wasAuthSessionExpiredOnLastBoot()).toBe(false)
     expect(mod.hasValidAuthSession(localStorage)).toBe(false)
   })
 })
