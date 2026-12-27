@@ -168,6 +168,12 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			if err := store.SaveCheckinState(ctx, db, &stale); !errors.Is(err, store.ErrCheckinChanged) {
 				t.Fatal("late writer overwrote newer state")
 			}
+			// A batch can be started from a stale page, even after an ambiguous
+			// submission. Manual triggers must not spend a second wallet request.
+			manual := CheckinAllContext(ctx, cfg, db, []int64{id}, "manual")
+			if len(manual) != 1 || manual[0].Result.Status != CheckinSkipped || manual[0].Result.Reason != "checkin_unconfirmed" || posts.Load() != 1 {
+				t.Fatalf("manual round replayed pending submission: %+v, posts=%d", manual, posts.Load())
+			}
 			// Looking at an unconfirmed claim must not postpone a due retry.
 			if status, err := Reconcile(ctx, cfg, db, id); err != nil || status != statePending {
 				t.Fatalf("manual check: %s %v", status, err)
