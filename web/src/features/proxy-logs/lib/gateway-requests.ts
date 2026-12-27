@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { type GatewayRequestsQuery, api } from '@/lib/api'
+import { isGatewayRequestId } from '@/lib/helpers/gateway-request-id'
 
 const gatewayRequestsKeys = {
   all: ['gateway-requests'] as const,
@@ -17,7 +18,22 @@ export function useGatewayRequests(
     queryKey: gatewayRequestsKeys.list(params),
     queryFn: () => api.getGatewayRequests(params),
     placeholderData: (previous) => previous,
-    refetchInterval: interval,
+    // Request and attempt logs are batched (default 1 s). A verification
+    // deep link can arrive before the write. Re-read only the first miss.
+    refetchInterval: ({ state }) => {
+      if (
+        params.kind === 'usage' &&
+        params.downstreamKeyId &&
+        !params.offset &&
+        isGatewayRequestId(params.search) &&
+        state.status === 'success' &&
+        state.dataUpdateCount === 1 &&
+        state.data.total === 0
+      ) {
+        return 1500
+      }
+      return interval
+    },
   })
 }
 

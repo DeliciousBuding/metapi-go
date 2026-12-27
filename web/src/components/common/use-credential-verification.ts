@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
+import { isGatewayRequestId } from '@/lib/helpers/gateway-request-id'
+
 import {
   type CredentialVerifyProtocol as Protocol,
   readErrorMessage,
@@ -156,8 +158,7 @@ export function useCredentialVerification({
       // Response IDs identify the attempt in log search, not the internal
       // request record. Only propagate the gateway's own generated format.
       const rawId = res.headers.get('X-Request-Id')
-      const requestId =
-        rawId && /^req-[a-f0-9]{32}$/.test(rawId) ? rawId : undefined
+      const requestId = isGatewayRequestId(rawId) ? rawId : undefined
       if (!res.ok) {
         const message = await readErrorMessage(res)
         if (request.current === controller)

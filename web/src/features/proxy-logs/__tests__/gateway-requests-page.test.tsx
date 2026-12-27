@@ -142,6 +142,38 @@ function renderPage(entry = '/proxy-logs', workspace = false) {
 }
 
 describe('request list navigation and read states', () => {
+  it('finds a just-sent verification request after the log batch is committed', async () => {
+    const keyId = 7
+    const id = 'req-' + 'b'.repeat(32)
+    vi.mocked(api.getGatewayRequests).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      coverageStartedAt: null,
+      summary: {
+        totalCount: 0,
+        completedCount: 0,
+        failedCount: 0,
+        cancelledCount: 0,
+        rejectedCount: 0,
+      },
+    })
+    renderPage('/proxy-logs?q=' + id + '&downstreamKeyId=' + keyId)
+    await waitFor(
+      () => expect(api.getGatewayRequests).toHaveBeenCalledTimes(2),
+      { timeout: 4000 }
+    )
+    expect(api.getGatewayRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: 'usage',
+        search: id,
+        downstreamKeyId: keyId,
+      })
+    )
+    expect(api.getGatewayRequest).not.toHaveBeenCalled()
+  })
+
   it('returns keyboard focus to the attempt row when closing a deep link', async () => {
     vi.mocked(api.getProxyLogsQuery).mockResolvedValue({
       items: [await api.getProxyLogDetail(17)],
