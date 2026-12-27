@@ -221,43 +221,6 @@ func TestOpsWS_ControlFrames(t *testing.T) {
 	}
 }
 
-// TestOpsWSOriginPatterns covers the origin-restriction helper:
-//   - nil/empty config -> nil (same-origin only, the safe default)
-//   - configured origins -> configured + localhost/127.0.0.1 (dev convenience)
-func TestOpsWSOriginPatterns(t *testing.T) {
-	cases := []struct {
-		name string
-		cfg  *config.Config
-		want []string
-	}{
-		{name: "nil config", cfg: nil, want: nil},
-		{name: "empty origins", cfg: &config.Config{}, want: nil},
-		{
-			name: "single origin",
-			cfg:  &config.Config{AdminCorsAllowedOrigins: []string{"admin.example.test"}},
-			want: []string{"admin.example.test", "localhost", "127.0.0.1"},
-		},
-		{
-			name: "multiple origins",
-			cfg:  &config.Config{AdminCorsAllowedOrigins: []string{"a.example", "b.example"}},
-			want: []string{"a.example", "b.example", "localhost", "127.0.0.1"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := opsWSOriginPatterns(tc.cfg)
-			if len(got) != len(tc.want) {
-				t.Fatalf("len = %d, want %d (got %v)", len(got), len(tc.want), got)
-			}
-			for i := range tc.want {
-				if got[i] != tc.want[i] {
-					t.Errorf("[%d] = %q, want %q", i, got[i], tc.want[i])
-				}
-			}
-		})
-	}
-}
-
 // TestOpsWS_RejectsCrossOriginWhenUnconfigured verifies that with no
 // AdminCorsAllowedOrigins set, a cross-origin WebSocket upgrade (Origin host
 // != request Host) is rejected with 403 — the safe same-origin default. The
@@ -301,7 +264,7 @@ func TestOpsWS_AllowsConfiguredCrossOrigin(t *testing.T) {
 	}
 	sessions := auth.NewSessionManager(db, time.Minute)
 	cfg := &config.Config{
-		AdminCorsAllowedOrigins: []string{"evil.example"},
+		AdminCorsAllowedOrigins: []string{"https://dashboard.example"},
 	}
 	config.SetRuntime(&config.RuntimeSettings{AuthToken: "admin-secret-token"})
 	t.Cleanup(func() { config.SetRuntime(nil) })
@@ -319,8 +282,21 @@ func TestOpsWS_AllowsConfiguredCrossOrigin(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	for _, origin := range []string{"http://localhost", "http://127.0.0.1", "http://dashboard.example"} {
+		deniedTicket, _ := sessions.IssueWSTicket()
+		url := "ws" + srv.URL[4:] + "/api/admin/ops/ws?ticket=" + deniedTicket
+		c, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+			HTTPHeader: http.Header{"Origin": []string{origin}},
+		})
+		if err == nil {
+			c.CloseNow()
+			t.Errorf("unexpected upgrade from %s", origin)
+		} else if resp == nil || resp.StatusCode != http.StatusForbidden {
+			t.Errorf("expected 403 for %s, got %v", origin, err)
+		}
+	}
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-		HTTPHeader: http.Header{"Origin": []string{"http://evil.example"}},
+		HTTPHeader: http.Header{"Origin": []string{"https://dashboard.example"}},
 	})
 	if err != nil {
 		t.Fatalf("configured cross-origin dial failed: %v", err)

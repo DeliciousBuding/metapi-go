@@ -195,15 +195,13 @@ func UserSessionAuth(m *UserSessionManager) func(http.Handler) http.Handler {
 }
 
 func SetUserSessionCookie(w http.ResponseWriter, r *http.Request, raw, secureMode string) {
-	http.SetCookie(w, &http.Cookie{Name: UserSessionCookieName, Value: raw, Path: "/api/user", MaxAge: int(UserSessionTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: cookieSecure(r, secureMode)})
+	http.SetCookie(w, &http.Cookie{Name: UserSessionCookieName, Value: raw, Path: "/api/user", MaxAge: int(UserSessionTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: CookieSecure(r, secureMode)})
 }
 func ClearUserSessionCookie(w http.ResponseWriter, r *http.Request, secureMode string) {
-	http.SetCookie(w, &http.Cookie{Name: UserSessionCookieName, Value: "", Path: "/api/user", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: cookieSecure(r, secureMode)})
+	http.SetCookie(w, &http.Cookie{Name: UserSessionCookieName, Value: "", Path: "/api/user", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: CookieSecure(r, secureMode)})
 }
 
-// Exact scheme+host+port comparison: an HTTP sibling origin is not HTTPS,
-// even when its hostname matches. Forwarded protocol is trusted only through
-// the existing trusted-proxy boundary. Headerless non-browser clients work.
+// UserSameOriginGuard shares browser protections without admin CORS exceptions.
 func UserSameOriginGuard(next http.Handler) http.Handler {
 	return SameOriginGuard(nil)(next)
 }

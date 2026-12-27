@@ -10,26 +10,23 @@ import (
 )
 
 // SessionCookieName is the admin session cookie. HttpOnly + SameSite=Strict
-// are always set; Secure follows cookieSecure().
+// are always set; Secure follows CookieSecure().
 const SessionCookieName = "metapi_session"
 
-// cookieSecure resolves the Secure flag for the request. mode: "true" always,
+// CookieSecure resolves the Secure flag for the request. mode: "true" always,
 // "false" never, anything else (default "auto") follows the request protocol
 // so local plain-HTTP dev keeps working while HTTPS stays protected.
 //
-// X-Forwarded-Proto is honored only when router.TrustedRealIP marked the
-// request as arriving through a configured trusted proxy. A direct client can
-// send the header itself, and believing it would both force Secure cookies
-// over plain HTTP and let a spoofed "http" weaken an HTTPS deployment
-// (audit L26).
-func cookieSecure(r *http.Request, mode string) bool {
+// An admitted same-host HTTPS Origin can only strengthen the cookie.
+// It never changes client IP, proxy trust or URLs derived from the request.
+func CookieSecure(r *http.Request, mode string) bool {
 	switch mode {
 	case "true":
 		return true
 	case "false":
 		return false
 	default: // "auto"
-		return trustedproxy.IsHTTPS(r)
+		return trustedproxy.IsHTTPS(r) || isHTTPSOrigin(r.Header.Get("Origin"), r)
 	}
 }
 
@@ -44,7 +41,7 @@ func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, t
 		MaxAge:   int(ttl.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   cookieSecure(r, secureMode),
+		Secure:   CookieSecure(r, secureMode),
 	}
 	http.SetCookie(w, cookie)
 }
@@ -59,7 +56,7 @@ func ClearSessionCookie(w http.ResponseWriter, r *http.Request, secureMode strin
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   cookieSecure(r, secureMode),
+		Secure:   CookieSecure(r, secureMode),
 	}
 	http.SetCookie(w, cookie)
 }

@@ -65,6 +65,16 @@ its identity to satisfy the allowlist. Saving a valid list applies it immediatel
 An empty list permits any source IP. If a stored list is malformed, access is
 denied until the operator repairs the `admin_ip_allowlist` setting and restarts.
 
+Admin and user writes check browser origin and Fetch Metadata. When TLS ends
+at a proxy, a browser-confirmed same-origin HTTPS request with a matching
+host and port can pass without trusting the proxy for IP or URL resolution.
+An accepted same-host HTTPS Origin also sets Secure on automatic session
+and monitor cookies. Follow the [proxy setup](deployment.md#nginx-reverse-proxy)
+for client IPs, generated URLs and browsers that omit Fetch Metadata.
+
+A session lookup or renewal failure returns 503 for cookie authentication.
+The UI does not grant access or report expiry on an inconclusive check.
+
 Rate limits run before authentication: failed authentication consumes the
 per-IP bucket. The admin bucket defaults to 100 rps / 200 burst; `/api/auth/*`
 uses a stricter 10 rps / 20 burst bucket.

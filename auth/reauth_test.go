@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -245,6 +246,85 @@ func contains(s, sub string) bool {
 		}
 		return false
 	})()
+}
+
+func TestBrowserOriginBehindProxy(t *testing.T) {
+	for _, tc := range []struct {
+		origin, site string
+		want         int
+	}{
+		{"https://app.test", "same-origin", 204},
+		{"https://app.test", "same-site", 403},
+		{"https://app.test", "cross-site", 403},
+		{"https://app.test", "none", 403},
+		{"https://app.test", "", 403},
+		{"http://app.test", "cross-site", 403},
+		{"https://other.test", "same-origin", 403},
+		{"https://app.test:81", "same-origin", 403},
+		{"null", "same-origin", 403},
+		{"", "unknown", 403},
+	} {
+		t.Run(tc.origin+"_"+tc.site, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "http://app.test/api/user/auth/login", nil)
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if tc.site != "" {
+				r.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			w := httptest.NewRecorder()
+			UserSameOriginGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if trustedproxy.IsHTTPS(r) || trustedproxy.FromRequest(r.Context()) {
+					t.Fatal("browser metadata must not grant proxy trust")
+				}
+				SetUserSessionCookie(w, r, "synthetic", "auto")
+				w.WriteHeader(204)
+			})).ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d", w.Code, tc.want)
+			}
+			if tc.want == 204 {
+				if cookies := w.Result().Cookies(); len(cookies) != 1 || !cookies[0].Secure {
+					t.Fatal("expected secure user session")
+				}
+				return
+			}
+			var body map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body["errorCode"] != "authCrossSiteRejected" {
+				t.Fatalf("unexpected rejection: %s", w.Body)
+			}
+			if (body["reason"] == "httpsProxySchemeMismatch") != (tc.site == "") {
+				t.Errorf("misclassified origin rejection: %s", w.Body)
+			}
+		})
+	}
+}
+
+func TestBrowserMetadataCannotOverrideTrustedHTTPOrAmbiguousHeaders(t *testing.T) {
+	h := SameOriginGuard(nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, name := range []string{"trusted http", "two origins", "two sites"} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "http://app.test/api/auth/login", nil)
+			r.Header.Set("Origin", "https://app.test")
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			switch name {
+			case "trusted http":
+				r = r.WithContext(trustedproxy.WithTrust(r.Context()))
+				r.Header.Set("X-Forwarded-Proto", "http")
+			case "two origins":
+				r.Header.Add("Origin", "https://other.test")
+			case "two sites":
+				r.Header.Add("Sec-Fetch-Site", "cross-site")
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403", w.Code)
+			}
+		})
+	}
 }
 
 func TestAdminSameOriginScheme(t *testing.T) {
