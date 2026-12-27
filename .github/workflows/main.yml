@@ -360,7 +360,7 @@ jobs:
           PG_TEST_DSN: postgres://metapi_test@localhost:${{ job.services.postgres.ports['5432'] }}/metapi_test?sslmode=disable
         run: |
           psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
-            -c "CREATE ROLE metapi_test LOGIN NOSUPERUSER PASSWORD 'test'" \
+            -c "CREATE ROLE metapi_test LOGIN NOSUPERUSER CREATEDB PASSWORD 'test'" \
             -c "CREATE DATABASE metapi_test OWNER metapi_test"
           go test -race -count=1 ./internal/pgtest ./store ./scheduler
 
