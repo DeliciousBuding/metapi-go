@@ -10,6 +10,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/proxybody"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -115,8 +116,16 @@ func PrepareCtx(r *http.Request, cfg SurfConfig) (*Ctx, *SurfResult) {
 			}
 		}
 	} else {
+		// Standalone routes may receive an already authenticated request
+		// without ProxyAuth. Production admission removes the encoding.
+		if proxybody.EncodedJSON(r) {
+			if failure := proxybody.Decode(r); failure != nil {
+				scope.lifecycle.reject(failure.Code)
+				return nil, &SurfResult{Status: failure.Status, Error: failure.Message, ErrorType: "invalid_request_error"}
+			}
+		}
 		var err error
-		bodyBytes, err = io.ReadAll(r.Body)
+		bodyBytes, err = proxybody.ReadAll(r)
 		if err != nil {
 			return nil, requestBodyFailure(r, err, "failed to read request body")
 		}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/deliciousbuding/metapi-go/transform/ollama"
 )
 
@@ -57,6 +58,18 @@ func (relay streamChunkRelay) copy(w http.ResponseWriter, r *http.Request, resp 
 		}
 		var sequence int64
 		if native, ok := resp.Body.(*nativeTerminalBody); ok {
+			// Gemini ends at EOF. Preserve the upstream bytes, including a
+			// partial last frame, without splicing in a Chat error and [DONE].
+			if native.completionProtocol == proxy.EndpointGemini {
+				if !sawStreamBytes {
+					clear := armStreamWriteDeadline(w, relay.writeBudget)
+					defer clear()
+					writeJSON(w, http.StatusBadGateway, map[string]any{
+						"error": map[string]any{"code": http.StatusBadGateway, "status": "INTERNAL", "message": message},
+					})
+				}
+				return
+			}
 			sequence = native.nextSequence
 		}
 		err := writeSSEStreamError(w, r.URL.Path, message, "upstream_error", relay.writeBudget, sequence)

@@ -309,9 +309,13 @@ func ConfigureProxyLogWriter(db *store.DB, async bool, batchSize int, flushInter
 
 // ShutdownProxyLogBatchWriter drains and stops the global batch writer if one
 // is running. Called from app graceful shutdown BEFORE store.CloseDatabase so
-// the writer can flush its last batch against a still-open DB. No-op when the
-// writer is nil (sync mode).
+// the writer can flush its last batch against a still-open DB. Sub2API's
+// bounded HTTP completion workers may still be producing observations.
 func ShutdownProxyLogBatchWriter(ctx context.Context) error {
+	if err := sub2APISlots.Acquire(ctx, sub2APIWorkers); err != nil {
+		return err
+	}
+	defer sub2APISlots.Release(sub2APIWorkers)
 	proxyLogBatchWriterMu.Lock()
 	w := proxyLogBatchWriterInst
 	proxyLogBatchWriterInst = nil

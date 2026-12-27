@@ -141,7 +141,7 @@ func (h *accountTokensHandler) getTokenValue(w http.ResponseWriter, r *http.Requ
 	// Get site platform
 	var site store.Site
 	var account store.Account
-	if err := h.db.Get(&account, "SELECT * FROM accounts WHERE id = ?", token.AccountID); err != nil {
+	if err := h.db.Get(&account, store.AccountByIDSQL, token.AccountID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to read the account")
 		return
 	}
@@ -218,7 +218,7 @@ func (h *accountTokensHandler) getAccountDefault(w http.ResponseWriter, r *http.
 	}
 
 	var account store.Account
-	if err := h.db.Get(&account, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+	if err := h.db.Get(&account, store.AccountByIDSQL, accountID); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "token": nil})
 		return
 	}

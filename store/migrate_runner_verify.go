@@ -26,34 +26,6 @@ func verifyChecksums(srcDB *sql.DB, tgtDB *DB, snapshot map[string][]map[string]
 			srcRows = filtered
 		}
 
-		// The column set actually present in the source is the data being
-		// copied. A raw TypeScript database does not carry the Go additive
-		// columns, so only hash this set on the target side too — otherwise
-		// --verify always reports a false mismatch against a Go-created
-		// target schema.
-		sourceCols := make(map[string]struct{})
-		for _, row := range srcRows {
-			for col := range row {
-				sourceCols[col] = struct{}{}
-			}
-		}
-
-		// Restrict the hashed set to columns present on both sides: a source
-		// column the Go schema never declared was not copied (and was reported
-		// by reportUncopiedSourceColumns), so hashing it here would fail the
-		// query instead of verifying the copy.
-		if tgtCols, err := targetColumns(tgtDB, table); err == nil {
-			present := make(map[string]struct{}, len(tgtCols))
-			for _, c := range tgtCols {
-				present[c] = struct{}{}
-			}
-			for col := range sourceCols {
-				if _, ok := present[col]; !ok {
-					delete(sourceCols, col)
-				}
-			}
-		}
-
 		srcCount := len(srcRows)
 
 		var tgtCount int
@@ -65,9 +37,27 @@ func verifyChecksums(srcDB *sql.DB, tgtDB *DB, snapshot map[string][]map[string]
 			return fmt.Errorf("%s: row count mismatch (source=%d, target=%d)", table, srcCount, tgtCount)
 		}
 
-		// Compute hash of source and target for this table
-		srcHash := hashRows(srcRows)
-		tgtHash, err := hashPGTable(tgtDB, table, sourceCols)
+		// Both SELECTs return a fixed shape. Hash exactly the columns in
+		// the source and the Go schema (checked against the target before
+		// copying). Never mutate the snapshot or hash unrecognized TS fields.
+		if srcCount == 0 {
+			continue
+		}
+		columns, err := schemaColumns(table)
+		if err != nil {
+			return err
+		}
+		shared := make(map[string]struct{}, len(columns))
+		for _, col := range columns {
+			if _, present := srcRows[0][col.name]; present {
+				shared[col.name] = struct{}{}
+			}
+		}
+		if len(shared) == 0 {
+			return fmt.Errorf("%s: no shared columns to verify", table)
+		}
+		srcHash := hashProjectedRows(srcRows, shared)
+		tgtHash, err := hashPGTable(tgtDB, table, shared)
 		if err != nil {
 			return fmt.Errorf("hash %s: %w", table, err)
 		}
@@ -77,6 +67,20 @@ func verifyChecksums(srcDB *sql.DB, tgtDB *DB, snapshot map[string][]map[string]
 		}
 	}
 	return nil
+}
+
+func hashProjectedRows(rows []map[string]any, columns map[string]struct{}) []byte {
+	if len(rows) == 0 || len(rows[0]) == len(columns) {
+		return hashRows(rows)
+	}
+	projected := make([]map[string]any, len(rows))
+	for i, row := range rows {
+		projected[i] = make(map[string]any, len(columns))
+		for col := range columns {
+			projected[i][col] = row[col]
+		}
+	}
+	return hashRows(projected)
 }
 
 func hashRows(rows []map[string]interface{}) []byte {

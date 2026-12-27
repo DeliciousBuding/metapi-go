@@ -12,7 +12,7 @@ import (
 // GetAccountByID fetches an account by its ID.
 func GetAccountByID(db *store.DB, id int64) (*store.Account, error) {
 	var account store.Account
-	err := db.Get(&account, "SELECT * FROM accounts WHERE id = ?", id)
+	err := db.Get(&account, store.AccountByIDSQL, id)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func UpdateAccountFieldsTx(tx *store.Tx, accountID int64, updates map[string]any
 // effective runtimeHealth (expired status never reports healthy).
 func ListAccountsWithSites(db *store.DB) ([]map[string]any, error) {
 	rows, err := db.Queryx(
-		`SELECT a.*, s.id as site_id_val, s.name as site_name, s.url as site_url,
+		`SELECT ` + store.AccountSelectColumns + `, s.id as site_id_val, s.name as site_name, s.url as site_url,
 		        s.platform as site_platform, s.status as site_status
 		 FROM accounts a INNER JOIN sites s ON a.site_id = s.id
 		 ORDER BY a.sort_order, a.id`,
@@ -134,7 +134,7 @@ func ListAccountsWithSitesPaginated(db *store.DB, limit, offset int, filter Acco
 	where, args := buildAccountListFilter(filter)
 
 	rows, err := db.QueryxIn(
-		`SELECT a.*, s.id as site_id_val, s.name as site_name, s.url as site_url,
+		`SELECT `+store.AccountSelectColumns+`, s.id as site_id_val, s.name as site_name, s.url as site_url,
 		        s.platform as site_platform, s.status as site_status
 		 FROM accounts a INNER JOIN sites s ON a.site_id = s.id`+where+`
 		 ORDER BY a.sort_order, a.id

@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/internal/sqlitetest"
+	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -35,12 +35,14 @@ func seedDownstreamPricing(t *testing.T, db *store.DB) downstreamPricingFixture 
 	now := time.Now().UTC().Format(time.RFC3339)
 	fixture := downstreamPricingFixture{}
 
+	one := pricingFixtureURL(t, `{"success":true,"data":[{"model_name":"model-a","quota_type":0,"model_ratio":1,"completion_ratio":2,"enable_groups":["default"]}],"usable_group":{"default":"Standard"},"group_ratio":{"default":1}}`)
+	two := pricingFixtureURL(t, `{"success":true,"data":[{"model_name":"model-b","quota_type":0,"model_ratio":1,"completion_ratio":2,"enable_groups":["default"]}],"usable_group":{"default":"Standard"},"group_ratio":{"default":1}}`)
 	if _, err := db.Exec(`INSERT INTO sites (name,url,platform,status,created_at,updated_at)
-		VALUES ('site-one','https://one.example.test','openai','active',?,?)`, now, now); err != nil {
+		VALUES ('site-one',?,'new-api','active',?,?)`, one, now, now); err != nil {
 		t.Fatalf("insert site one: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO sites (name,url,platform,status,created_at,updated_at)
-		VALUES ('site-two','https://two.example.test','anthropic','active',?,?)`, now, now); err != nil {
+		VALUES ('site-two',?,'new-api','active',?,?)`, two, now, now); err != nil {
 		t.Fatalf("insert site two: %v", err)
 	}
 	if err := db.Get(&fixture.siteOneID, `SELECT id FROM sites WHERE name='site-one'`); err != nil {
@@ -88,20 +90,9 @@ func seedDownstreamPricing(t *testing.T, db *store.DB) downstreamPricingFixture 
 		t.Fatalf("insert model-b log: %v", err)
 	}
 
-	for _, row := range []struct {
-		accountID int64
-		model     string
-	}{
-		{fixture.accountOneID, "model-a"},
-		{fixture.accountTwoID, "model-b"},
-	} {
-		payload := `{"models":[{"model":"` + row.model + `","quotaType":0,"modelRatio":1,"completionRatio":2,"groups":["default"],"billingMode":"","billingExpression":""}],"usableGroups":{"default":"Standard"},"groupRatios":{"default":1}}`
-		if err := store.SaveAccountPricing(context.Background(), db, store.AccountPricingSnapshot{
-			AccountID: row.accountID,
-			Payload:   payload,
-			FetchedAt: "2026-10-18T02:00:00Z",
-		}); err != nil {
-			t.Fatalf("save pricing for %s: %v", row.model, err)
+	for _, id := range []int64{fixture.accountOneID, fixture.accountTwoID} {
+		if err := service.RefreshAccountPricing(t.Context(), db, id); err != nil {
+			t.Fatal(err)
 		}
 	}
 	return fixture
@@ -255,7 +246,7 @@ func TestDownstreamPricing_UnauthorizedModelReturnsEmpty(t *testing.T) {
 }
 
 func TestDownstreamPricing_ExcludedSitesAndCredentialRefs(t *testing.T) {
-	_, r, fixture := setupDownstreamPricingTest(t)
+	db, r, fixture := setupDownstreamPricingTest(t)
 	base := auth.DownstreamRoutingPolicy{
 		SupportedModels:  []string{"model-a", "model-b"},
 		DenyAllWhenEmpty: true,
@@ -309,6 +300,19 @@ func TestDownstreamPricing_ExcludedSitesAndCredentialRefs(t *testing.T) {
 	body, raw = decodeDownstreamPricing(t, doDownstreamPricingGet(t, r, "/v1/pricing?model=model-b", excludedCredential))
 	if items, _ := body["items"].([]any); len(items) != 0 {
 		t.Fatalf("excluded credential leaked pricing: %s", raw)
+	}
+
+	// A moved account still matches the SQL account-ID filter. Its payload
+	// must not even be decoded under the old (site, account) grant.
+	if _, err := db.Exec("UPDATE accounts SET site_id=? WHERE id=?", fixture.siteOneID, fixture.accountTwoID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE account_pricing SET payload='invalid' WHERE account_id=?", fixture.accountTwoID); err != nil {
+		t.Fatal(err)
+	}
+	body, raw = decodeDownstreamPricing(t, doDownstreamPricingGet(t, r, "/v1/pricing?model=model-b", allowedCredential))
+	if len(body["currentPrices"].([]any)) != 0 || len(body["pricingAccounts"].([]any)) != 0 {
+		t.Fatalf("old credential grant exposed moved account: %s", raw)
 	}
 }
 

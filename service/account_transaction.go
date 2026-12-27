@@ -48,6 +48,8 @@ func getAccountWithSiteBy(q accountQueryExecer, id int64, forUpdate bool) (*Acco
 		s.platform AS "sites.platform", s.proxy_url AS "sites.proxy_url",
 		s.use_system_proxy AS "sites.use_system_proxy",
 		s.custom_headers AS "sites.custom_headers",
+		s.resin_enabled AS "sites.resin_enabled", s.use_utls AS "sites.use_utls",
+		s.browser_ua AS "sites.browser_ua", s.cf_clearance AS "sites.cf_clearance",
 			s.custom_headers_override_request_headers AS "sites.custom_headers_override_request_headers",
 			s.status AS "sites.status"
 			FROM accounts a INNER JOIN sites s ON a.site_id = s.id WHERE a.id = ?`

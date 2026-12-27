@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/handler/shared"
@@ -265,13 +266,25 @@ func (reply endpointReply) relay(w http.ResponseWriter, r *http.Request) (finish
 			respBody = managedBody
 		}
 	}
-	recordUpstreamSuccess(r.Context(), cfg, selected, ctx.RequestedModel, upstreamModel, latencyMs, usage)
-	writeSuccessProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, firstByteLatencyMs, resp.StatusCode, false, usage, retry, requestID)
+	billing := reply.recordSuccess(r.Context(), latencyMs, usage, true)
 	if body.readable {
 		respBody = normalizeNativeTerminalResponse(resp, respBody, r.URL.Path)
 		respBody = restoreBufferedDownstreamResponseModel(resp, respBody, downstreamResponseModel(r))
 	}
+	if billing != nil {
+		// With the final projected size, an HTTP/1 client can finish reading
+		// before a bounded panel lookup on the same handler stack.
+		billing.needsEOF = r.ProtoMajor != 1
+		if !billing.needsEOF {
+			w.Header().Set("Content-Length", strconv.Itoa(len(respBody)))
+		}
+	}
 	relayBufferedUpstreamResponse(w, resp, respBody)
+	if billing != nil {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			billing.needsEOF = true
+		}
+	}
 	observeProxyTerminal(ctx, shared.OutcomeSuccess, false, time.Duration(latencyMs)*time.Millisecond)
 	return true, nil, false
 }

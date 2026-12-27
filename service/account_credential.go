@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -212,6 +213,38 @@ func BuildCapabilitiesForAccount(account *store.Account) AccountCapabilities {
 	mode := ResolveStoredCredentialMode(account)
 	hasToken := HasSessionToken(account.AccessToken)
 	return BuildCapabilitiesFromCredentialMode(mode, hasToken)
+}
+
+// OfficialBalanceProvider selects a vendor balance endpoint only for API key
+// accounts. Do not substitute a session or an OAuth token for a vendor key.
+func OfficialBalanceProvider(account *store.Account, platformName, baseURL string) (platform.OfficialBalanceProvider, error) {
+	provider := platform.ResolveOfficialBalanceProvider(platformName, baseURL)
+	if provider == nil || !IsAPIKeyConnection(account) || (account.OAuthProvider != nil && strings.TrimSpace(*account.OAuthProvider) != "") {
+		return nil, nil
+	}
+	extra := ParseExtraConfig(account.ExtraConfig)
+	if extra == nil && account.ExtraConfig != nil && strings.TrimSpace(*account.ExtraConfig) != "" {
+		return nil, fmt.Errorf("invalid account configuration for official balance")
+	}
+	if extra["oauth"] != nil {
+		return nil, nil
+	}
+	if account.APIToken == nil || strings.TrimSpace(*account.APIToken) == "" || IsMaskedTokenValue(*account.APIToken) {
+		return nil, fmt.Errorf("missing or masked balance API key")
+	}
+	return provider, nil
+}
+
+// SiteAccountCapabilities includes provider operations available without
+// dashboard access. Balance support alone never enables check-in.
+func SiteAccountCapabilities(account *store.Account, platformName, baseURL string) AccountCapabilities {
+	caps := BuildCapabilitiesForAccount(account)
+	if caps.ProxyOnly {
+		if provider, err := OfficialBalanceProvider(account, platformName, baseURL); err == nil && provider != nil {
+			caps.CanRefreshBalance, caps.ProxyOnly = true, false
+		}
+	}
+	return caps
 }
 
 // BuildCapabilitiesFromCredentialMode returns capabilities from credential mode.

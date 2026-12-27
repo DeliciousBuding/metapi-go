@@ -126,7 +126,7 @@ func (h *accountsHandler) updateAccount(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	updated := updatedRow.Account
-	caps := service.BuildCapabilitiesForAccount(&updated)
+	caps := service.SiteAccountCapabilities(&updated, updatedRow.Site.Platform, updatedRow.Site.URL)
 	sessionCapable := caps.CanRefreshBalance
 	hasDiscoveredModels := false
 	if recovery && modelRefreshSucceeded(modelRefresh) {

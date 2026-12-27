@@ -97,6 +97,9 @@ type BalanceInfo struct {
 	TodayIncome           *float64             `json:"todayIncome,omitempty"`
 	TodayQuotaConsumption *float64             `json:"todayQuotaConsumption,omitempty"`
 	SubscriptionSummary   *SubscriptionSummary `json:"subscriptionSummary,omitempty"`
+	// BalanceOnly means the upstream did not report Used or Quota.
+	BalanceOnly       bool               `json:"-"`
+	BalanceConversion *BalanceConversion `json:"balanceConversion,omitempty"`
 }
 
 // LoginResult is the outcome of a login attempt.

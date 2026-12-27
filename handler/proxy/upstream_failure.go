@@ -238,11 +238,18 @@ func recordUpstreamSuccess(ctx context.Context, cfg *UpstreamConfig, selected *r
 	if cfg == nil || cfg.Router == nil || selected == nil {
 		return
 	}
-	billing := EstimateBillingCostFromUsageWithCatalog(billingCostName, selectedBillingPlatform(selected), usage, currentBillingCatalog(), selectedBillingClass(ctx, selected))
-	if usage.videoAccounting != nil {
-		billing.EstimatedCost = 0
+	var cost float64
+	if usage.videoAccounting == nil {
+		cost = EstimateBillingCostFromUsageWithCatalog(billingCostName, selectedBillingPlatform(selected), usage, currentBillingCatalog(), selectedBillingClass(ctx, selected)).EstimatedCost
 	}
-	if err := cfg.Router.RecordSuccess(ctx, selected.Channel.ID, float64(latencyMs), billing.EstimatedCost, &modelName, selectedHealthAccountID(selected)); err != nil {
+	recordChannelSuccess(ctx, cfg, selected, modelName, latencyMs, cost)
+}
+
+func recordChannelSuccess(ctx context.Context, cfg *UpstreamConfig, selected *routing.SelectedChannel, modelName string, latencyMs int64, cost float64) {
+	if cfg.Router == nil {
+		return
+	}
+	if err := cfg.Router.RecordSuccess(ctx, selected.Channel.ID, float64(latencyMs), cost, &modelName, selectedHealthAccountID(selected)); err != nil {
 		slog.Warn("RecordSuccess failed", "err", err, "channel_id", selected.Channel.ID, "account_id", selected.Account.ID, "model", modelName)
 		return
 	}

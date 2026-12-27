@@ -34,7 +34,8 @@ import (
 //	}
 //
 // Drizzle emits rows keyed by the TS camelCase property names while the Go
-// schema uses snake_case columns, so every TS field is mapped explicitly here.
+// schema uses snake_case columns. Validate identity and permission fields
+// before discarding metadata that has no corresponding Go column.
 // Unknown top-level keys, unknown account sections and unknown row fields are
 // ignored and reported as warnings instead of failing the import, so future
 // TS releases with extra fields remain importable. Duplicate handling matches
@@ -94,11 +95,16 @@ type TSV21Parsed struct {
 	// SkippedSettings counts settings rows excluded by policy (runtime-local
 	// keys, empty keys).
 	SkippedSettings int64
+	bindings        tsV21Bindings
+	hasExplicitIDs  bool
 }
 
 // ParseTSV21 converts a v2.1 payload into canonical table rows. It performs
 // all structural validation but does not touch the database.
 func ParseTSV21(raw []byte) (*TSV21Parsed, error) {
+	if err := checkSourceJSONKeys(raw); err != nil {
+		return nil, TSV21ClientError{Message: fmt.Sprintf("invalid import data: %v", err)}
+	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, TSV21ClientError{Message: fmt.Sprintf("invalid import data: unable to parse JSON: %v", err)}

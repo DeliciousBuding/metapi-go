@@ -105,7 +105,7 @@ func buildAccountPublication(ctx context.Context, db *store.DB, account store.Ac
 
 func verifyAccountRefreshPublication(ctx context.Context, db *store.DB, id int64, accessToken, provider, accountKey, projectID string, extraConfig *string) error {
 	var current store.Account
-	if err := db.GetContext(ctx, &current, `SELECT * FROM accounts WHERE id=?`, id); err != nil || current.Status != "active" || current.AccessToken != accessToken ||
+	if err := db.GetContext(ctx, &current, store.AccountByIDSQL, id); err != nil || current.Status != "active" || current.AccessToken != accessToken ||
 		current.OAuthProvider == nil || *current.OAuthProvider != provider || current.OAuthAccountKey == nil || *current.OAuthAccountKey != accountKey ||
 		current.OAuthProjectID == nil || *current.OAuthProjectID != projectID || current.ExtraConfig == nil || extraConfig == nil || *current.ExtraConfig != *extraConfig {
 		return ErrAccountChangedDuringRefresh

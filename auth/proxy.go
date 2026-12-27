@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/deliciousbuding/metapi-go/store"
-
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/proxybody"
+	"github.com/deliciousbuding/metapi-go/store"
 )
 
 // bearerPrefixRe is a case-insensitive regex that matches the "Bearer " prefix
@@ -49,6 +49,22 @@ func ProxyAuth(db *store.DB) func(http.Handler) http.Handler {
 				return
 			}
 
+			// Quota reservation and TPM admission can both peek at the body.
+			// For compressed JSON, check access before spending decoder resources,
+			// then reload the key after upload before reserving or consuming.
+			var before *managedKeyView
+			if proxybody.EncodedJSON(r) {
+				preflight := AuthorizeDownstreamToken(db, token, config.Runtime())
+				if !acceptProxyKey(w, r, preflight, nil) {
+					return
+				}
+				before = preflight.Key
+				if failure := proxybody.Decode(r); failure != nil {
+					writeProxyError(w, failure.Status, "invalid_request_error", failure.Code, failure.Message)
+					return
+				}
+			}
+
 			// ---- Authorize downstream token ----
 			// A WebSocket handshake is authorized but not billed: the session
 			// loop reauthorizes (and reserves) every message. Other requests
@@ -66,32 +82,8 @@ func ProxyAuth(db *store.DB) func(http.Handler) http.Handler {
 			if result.QuotaReservationID != "" {
 				defer ReleaseManagedKeyQuotaReservation(db, result.QuotaReservationID)
 			}
-			if result.Key != nil {
-				if observer, ok := w.(interface{ ObserveProxyKey(int64) }); ok {
-					observer.ObserveProxyKey(result.Key.ID)
-				}
-				if observer, ok := w.(interface{ ObserveProxyUser(*int64, *int64) }); ok {
-					observer.ObserveProxyUser(result.Key.OwnerUserID, result.Key.UserGroupID)
-				}
-			}
-
-			if !result.OK {
-				errType, code := proxyAuthErrorClass(result.Reason)
-				writeProxyError(w, result.StatusCode, errType, code, result.Error)
+			if !acceptProxyKey(w, r, result, before) {
 				return
-			}
-
-			// ---- Managed key IP allowlist/blocklist ----
-			// Blocklist wins; allowlist non-empty requires a match. Malformed restrictions deny access.
-			if result.Source == "managed" && result.Key != nil {
-				if ok, denyReason := CheckDownstreamKeyIP(result.Key, extractClientIP(r)); !ok {
-					msg := "IP address not allowed for this API key"
-					if denyReason == "ip_blocked" {
-						msg = "IP address is blocked for this API key"
-					}
-					writeProxyError(w, http.StatusForbidden, "permission_error", denyReason, msg)
-					return
-				}
 			}
 
 			// ---- Managed key soft admission then request quota ----
@@ -184,6 +176,40 @@ func ProxyAuth(db *store.DB) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func acceptProxyKey(w http.ResponseWriter, r *http.Request, result DownstreamTokenAuthResult, before *managedKeyView) bool {
+	// Attribute the request once. A post-upload rejection belongs to the
+	// original principal, even if the key now belongs to someone else.
+	if before == nil && result.Key != nil {
+		if observer, ok := w.(interface{ ObserveProxyKey(int64) }); ok {
+			observer.ObserveProxyKey(result.Key.ID)
+		}
+		if observer, ok := w.(interface{ ObserveProxyUser(*int64, *int64) }); ok {
+			observer.ObserveProxyUser(result.Key.OwnerUserID, result.Key.UserGroupID)
+		}
+	}
+	if !result.OK {
+		errType, code := proxyAuthErrorClass(result.Reason)
+		writeProxyError(w, result.StatusCode, errType, code, result.Error)
+		return false
+	}
+	if result.Source == "managed" && result.Key != nil {
+		if ok, reason := CheckDownstreamKeyIP(result.Key, extractClientIP(r)); !ok {
+			msg := "IP address not allowed for this API key"
+			if reason == "ip_blocked" {
+				msg = "IP address is blocked for this API key"
+			}
+			writeProxyError(w, http.StatusForbidden, "permission_error", reason, msg)
+			return false
+		}
+	}
+	if before != nil && (result.Key == nil || result.Key.ID != before.ID ||
+		!sameID(before.OwnerUserID, result.Key.OwnerUserID) || !sameID(before.UserGroupID, result.Key.UserGroupID)) {
+		writeProxyError(w, http.StatusForbidden, "permission_error", "identity_changed", "Request identity changed during upload")
+		return false
+	}
+	return true
 }
 
 // extractProxyToken extracts the downstream auth token from the request using

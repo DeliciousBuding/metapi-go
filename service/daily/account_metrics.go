@@ -31,9 +31,9 @@ type AccountTodayMetrics struct {
 // midnight the raw ranges overlap, so each arm must check its separator.
 // Both arms can seek on created_at (or account_id, created_at).
 const activeDayCheckins = ` FROM (
- SELECT * FROM checkin_logs WHERE created_at >= ? AND created_at < ? AND substr(created_at,11,1) <> ' '
+ SELECT account_id, status, message, reward FROM checkin_logs WHERE created_at >= ? AND created_at < ? AND substr(created_at,11,1) <> ' '
  UNION ALL
- SELECT * FROM checkin_logs WHERE created_at >= ? AND created_at < ? AND substr(created_at,11,1) = ' '
+ SELECT account_id, status, message, reward FROM checkin_logs WHERE created_at >= ? AND created_at < ? AND substr(created_at,11,1) = ' '
 ) cl JOIN accounts a ON a.id = cl.account_id
  JOIN sites s ON s.id = a.site_id WHERE s.status = 'active'`
 

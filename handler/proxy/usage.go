@@ -21,6 +21,8 @@ type ParsedUsage struct {
 	upstreamTaskID         string // original media identity only; never inferred from decoder output
 	invalidForUserBudget   bool
 	videoAccounting        *directVideoAccounting
+	cacheReadReported      bool
+	cacheCreationReported  bool
 	UpstreamReportedModel  *string
 	FirstOutputLatencyMs   *int64
 	PromptTokens           int64

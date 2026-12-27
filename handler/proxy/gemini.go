@@ -1,8 +1,13 @@
 package proxyhandler
 
 import (
+	"encoding/base64"
 	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -38,7 +43,7 @@ var geminiSupportedGenerationMethods = []any{
 // HandleGeminiModelsList handles GET /v1beta/models.
 // Returns a Gemini-shaped models list built from the Metapi-owned catalog
 // (resolveOwnedModelCatalog / AvailableModelsSource), not a hard-coded stub and
-// not a live upstream Generative Language models scrape. See
+// not a live upstream Generative Language models scrape.
 func HandleGeminiModelsList(w http.ResponseWriter, r *http.Request) {
 	authCtx := GetProxyAuth(r)
 	if authCtx == nil {
@@ -46,8 +51,48 @@ func HandleGeminiModelsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	models := getAvailableModels(r.Context(), authCtx.Policy)
-	writeJSON(w, 200, buildGeminiModelsResponse(selectGeminiListModels(models)))
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query["pageSize"]) > 1 || len(query["pageToken"]) > 1 {
+		writeJSONError(w, 400, "invalid model list parameters", "invalid_request_error")
+		return
+	}
+	size := 0 // Preserve full-list responses for clients that omit pagination.
+	if query.Has("pageSize") {
+		size, err = strconv.Atoi(query.Get("pageSize"))
+		if err != nil || size < 0 {
+			writeJSONError(w, 400, "invalid pageSize", "invalid_request_error")
+			return
+		}
+		size = min(size, 1000)
+	}
+	cursor, err := base64.RawURLEncoding.DecodeString(query.Get("pageToken"))
+	if err != nil || !utf8.Valid(cursor) {
+		writeJSONError(w, 400, "invalid pageToken", "invalid_request_error")
+		return
+	}
+
+	// Page only over visible resource names. A cursor locates the last name
+	// returned, and never carries authorizations over to a subsequent request.
+	models := selectGeminiListModels(getAvailableModels(r.Context(), authCtx.Policy))
+	names := make([]string, 0, len(models))
+	for _, model := range models {
+		names = append(names, normalizeGeminiModelID(model))
+	}
+	names = normalizeModelCatalog(names)
+	if len(cursor) > 0 {
+		after := string(cursor)
+		names = names[sort.Search(len(names), func(i int) bool { return names[i] > after }):]
+	}
+	var next string
+	if size > 0 && size < len(names) {
+		names = names[:size]
+		next = base64.RawURLEncoding.EncodeToString([]byte(names[size-1]))
+	}
+	result := buildGeminiModelsResponse(names)
+	if next != "" {
+		result["nextPageToken"] = next
+	}
+	writeJSON(w, 200, result)
 }
 
 // selectGeminiListModels prefers catalog entries that look Gemini-related when

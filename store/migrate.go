@@ -19,6 +19,9 @@ func AutoMigrate(db *DB) error {
 	if err := schemaRegistryErr(); err != nil {
 		return err
 	}
+	if err := checkTSTakeover(db); err != nil {
+		return fmt.Errorf("store: cannot take over database: %w", err)
+	}
 
 	// Tables first, then indexes: CREATE INDEX needs its table to exist.
 	for _, t := range schemaTables {

@@ -28,6 +28,8 @@ func ParseUsageFromSSEEvents(events []SseEvent) ParsedUsage {
 func mergeUsagePreferLater(prev, next ParsedUsage) ParsedUsage {
 	out := prev
 	out.invalidForUserBudget = prev.invalidForUserBudget || next.invalidForUserBudget
+	out.cacheReadReported = prev.cacheReadReported || next.cacheReadReported
+	out.cacheCreationReported = prev.cacheCreationReported || next.cacheCreationReported
 	if next.UpstreamReportedModel != nil {
 		out.UpstreamReportedModel = next.UpstreamReportedModel
 	}

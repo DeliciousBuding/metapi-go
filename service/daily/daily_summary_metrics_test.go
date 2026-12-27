@@ -45,6 +45,14 @@ func seedDailyMetricsAccount(t testing.TB, db *store.DB, extraConfig *string) in
 
 func TestCollectDailySummaryMetricsIncludesLegacySQLTimestampAtLocalDayStart(t *testing.T) {
 	db := setupDailyMetricsSQLite(t)
+	for _, stmt := range []string{
+		"ALTER TABLE accounts ADD COLUMN identity_revision INTEGER DEFAULT 1",
+		"ALTER TABLE checkin_logs ADD COLUMN identity_snapshot TEXT",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
 	accountID := seedDailyMetricsAccount(t, db, nil)
 	location := time.FixedZone("HKT", 8*60*60)
 	now := time.Date(2026, 8, 1, 1, 0, 0, 0, location)

@@ -73,9 +73,9 @@ container environment.
 | `DB_TYPE` | `sqlite` | `sqlite` or `postgres`; auto-inferred as `postgres` when a PostgreSQL URL is provided. |
 | `DATABASE_URL` / `DB_URL` | empty | PostgreSQL connection string (or SQLite file path). `DB_URL` wins; `DATABASE_URL` exists for platform compatibility. Empty = single-node SQLite at `DATA_DIR/hub.db`. |
 | `DB_SSLMODE` | empty | PostgreSQL TLS mode: `disable` / `allow` / `prefer` / `require` / `verify-ca` / `verify-full`; overrides the DSN `sslmode` when set. |
-| `DB_SSL` | empty | Coarse PG TLS toggle; prefer `DB_SSLMODE`. |
+| `DB_SSL` | empty | Legacy PostgreSQL toggle. `true` selects `require`. Use `DB_SSLMODE=verify-full` to verify the CA and server hostname. For a private CA, supply `sslrootcert` in the DSN using the PEM file path visible to the gateway. |
 | `DB_PROFILE` / `METAPI_DB_PROFILE` | `normal` | Pool preset: `shared-tiny` (2/1) / `normal` (10/3) / `dedicated` (20/5). `DB_PROFILE` wins when both are set; unknown values fall back to `normal`. |
-| `DB_MAX_OPEN_CONNS` / `DB_MAX_IDLE_CONNS` | per profile | Explicit PostgreSQL pool budget; overrides the profile. Must respect your database role connection limit. |
+| `DB_MAX_OPEN_CONNS` / `DB_MAX_IDLE_CONNS` | per profile | Application pool limit overriding the profile. Allow one additional scheduler connection per instance within the database role limit. |
 | `DB_CONN_MAX_LIFETIME_SEC` | `1800` | PostgreSQL connection max lifetime (seconds). |
 | `DB_CONN_MAX_IDLE_TIME_SEC` | `300` | PostgreSQL idle connection reaper (seconds). |
 | `DB_APPLICATION_NAME` / `METAPI_DB_APPLICATION_NAME` | `metapi-<hostname>` | `application_name` shown in `pg_stat_activity`. `DB_APPLICATION_NAME` wins when both are set. |

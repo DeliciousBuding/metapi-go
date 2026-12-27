@@ -2,12 +2,11 @@ package balance
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
-	"log/slog"
 	"math"
 	"time"
 
-	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/alert"
@@ -25,19 +24,52 @@ func recordBalanceFailure(ctx context.Context, db *store.DB, aws *service.Accoun
 	}
 	account, site := &aws.Account, &aws.Site
 	message := alert.AppendSessionTokenRebindHint(err.Error())
-	service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
-		State: service.HealthUnhealthy, Reason: message, Source: service.HealthSourceBalance,
-	})
-	if alert.ShouldMarkAccountExpired(0, message) {
-		alert.ReportTokenExpired(config.RuntimeSafe(), db, alert.TokenExpiredParams{
+	var expired *alert.AccountAlert
+	if !service.IsAPIKeyConnection(account) && alert.ShouldMarkAccountExpired(0, message) {
+		expired = alert.PrepareTokenExpired(db, alert.TokenExpiredParams{
 			AccountID: account.ID, Username: account.Username,
 			SiteName: &site.Name, Detail: message,
 		})
 	}
+	writeErr := withBalanceTarget(ctx, db, aws, expired, func(tx *store.Tx, current *service.AccountWithSite) error {
+		if expired != nil {
+			return expired.MarkExpired(tx)
+		}
+		return service.SetAccountRuntimeHealth(tx, current.Account.ID, service.RuntimeHealthEntry{
+			State: service.HealthUnhealthy, Reason: message, Source: service.HealthSourceBalance,
+		})
+	})
+	if writeErr != nil {
+		return fmt.Errorf("%s%w", errSaveBalancePrefix, writeErr)
+	}
 	return fmt.Errorf("%s", message)
 }
 
-func saveRefreshedBalance(db *store.DB, aws *service.AccountWithSite, balanceInfo *platform.BalanceInfo) error {
+func saveRefreshedBalance(ctx context.Context, db *store.DB, aws *service.AccountWithSite, info *platform.BalanceInfo) error {
+	low := alert.PrepareLowBalance(db, alert.LowBalanceParams{
+		AccountID: aws.Account.ID, Username: aws.Account.Username, SiteName: &aws.Site.Name,
+		Balance: info.Balance, Threshold: lowBalanceAlertThreshold,
+	})
+	err := withBalanceTarget(ctx, db, aws, low, func(tx *store.Tx, current *service.AccountWithSite) error {
+		if err := updateBalance(tx, current, info); err != nil {
+			return err
+		}
+		// A history row requires measured usage and quota. Inserting zeros
+		// would invent consumption and income in the daily analysis.
+		if info.BalanceOnly {
+			return nil
+		}
+		return bestEffortBalanceWrite(tx, current.Account.ID, "balance history", func() error {
+			return recordBalanceSnapshot(tx, current.Account.ID, info.Balance, info.Used, info.Quota)
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("%s%w", errSaveBalancePrefix, err)
+	}
+	return nil
+}
+
+func updateBalance(tx *store.Tx, aws *service.AccountWithSite, balanceInfo *platform.BalanceInfo) error {
 	account, site := &aws.Account, &aws.Site
 	// Update todayIncome snapshot
 	nextExtraConfig := account.ExtraConfig
@@ -51,88 +83,57 @@ func saveRefreshedBalance(db *store.DB, aws *service.AccountWithSite, balanceInf
 		})
 	}
 
-	// Check if unsupported checkin degraded state should be preserved
-	existingHealth := service.ExtractRuntimeHealth(nextExtraConfig)
-	keepUnsupportedCheckinDegraded := service.IsUnsupportedCheckinRuntimeHealth(existingHealth)
-
-	// Prepare updates
 	updates := map[string]any{
-		"balance":     balanceInfo.Balance,
-		"balanceUsed": balanceInfo.Used,
-		"quota":       balanceInfo.Quota,
-		"status": func() string {
-			if account.Status == "expired" {
-				return "active"
-			}
-			return account.Status
-		}(),
+		"balance":            balanceInfo.Balance,
+		"balanceUsed":        balanceInfo.Used,
+		"quota":              balanceInfo.Quota,
 		"lastBalanceRefresh": time.Now().UTC().Format(time.RFC3339),
-		"updatedAt":          time.Now().UTC().Format(time.RFC3339),
 	}
-
-	if nextExtraConfig != nil && account.ExtraConfig != nil && *nextExtraConfig != *account.ExtraConfig {
+	if balanceInfo.BalanceOnly {
+		updates["balanceUsed"], updates["quota"] = nil, nil
+	}
+	if account.Status == "expired" && !balanceInfo.BalanceOnly {
+		updates["status"] = "active"
+	}
+	if nextExtraConfig != nil && (account.ExtraConfig == nil || *nextExtraConfig != *account.ExtraConfig) {
 		updates["extraConfig"] = *nextExtraConfig
 	}
-	if nextExtraConfig != nil && account.ExtraConfig == nil {
-		updates["extraConfig"] = *nextExtraConfig
+	if err := service.UpdateAccountFieldsTx(tx, account.ID, updates); err != nil {
+		return err
 	}
 
-	// Update DB
-	err := service.UpdateAccountFields(db, account.ID, updates)
-	if err != nil {
-		return fmt.Errorf("%s%w", errSaveBalancePrefix, err)
+	health := service.RuntimeHealthEntry{
+		State: service.HealthHealthy, Reason: "balance refresh succeeded", Source: service.HealthSourceBalance,
 	}
-
-	// A1: snapshot balance to balance_history so operators
-	// get a balance trend. UPSERT per (local_day, account_id): a same-day
-	// re-refresh overwrites the earlier snapshot (latest-known balance of the
-	// day, not a noisy multi-point curve). Best-effort — a snapshot failure
-	// must not break the refresh path.
-	recordBalanceSnapshot(db, account.ID, balanceInfo.Balance, balanceInfo.Used, balanceInfo.Quota)
-
-	// Set runtime health
-	if keepUnsupportedCheckinDegraded {
+	existingHealth := service.ExtractRuntimeHealth(nextExtraConfig)
+	if service.IsUnsupportedCheckinRuntimeHealth(existingHealth) {
 		reason := "site does not support check-in endpoint"
 		source := service.HealthSourceCheckin
-		if existingHealth != nil && existingHealth.Reason != "" {
+		if existingHealth.Reason != "" {
 			reason = existingHealth.Reason
 		}
-		if existingHealth != nil && existingHealth.Source != "" {
+		if existingHealth.Source != "" {
 			source = existingHealth.Source
 		}
-		service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
+		health = service.RuntimeHealthEntry{
 			State: service.HealthDegraded, Reason: reason, Source: source,
-		})
-	} else {
-		service.SetAccountRuntimeHealth(db, account.ID, service.RuntimeHealthEntry{
-			State: service.HealthHealthy, Reason: "balance refresh succeeded", Source: service.HealthSourceBalance,
-		})
+		}
 	}
+	return service.SetAccountRuntimeHealth(tx, account.ID, health)
+}
 
-	// G1: real-time low-balance alert (better than TS daily-summary count).
-	// Deduped per account per 24h inside ReportLowBalance so sustained-low
-	// balances don't spam. Threshold 1.0 matches TS lowBalanceAccounts.
-	if balanceInfo.Balance < lowBalanceAlertThreshold {
-		alert.ReportLowBalance(config.RuntimeSafe(), db, alert.LowBalanceParams{
-			AccountID: account.ID,
-			Username:  account.Username,
-			SiteName:  &site.Name,
-			Balance:   balanceInfo.Balance,
-			Threshold: lowBalanceAlertThreshold,
-		})
-	}
-	return nil
+type snapshotExecer interface {
+	Exec(string, ...any) (sql.Result, error)
 }
 
 // recordBalanceSnapshot UPSERTs a per-day balance snapshot.
 // One row per (local_day, account_id); same-day re-refresh overwrites so the
-// trend reflects the latest-known balance of the day. Best-effort: errors are
-// logged, never returned, so a history write cannot break the refresh path.
+// trend reflects the latest-known balance of the day.
 // SQL is dialect-unified — both Postgres and SQLite ≥3.24 support
 // ON CONFLICT (...) DO UPDATE with the excluded pseudo-row.
-func recordBalanceSnapshot(db *store.DB, accountID int64, balance, used, quota float64) {
+func recordBalanceSnapshot(db snapshotExecer, accountID int64, balance, used, quota float64) error {
 	if db == nil {
-		return
+		return nil
 	}
 	now := time.Now().UTC()
 	day := now.Format("2006-01-02")
@@ -145,8 +146,6 @@ func recordBalanceSnapshot(db *store.DB, accountID int64, balance, used, quota f
 			quota = excluded.quota,
 			captured_at = excluded.captured_at,
 			created_at = excluded.created_at`
-	if _, err := db.Exec(q, accountID, balance, used, quota, day, ts, ts); err != nil {
-		slog.Warn("balance_history: snapshot upsert failed (non-fatal)",
-			"accountID", accountID, "day", day, "error", err)
-	}
+	_, err := db.Exec(q, accountID, balance, used, quota, day, ts, ts)
+	return err
 }

@@ -135,7 +135,7 @@ func (h *accountsHandler) rebindSession(w http.ResponseWriter, r *http.Request) 
 
 	// Fetch updated account for response
 	var rebindAcct store.Account
-	if err := h.db.Get(&rebindAcct, "SELECT * FROM accounts WHERE id = ?", accountID); err != nil {
+	if err := h.db.Get(&rebindAcct, store.AccountByIDSQL, accountID); err != nil {
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to read updated account")
 		return
 	}

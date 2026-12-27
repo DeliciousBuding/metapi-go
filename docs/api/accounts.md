@@ -118,7 +118,22 @@ Batch enable/disable/delete/balance-refresh accounts, or refresh runtime health 
 
 ### POST /api/accounts/{id}/balance
 
-Refresh one account's balance/quota now. Disabled accounts/sites and API-key connections do not probe — they return the stored values with `skipped: true`.
+Refresh one account's balance now. Disabled accounts or sites and API keys
+without a supported wallet return stored values with `skipped: true`.
+Use `capabilities.canRefreshBalance` to decide whether to offer a refresh.
+
+DeepSeek and Moonshot API keys can query their own wallets at the official
+HTTPS endpoints (`api.deepseek.com`, `api.moonshot.cn`, `api.moonshot.ai`).
+Use an OpenAI-compatible root or `/v1` URL, or the Claude-compatible
+`/anthropic` URL. This excludes Kimi Coding Plan. These requests cannot sign
+in or check in. The same lookup runs for scheduled and batch refreshes.
+
+Official wallets report a balance in USD after conversion. CNY is divided
+by a fixed 7 CNY per USD. When applicable, `balanceConversion` contains
+`cny`, `cnyPerUsd` and any separate `usd` amount. `balanceUsed` and `quota`
+are null when unreported. In that case no daily usage snapshot is inferred.
+If the account, credential or site changes during a probe, refresh again
+using the current settings. An old response cannot restore a disabled account.
 
 **Response**: `{ balance, balanceUsed, quota, skipped, reason }` — `reason` is `account_disabled` | `site_disabled` | `proxy_only` when skipped; 404 for unknown account or unsupported platform, 502 on upstream failure.
 
@@ -206,6 +221,11 @@ proven total, those returned tokens can still be synchronized, but absence
 cannot revoke or replace the existing default. Deletion may remove a positively
 identified owned token; an absent target in an unproven listing is an error,
 not proof that the remote credential is gone.
+
+Sub2API follows the selected `/api/v1/keys` or `/api/v1/api-keys` endpoint
+through all declared pages, subject to the same limits. A failed or
+inconsistent continuation discards the listing. Legacy responses without
+a total can add keys but cannot establish that the default key is gone.
 
 **Response** (one): `{ "success": true, "accountId": 12, "status": "synced", "synced": true, "created": 1, "updated": 0, "total": 3, "maskedPending": 0, "defaultTokenId": 7, "message": "..." }` — `status: "skipped"` with `reason` `site_disabled` | `apikey_connection` | `no_access_token` | `no_upstream_tokens` | `unsupported_platform` keeps `synced: false`; sync failures write a `token_sync` error event and answer 502.
 **Body** (sync-all): `{ "wait": true }` (default `false` = background task). Wait mode returns `{ success, summary: { total, synced, skipped, failed, created, updated }, results: [...] }`; queued mode returns `202 { success, queued, reused, jobId, taskId, status, message }`.

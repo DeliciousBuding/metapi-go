@@ -35,6 +35,7 @@ type gatewayRequestWriter func(context.Context, store.GatewayRequest) error
 // terminal observation remain separate, including a 200 followed by interruption.
 type requestLifecycle struct {
 	userBudget         *requestUserBudget
+	sub2API            *sub2APIBilling
 	mu                 sync.Mutex
 	once               sync.Once
 	entry              store.GatewayRequest

@@ -1,24 +1,24 @@
 package admin
 
 import (
-	"context"
 	"encoding/json"
-	"github.com/deliciousbuding/metapi-go/store"
 	"testing"
 	"time"
+
+	"github.com/deliciousbuding/metapi-go/service"
 )
 
 func TestStats_SQLiteModelPriceCompare_CurrentPricesPagination(t *testing.T) {
 	db, r := setupStatsSQLiteTest(t)
-	if _, err := db.Exec(`INSERT INTO sites (id,name,url,platform,status) VALUES (501,'Synthetic relay','https://relay.example','new-api','active')`); err != nil {
+	url := pricingFixtureURL(t, `{"success":true,"data":[{"model_name":"alpha","quota_type":0,"model_ratio":1,"completion_ratio":2,"enable_groups":["all"]},{"model_name":"beta","quota_type":0,"model_ratio":0,"completion_ratio":2,"enable_groups":["all"]}],"usable_group":{"default":"Standard","special":"Discount"},"group_ratio":{"default":1,"special":0.5}}`)
+	if _, err := db.Exec(`INSERT INTO sites (id,name,url,platform,status) VALUES (501,'Synthetic relay',?,'new-api','active')`, url); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{501, 502} {
 		if _, err := db.Exec(`INSERT INTO accounts (id,site_id,username,access_token,status) VALUES (?,501,'demo','synthetic-management','active')`, id); err != nil {
 			t.Fatal(err)
 		}
-		payload := `{"models":[{"model":"alpha","quotaType":0,"modelRatio":1,"completionRatio":2,"groups":["all"],"billingMode":"","billingExpression":""},{"model":"beta","quotaType":0,"modelRatio":0,"completionRatio":2,"groups":["all"],"billingMode":"","billingExpression":""}],"usableGroups":{"default":"Standard","special":"Discount"},"groupRatios":{"default":1,"special":0.5}}`
-		if err := store.SaveAccountPricing(context.Background(), db, store.AccountPricingSnapshot{AccountID: id, Payload: payload, FetchedAt: "2026-10-18T02:00:00Z"}); err != nil {
+		if err := service.RefreshAccountPricing(t.Context(), db, id); err != nil {
 			t.Fatal(err)
 		}
 	}

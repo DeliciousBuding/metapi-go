@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ type projectionRow struct {
 	completionTokens *int64
 	tokens           *int64
 	cost             *float64
+	confirmedFree    bool
 	siteID           *int64
 	platform         *string
 	model            *string
@@ -27,6 +29,7 @@ type projectionRow struct {
 func (s *UsageAggregationScheduler) fetchBatch(dbw *store.DB, afterID int64, limit int) ([]projectionRow, error) {
 	rows, err := dbw.Query(`
 		SELECT pl.id, pl.status, pl.prompt_tokens, pl.completion_tokens, pl.total_tokens, pl.estimated_cost,
+		       CASE WHEN pl.estimated_cost = 0 THEN pl.billing_details END,
 		       s.id as site_id, s.platform, pl.model_actual, pl.latency_ms, pl.created_at
 		FROM proxy_logs pl
 		LEFT JOIN accounts a ON pl.account_id = a.id
@@ -43,11 +46,27 @@ func (s *UsageAggregationScheduler) fetchBatch(dbw *store.DB, afterID int64, lim
 	var result []projectionRow
 	for rows.Next() {
 		var r projectionRow
+		var details []byte
 		if err := rows.Scan(
 			&r.id, &r.status, &r.promptTokens, &r.completionTokens, &r.tokens, &r.cost,
+			&details,
 			&r.siteID, &r.platform, &r.model, &r.latencyMs, &r.createdAt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan projection row: %w", err)
+		}
+		if len(details) > 0 {
+			// A zero estimate historically means unknown. Only an explicit
+			// upstream charge of zero supersedes the token-based estimate.
+			var bill struct {
+				Pricing struct {
+					Source string `json:"source"`
+				} `json:"pricing"`
+				Breakdown struct {
+					Total *float64 `json:"total_cost"`
+				} `json:"breakdown"`
+			}
+			r.confirmedFree = json.Unmarshal(details, &bill) == nil && bill.Pricing.Source == "sub2api_actual_cost" &&
+				bill.Breakdown.Total != nil && *bill.Breakdown.Total == 0
 		}
 		result = append(result, r)
 	}
@@ -118,9 +137,12 @@ func (s *UsageAggregationScheduler) applyBatch(dbw *store.DB, cp projectionCheck
 		}
 
 		tokens := effectiveTokenCount(r.tokens, r.promptTokens, r.completionTokens)
-		summarySpend := resolveSummarySpend(r.cost, tokens, platform)
-		siteSpend := resolveSiteSpend(r.cost, tokens, platform)
-		modelSpend := resolveModelSpend(r.cost, tokens)
+		var summarySpend, siteSpend, modelSpend float64
+		if !r.confirmedFree {
+			summarySpend = resolveSummarySpend(r.cost, tokens, platform)
+			siteSpend = resolveSiteSpend(r.cost, tokens, platform)
+			modelSpend = resolveModelSpend(r.cost, tokens)
+		}
 
 		successes := 0
 		failures := 1

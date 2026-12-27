@@ -101,6 +101,20 @@ type SiteDisabledModel struct {
 	CreatedAt string `db:"created_at" json:"createdAt"`
 }
 
+// AccountSelectColumns and AccountTokenSelectColumns select the Go fields
+// from aliases a and t. Newer TS installations retain extra columns in place.
+const AccountSelectColumns = `a.id, a.site_id, a.username, a.access_token, a.api_token,
+	a.balance, a.balance_used, a.quota, a.unit_cost, a.value_score, a.status,
+	a.is_pinned, a.sort_order, a.checkin_enabled, a.last_checkin_at,
+	a.last_balance_refresh, a.oauth_provider, a.oauth_account_key,
+	a.oauth_project_id, a.extra_config, a.created_at, a.updated_at, a.tags, a.remark`
+
+// AccountByIDSQL is shared by service reads, including OAuth refreshes.
+const AccountByIDSQL = "SELECT " + AccountSelectColumns + " FROM accounts a WHERE a.id = ?"
+
+const AccountTokenSelectColumns = `t.id, t.account_id, t.name, t.token, t.token_group, t.value_status,
+	t.source, t.enabled, t.is_default, t.created_at, t.updated_at`
+
 // ---- Table 4: accounts ----
 type Account struct {
 	ID          int64   `db:"id" json:"id"`

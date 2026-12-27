@@ -24,8 +24,8 @@ type UpstreamAPIToken struct {
 type UpstreamTokenListing struct {
 	Tokens   []UpstreamAPIToken
 	Complete bool
-	// DefaultSwitchUnsafe is set for a legacy flat listing that answered without
-	// a total. Its tokens remain syncable, but absence cannot prove revocation.
+	// DefaultSwitchUnsafe protects even short listings without a proven total.
+	// Their tokens remain syncable, but absence cannot prove revocation.
 	DefaultSwitchUnsafe bool
 }
 
@@ -78,6 +78,10 @@ func FetchUpstreamAPITokenListing(
 		if errors.Is(err, platform.ErrNewAPITokenListingCompletenessUnproven) {
 			defaultSwitchUnsafe = true
 			err = nil
+		} else if !complete && tokens != nil && len(tokens) < platform.UpstreamTokenListPageLimit {
+			// An explicit partial result can be shorter than the truncation
+			// guard. A nil result still permits the single-token fallback below.
+			defaultSwitchUnsafe = true
 		}
 		if err != nil {
 			return UpstreamTokenListing{}, err

@@ -77,7 +77,6 @@ func (reply endpointReply) relayStream(w http.ResponseWriter, r *http.Request) {
 	if reply.expectStreamUsage {
 		warnMissingStreamUsageAfterIncludeUsage(upstreamModel, upstreamPath, streamUsage)
 	}
-	recordUpstreamSuccess(r.Context(), cfg, selected, ctx.RequestedModel, upstreamModel, latencyMs, streamUsage)
-	writeSuccessProxyLog(r.Context(), cfg, selected, ctx, upstreamModel, upstreamPath, latencyMs, reply.firstByteLatencyMs, resp.StatusCode, true, streamUsage, retry, requestID)
+	reply.recordSuccess(r.Context(), latencyMs, streamUsage, streamEnd == streamEndedNormally)
 	observeProxyTerminal(ctx, shared.OutcomeSuccess, true, time.Duration(latencyMs)*time.Millisecond)
 }

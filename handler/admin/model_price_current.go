@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -10,20 +8,9 @@ import (
 	"github.com/deliciousbuding/metapi-go/app"
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/platform"
+	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/pricing"
 )
-
-type pricingAccount struct {
-	AccountID   int64  `db:"account_id" json:"accountId"`
-	SiteName    string `db:"site_name" json:"siteName"`
-	Username    string `db:"username" json:"username"`
-	Platform    string `db:"platform" json:"platform"`
-	FetchedAt   string `db:"fetched_at" json:"fetchedAt"`
-	AttemptedAt string `db:"attempted_at" json:"attemptedAt"`
-	LastError   string `db:"last_error" json:"lastError"`
-	Payload     string `db:"payload" json:"-"`
-	Supported   bool   `json:"supported"`
-}
 
 type currentPrice struct {
 	AccountID int64                  `json:"accountId"`
@@ -43,31 +30,19 @@ type currentPricePage struct {
 	TotalModels int `json:"totalModels"`
 }
 
-func (h *statsHandler) currentPriceComparison(r *http.Request, query string, exact bool) ([]pricingAccount, []currentPrice, currentPricePage, error) {
+func (h *statsHandler) currentPriceComparison(r *http.Request, query string, exact bool) ([]service.CurrentAccountPricing, []currentPrice, currentPricePage, error) {
 	page := currentPricePage{Page: config.ClampInt(getQueryInt(r, "pricePage", 1), 1, 1_000_000), PageSize: config.ClampInt(getQueryInt(r, "pricePageSize", 10), 1, 50)}
-	accounts := make([]pricingAccount, 0)
-	err := h.db.SelectContext(r.Context(), &accounts, `SELECT a.id AS account_id,s.name AS site_name,COALESCE(a.username,'') AS username,s.platform,
-	COALESCE(p.payload,'') AS payload,COALESCE(p.fetched_at,'') AS fetched_at,COALESCE(p.attempted_at,'') AS attempted_at,COALESCE(p.last_error,'') AS last_error
-	FROM accounts a JOIN sites s ON s.id=a.site_id LEFT JOIN account_pricing p ON p.account_id=a.id
-	WHERE COALESCE(a.status,'') <> 'disabled' AND COALESCE(s.status,'') <> 'disabled' ORDER BY s.name,a.id`)
+	accounts, err := service.ListCurrentAccountPricing(r.Context(), h.db, nil, "")
 	if err != nil {
 		return nil, nil, page, err
 	}
 	items := make([]currentPrice, 0)
-	snapshots := make(map[int64]platform.AccountPricing, len(accounts))
 	names := map[string]string{}
-	for i := range accounts {
-		account := &accounts[i]
-		_, account.Supported = platform.GetAdapter(account.Platform).(platform.PricingProvider)
-		if account.Payload == "" {
+	for _, account := range accounts {
+		if account.Pricing == nil {
 			continue
 		}
-		var snapshot platform.AccountPricing
-		if err := json.Unmarshal([]byte(account.Payload), &snapshot); err != nil {
-			return nil, nil, page, fmt.Errorf("invalid saved account pricing: %w", err)
-		}
-		snapshots[account.AccountID] = snapshot
-		for _, model := range snapshot.Models {
+		for _, model := range account.Pricing.Models {
 			if pricing.MatchesModel(model.Model, query, exact) {
 				names[strings.ToLower(model.Model)] = model.Model
 			}
@@ -87,8 +62,10 @@ func (h *statsHandler) currentPriceComparison(r *http.Request, query string, exa
 		selected[name] = true
 	}
 	for _, account := range accounts {
-		snapshot := snapshots[account.AccountID]
-		for _, m := range snapshot.Models {
+		if account.Pricing == nil {
+			continue
+		}
+		for _, m := range account.Pricing.Models {
 			if !selected[strings.ToLower(m.Model)] {
 				continue
 			}
@@ -96,7 +73,7 @@ func (h *statsHandler) currentPriceComparison(r *http.Request, query string, exa
 			if manager := app.CatalogManager(); manager != nil {
 				official = pricing.OfficialPriceFor(manager.Snapshot(), m.Model)
 			}
-			items = append(items, currentPrice{AccountID: account.AccountID, SiteName: account.SiteName, Username: account.Username, Model: m.Model, FetchedAt: account.FetchedAt, LastError: account.LastError, Pricing: m, Official: official, Groups: pricing.GroupPrices(m, snapshot, official)})
+			items = append(items, currentPrice{AccountID: account.AccountID, SiteName: account.SiteName, Username: account.Username, Model: m.Model, FetchedAt: account.FetchedAt, LastError: account.LastError, Pricing: m, Official: official, Groups: pricing.GroupPrices(m, *account.Pricing, official)})
 		}
 	}
 	return accounts, items, page, nil

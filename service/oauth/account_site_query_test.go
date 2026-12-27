@@ -9,6 +9,9 @@ import (
 func TestOAuthAccountSiteQueriesUseExplicitProjection(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
+	if _, err := db.Exec("ALTER TABLE accounts ADD COLUMN identity_revision INTEGER NOT NULL DEFAULT 1"); err != nil {
+		t.Fatal(err)
+	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	siteResult, err := db.Exec(`INSERT INTO sites (name, url, platform, status, created_at, updated_at)
@@ -43,6 +46,10 @@ func TestOAuthAccountSiteQueriesUseExplicitProjection(t *testing.T) {
 	}
 	if len(candidates) != 1 || candidates[0].Account.OAuthProvider == nil || *candidates[0].Account.OAuthProvider != "codex" {
 		t.Fatalf("unexpected refresh candidates: %+v", candidates)
+	}
+	existing := findExistingOAuthAccount(db, ProviderCodex, &TokenSet{AccountKey: "account-1"}, 0)
+	if existing == nil || existing.ID != candidates[0].Account.ID {
+		t.Fatal("failed to reuse OAuth account from newer TS database")
 	}
 
 	connections, err := ListOauthConnections(db, ListConnectionsInput{Limit: 10})

@@ -144,7 +144,7 @@ func (h *accountTokensHandler) createLocalToken(body payloads.AccountTokenCreate
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	var existingTokens []store.AccountToken
-	if err := h.db.Select(&existingTokens, "SELECT * FROM account_tokens WHERE account_id = ?", body.AccountID); err != nil {
+	if err := h.db.Select(&existingTokens, "SELECT "+store.AccountTokenSelectColumns+" FROM account_tokens t WHERE t.account_id = ?", body.AccountID); err != nil {
 		return nil, fmt.Errorf("failed to load existing tokens: %w", err)
 	}
 
@@ -183,21 +183,13 @@ func (h *accountTokensHandler) createLocalToken(body payloads.AccountTokenCreate
 		source = strings.TrimSpace(*body.Source)
 	}
 
-	result, err := h.db.Exec(
-		`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		body.AccountID, name, tokenValue, nullIfEmpty(tokenGroup), valueStatus, source, enabled, isDefault, now, now,
-	)
+	tokenID, err := store.InsertAccountToken(h.db, store.AccountToken{
+		AccountID: int64(body.AccountID), Name: name, Token: tokenValue, TokenGroup: nullIfEmpty(tokenGroup),
+		ValueStatus: valueStatus, Source: source, Enabled: enabled, IsDefault: isDefault,
+		CreatedAt: now, UpdatedAt: now,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create token: %w", err)
-	}
-
-	tokenID, err := result.LastInsertId()
-	if err != nil {
-		// Fallback for Postgres which doesn't support LastInsertId.
-		if err := h.db.Get(&tokenID, "SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1", body.AccountID, tokenValue); err != nil {
-			return nil, fmt.Errorf("failed to read the new token: %w", err)
-		}
 	}
 	cleanupInsertedToken := func() {
 		_, _ = h.db.Exec("DELETE FROM account_tokens WHERE id = ?", tokenID)
@@ -224,7 +216,7 @@ func (h *accountTokensHandler) createLocalToken(body payloads.AccountTokenCreate
 
 	// Fetch the created token
 	var token store.AccountToken
-	if err := h.db.Get(&token, "SELECT * FROM account_tokens WHERE id = ?", tokenID); err != nil {
+	if err := h.db.Get(&token, "SELECT "+store.AccountTokenSelectColumns+" FROM account_tokens t WHERE t.id = ?", tokenID); err != nil {
 		return nil, fmt.Errorf("failed to read the new token: %w", err)
 	}
 

@@ -1,10 +1,12 @@
 package store
 
 import (
-	"context"
-	"github.com/deliciousbuding/metapi-go/internal/pgtest"
+	"errors"
 	"os"
 	"testing"
+
+	"github.com/deliciousbuding/metapi-go/internal/pgtest"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestAccountPricingSnapshotBothDialects(t *testing.T) {
@@ -33,19 +35,40 @@ func TestAccountPricingSnapshotBothDialects(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			ctx := context.Background()
-			if err := SaveAccountPricing(ctx, db, AccountPricingSnapshot{AccountID: 100, Payload: `{"models":[]}`, FetchedAt: "2026-10-18T01:00:00Z", AttemptedAt: "2026-10-18T01:00:00Z"}); err != nil {
+			ctx := t.Context()
+			tx, err := db.BeginTxx(ctx, nil)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := RecordAccountPricingFailure(ctx, db, 100, "2026-10-18T02:00:00Z", "upstream_error"); err != nil {
+			defer tx.Rollback()
+			if _, err := LoadAccountPricingSource(ctx, tx, 100); err != nil {
 				t.Fatal(err)
 			}
-			var got AccountPricingSnapshot
-			if err := db.Get(&got, `SELECT * FROM account_pricing WHERE account_id=100`); err != nil {
+			if dialect == DialectPostgres {
+				// A second connection must not be able to change either identity
+				// between the verification read and the pricing write.
+				for _, table := range []string{"accounts", "sites"} {
+					_, err := db.ExecContext(ctx, "SELECT id FROM "+table+" WHERE id=100 FOR NO KEY UPDATE NOWAIT")
+					var pgErr *pgconn.PgError
+					if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+						t.Fatalf("%s not locked during publication: %v", table, err)
+					}
+				}
+			}
+			row := AccountPricingSnapshot{AccountID: 100, Payload: `{"models":[]}`, FetchedAt: "2026-10-18T01:00:00Z", AttemptedAt: "2026-10-18T01:00:00Z"}
+			if err := SaveAccountPricingTx(ctx, tx, row); err != nil {
 				t.Fatal(err)
 			}
-			if got.Payload != `{"models":[]}` || got.FetchedAt != "2026-10-18T01:00:00Z" || got.LastError != "upstream_error" {
-				t.Fatal(got)
+			got, err := LoadAccountPricingTx(ctx, tx, 100)
+			if err != nil || got != row {
+				t.Fatalf("snapshot round trip: %+v err=%v", got, err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := ListAccountPricing(ctx, db, " AND a.id=?", 100)
+			if err != nil || len(rows) != 1 || rows[0].AccountPricingSnapshot != row || rows[0].Site.ID != 100 {
+				t.Fatalf("joined snapshot count=%d err=%v", len(rows), err)
 			}
 			if _, err := db.Exec(`DELETE FROM accounts WHERE id=100`); err != nil {
 				t.Fatal(err)

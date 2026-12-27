@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
 	"github.com/deliciousbuding/metapi-go/platform"
@@ -21,6 +20,8 @@ var (
 )
 
 type sub2apiRefreshPromise struct {
+	db     *store.DB
+	target service.AccountWithSite
 	done   chan struct{}
 	once   sync.Once
 	result sub2apiRefreshResult
@@ -52,15 +53,21 @@ func (p *sub2apiRefreshPromise) resolve(result sub2apiRefreshResult) {
 }
 
 // refreshSub2ApiManagedSessionSingleflight refreshes a Sub2Api managed session token.
-// Uses singleflight pattern: concurrent callers for the same accountID wait on the first call.
-func refreshSub2ApiManagedSessionSingleflight(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64, account *store.Account, site *store.Site, managedAuth map[string]any) (string, error) {
+// Only callers that started from the same credentials and site may reuse
+// the result. An account ID alone can outlive a rebind.
+func refreshSub2ApiManagedSessionSingleflight(ctx context.Context, cfg *config.Config, db *store.DB, aws *service.AccountWithSite) (string, error) {
+	accountID := aws.Account.ID
 	sub2apiRefreshMu.Lock()
 	if p, ok := sub2apiRefreshInFlight[accountID]; ok {
 		sub2apiRefreshMu.Unlock()
+		if p.db != db || !sameBalanceTarget(&p.target, aws) {
+			return "", errBalanceTargetChanged
+		}
 		result := p.wait(ctx)
 		return result.accessToken, result.err
 	}
 	p := newSub2APIRefreshPromise()
+	p.db, p.target = db, *aws
 	sub2apiRefreshInFlight[accountID] = p
 	sub2apiRefreshMu.Unlock()
 
@@ -70,7 +77,7 @@ func refreshSub2ApiManagedSessionSingleflight(ctx context.Context, cfg *config.C
 		sub2apiRefreshMu.Unlock()
 	}()
 
-	token, err := tryAutoReloginBalance(ctx, cfg, db, account, site)
+	token, err := tryAutoReloginBalance(ctx, cfg, db, aws)
 	p.resolve(sub2apiRefreshResult{accessToken: token, err: err})
 	return token, err
 }
@@ -94,7 +101,8 @@ func shouldAttemptAutoReloginBalance(message string) bool {
 }
 
 // tryAutoReloginBalance attempts re-login for balance refresh.
-func tryAutoReloginBalance(ctx context.Context, cfg *config.Config, db *store.DB, account *store.Account, site *store.Site) (string, error) {
+func tryAutoReloginBalance(ctx context.Context, cfg *config.Config, db *store.DB, aws *service.AccountWithSite) (string, error) {
+	account, site := &aws.Account, &aws.Site
 	adp := platform.GetAdapter(site.Platform)
 	if adp == nil {
 		return "", fmt.Errorf("no adapter for platform %s", site.Platform)
@@ -110,6 +118,15 @@ func tryAutoReloginBalance(ctx context.Context, cfg *config.Config, db *store.DB
 		return "", fmt.Errorf("failed to decrypt password")
 	}
 
+	// The failed probe may already be obsolete. Do not start another login
+	// with the old password in that case. Check again when publishing below.
+	current, err := service.GetAccountWithSiteByID(db, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if !sameBalanceTarget(aws, current) {
+		return "", errBalanceTargetChanged
+	}
 	proxyConfig := service.BuildPlatformProxyConfig(cfg, account, site)
 
 	result, err := platform.LoginReusingCredential(adp, ctx, site.URL, relogin.Username, password, nil, proxyConfig, account.AccessToken)
@@ -120,15 +137,13 @@ func tryAutoReloginBalance(ctx context.Context, cfg *config.Config, db *store.DB
 		return "", fmt.Errorf("login failed: %s", result.Message)
 	}
 
-	newStatus := account.Status
-	if account.Status == "expired" {
-		newStatus = "active"
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	_, err = db.ExecContext(ctx,
-		"UPDATE accounts SET access_token = ?, status = ?, updated_at = ? WHERE id = ?",
-		result.AccessToken, newStatus, now, account.ID,
-	)
+	err = withBalanceTarget(ctx, db, aws, nil, func(tx *store.Tx, current *service.AccountWithSite) error {
+		updates := map[string]any{"accessToken": result.AccessToken}
+		if current.Account.Status == "expired" {
+			updates["status"] = "active"
+		}
+		return service.UpdateAccountFieldsTx(tx, account.ID, updates)
+	})
 	if err != nil {
 		return "", err
 	}

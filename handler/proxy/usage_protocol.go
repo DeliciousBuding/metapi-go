@@ -80,18 +80,26 @@ func applyUsageMap(out *ParsedUsage, usage map[string]any, gemini bool) {
 	var anthropicCacheRead, anthropicCacheCreate int64
 	sawAnthropicCacheKeys := false
 	if cacheRead, ok := asInt64(usage["cache_read_input_tokens"]); ok {
+		out.cacheReadReported = true
 		out.CacheReadTokens = cacheRead
 		anthropicCacheRead = cacheRead
 		out.Found = true
 		sawAnthropicCacheKeys = true
 	}
 	if cacheCreate, ok := asInt64(usage["cache_creation_input_tokens"]); ok {
+		out.cacheCreationReported = true
 		out.CacheCreationTokens = cacheCreate
 		anthropicCacheCreate = cacheCreate
 		out.Found = true
 		sawAnthropicCacheKeys = true
 	}
 	cache := toolusage.ExtractCacheUsageObject(usage)
+	if usage["cachedContentTokenCount"] != nil {
+		out.cacheReadReported = true
+	}
+	if tiers, ok := usage["cache_creation"].(map[string]any); ok && (tiers["ephemeral_5m_input_tokens"] != nil || tiers["ephemeral_1h_input_tokens"] != nil) {
+		out.cacheCreationReported = true
+	}
 	if cache.CacheCreationTokens > 0 {
 		out.CacheCreationTokens = cache.CacheCreationTokens
 		out.CacheCreation5mTokens = cache.CacheCreation5mTokens
@@ -119,17 +127,11 @@ func applyUsageMap(out *ParsedUsage, usage map[string]any, gemini bool) {
 	// Media (): when top-level prompt/input is absent, sum text/image/audio
 	// detail leaves so images/audio endpoints that only emit details still count.
 	if details, ok := usage["prompt_tokens_details"].(map[string]any); ok {
-		if n, ok := asInt64(details["cached_tokens"]); ok {
-			out.CacheReadTokens = n
-			out.Found = true
-		}
+		observeCacheDetails(out, details)
 		applyOpenAIMediaDetailPrompt(out, details)
 	}
 	if details, ok := usage["input_tokens_details"].(map[string]any); ok {
-		if n, ok := asInt64(details["cached_tokens"]); ok {
-			out.CacheReadTokens = n
-			out.Found = true
-		}
+		observeCacheDetails(out, details)
 		applyOpenAIMediaDetailPrompt(out, details)
 	}
 
@@ -177,6 +179,17 @@ func applyUsageMap(out *ParsedUsage, usage map[string]any, gemini bool) {
 		} else {
 			out.geminiSeparateThoughts = hasTotal
 		}
+	}
+}
+
+func observeCacheDetails(out *ParsedUsage, details map[string]any) {
+	if n, ok := asInt64(details["cached_tokens"]); ok {
+		out.CacheReadTokens = n
+		out.cacheReadReported = true
+		out.Found = true
+	}
+	if details["cache_write_tokens"] != nil || details["cached_creation_tokens"] != nil || details["cache_creation_input_tokens"] != nil {
+		out.cacheCreationReported = true
 	}
 }
 

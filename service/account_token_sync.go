@@ -45,7 +45,7 @@ func SyncTokensFromUpstream(db *store.DB, accountID int64, listing UpstreamToken
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	var existing []store.AccountToken
-	if err := db.Select(&existing, "SELECT * FROM account_tokens WHERE account_id = ?", accountID); err != nil {
+	if err := db.Select(&existing, selectTokensForAccount, accountID); err != nil {
 		return nil, err
 	}
 
@@ -125,23 +125,8 @@ func SyncTokensFromUpstream(db *store.DB, accountID int64, listing UpstreamToken
 		if nextValueStatus == TokenValueStatusMaskedPending {
 			nextEnabled = false
 		}
-		insertRes, err := db.Exec(
-			`INSERT INTO account_tokens (account_id, name, token, token_group, value_status, source, enabled, is_default, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			accountID, tokenName, tokenValue, tokenGroup, nextValueStatus, "sync", nextEnabled, false, now, now,
-		)
-		if err != nil {
-			return nil, err
-		}
-		id, err := insertRes.LastInsertId()
-		if err != nil {
-			if err := db.Get(&id, "SELECT id FROM account_tokens WHERE account_id = ? AND token = ? ORDER BY id DESC LIMIT 1", accountID, tokenValue); err != nil {
-				return nil, err
-			}
-		}
 		groupCopy := tokenGroup
 		createdRow := store.AccountToken{
-			ID:          id,
 			AccountID:   accountID,
 			Name:        tokenName,
 			Token:       tokenValue,
@@ -153,6 +138,11 @@ func SyncTokensFromUpstream(db *store.DB, accountID int64, listing UpstreamToken
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
+		id, err := store.InsertAccountToken(db, createdRow)
+		if err != nil {
+			return nil, err
+		}
+		createdRow.ID = id
 		existing = append(existing, createdRow)
 		result.Created++
 		index++

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
@@ -56,6 +57,11 @@ func ImportTSV21(db *store.DB, raw []byte) (*TSV21ImportResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if parsed.hasExplicitIDs && tx.DriverName() == "pgx" {
+		if err := store.ResyncPGIDSequences(tx); err != nil {
+			return nil, fmt.Errorf("import failed: resync id sequences: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit import tx: %w", err)
 	}
@@ -85,7 +91,11 @@ func importTSV21Parsed(conn tsV21Conn, parsed *TSV21Parsed) (*TSV21ImportResult,
 		var downstreamBefore map[string]bool
 		if table == "downstream_api_keys" {
 			downstreamCandidates = downstreamKeyValues(parsed.Tables[table])
-			downstreamBefore = tsV21QueryExistingPKs(conn, table, "key", downstreamCandidates)
+			var err error
+			downstreamBefore, err = tsV21QueryExistingPKs(conn, table, "key", downstreamCandidates)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		// SECURITY: site/endpoint rows carry server-outbound target URLs.
@@ -98,14 +108,17 @@ func importTSV21Parsed(conn tsV21Conn, parsed *TSV21Parsed) (*TSV21ImportResult,
 				"ignored %d %s row(s): forbidden target URL (cloud metadata / link-local)", dropped, table))
 		}
 
-		count, err := importTSV21TableRows(conn, table, tableRows)
+		count, err := importTSV21TableRows(conn, table, tableRows, parsed.bindings)
 		if err != nil {
 			return nil, fmt.Errorf("import failed: table %s: %w", table, err)
 		}
 		result.Imported[table] = count
 
 		if table == "downstream_api_keys" && len(downstreamCandidates) > 0 {
-			downstreamAfter := tsV21QueryExistingPKs(conn, table, "key", downstreamCandidates)
+			downstreamAfter, err := tsV21QueryExistingPKs(conn, table, "key", downstreamCandidates)
+			if err != nil {
+				return nil, err
+			}
 			result.NewDownstreamApiKeys = downstreamNamesForNewKeys(parsed.Tables[table], downstreamCandidates, downstreamBefore, downstreamAfter)
 		}
 	}
@@ -158,7 +171,7 @@ func downstreamNamesForNewKeys(rows []map[string]any, candidates []string, befor
 	return out
 }
 
-func importTSV21TableRows(conn tsV21Conn, table string, rows []map[string]any) (int64, error) {
+func importTSV21TableRows(conn tsV21Conn, table string, rows []map[string]any, bindings tsV21Bindings) (int64, error) {
 	if len(rows) == 0 {
 		return 0, nil
 	}
@@ -167,10 +180,18 @@ func importTSV21TableRows(conn tsV21Conn, table string, rows []map[string]any) (
 		return 0, err
 	}
 
+	importedAt := time.Now().UTC().Format(time.RFC3339)
 	var imported int64
 	for _, row := range rows {
 		if len(row) == 0 {
 			continue
+		}
+		// These nullable TEXT columns are read into Go strings by the
+		// account, token and routing loaders. Preserve any exported times.
+		for _, field := range []string{"created_at", "updated_at"} {
+			if knownColumns[field] && row[field] == nil {
+				row[field] = importedAt
+			}
 		}
 		columns := make([]string, 0, len(row))
 		values := make([]any, 0, len(row))
@@ -197,7 +218,15 @@ func importTSV21TableRows(conn tsV21Conn, table string, rows []map[string]any) (
 		if err != nil {
 			return 0, fmt.Errorf("insert row: %w", err)
 		}
-		affected, _ := result.RowsAffected()
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("count inserted rows: %w", err)
+		}
+		if affected > 0 {
+			if err := bindings.inserted(table, row); err != nil {
+				return 0, err
+			}
+		}
 		imported += affected
 	}
 	return imported, nil
@@ -224,12 +253,9 @@ func tsV21TableColumns(conn tsV21Conn, table string) (map[string]bool, error) {
 
 // tsV21QueryExistingPKs returns the set of PK values already present in the
 // table, chunked to stay under SQL variable limits (SQLite 999 / PG 65535).
-// Preview is best-effort: a read failure degrades to "no existing PKs known".
-func tsV21QueryExistingPKs(conn tsV21Conn, table, pkColumn string, values []string) map[string]bool {
+// An incomplete set would misclassify a skipped parent as a new identity.
+func tsV21QueryExistingPKs(conn tsV21Conn, table, pkColumn string, values []string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if len(values) == 0 {
-		return out
-	}
 	const chunkSize = 500
 	for start := 0; start < len(values); start += chunkSize {
 		end := start + chunkSize
@@ -239,15 +265,19 @@ func tsV21QueryExistingPKs(conn tsV21Conn, table, pkColumn string, values []stri
 		query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (?)", quoteIdentifier(pkColumn), quoteIdentifier(table), quoteIdentifier(pkColumn))
 		rows, err := conn.QueryContextIn(context.Background(), query, values[start:end])
 		if err != nil {
-			return out
+			return nil, fmt.Errorf("read existing keys in %s: %w", table, err)
 		}
 		for rows.Next() {
 			var value string
-			if err := rows.Scan(&value); err == nil {
-				out[value] = true
+			if err := rows.Scan(&value); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("scan existing keys in %s: %w", table, err)
 			}
+			out[value] = true
 		}
-		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("read existing keys in %s: %w", table, err)
+		}
 	}
-	return out
+	return out, nil
 }

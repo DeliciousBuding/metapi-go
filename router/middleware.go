@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/deliciousbuding/metapi-go/config"
+	"github.com/deliciousbuding/metapi-go/internal/proxybody"
 	"github.com/deliciousbuding/metapi-go/proxy"
 	"github.com/go-chi/cors"
 )
@@ -81,7 +82,7 @@ func BodyLimit(limitBytes int) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if limitBytes > 0 {
-				r.Body = http.MaxBytesReader(w, r.Body, int64(limitBytes))
+				proxybody.Limit(w, r, int64(limitBytes))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -169,7 +170,7 @@ func BodyLimitPathAware(defaultLimitBytes, fileUploadLimitBytes int) func(http.H
 					writeBodyLimitError(w, r)
 					return
 				}
-				r.Body = http.MaxBytesReader(w, r.Body, int64(limit))
+				proxybody.Limit(w, r, int64(limit))
 			}
 			next.ServeHTTP(w, r)
 		})

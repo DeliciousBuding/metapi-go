@@ -50,6 +50,8 @@ func (s *requestLifecycle) finish(ctx context.Context) {
 		status, reason := s.terminal(ctx)
 		s.entry.TerminalStatus, s.entry.ReasonCode = status, &reason
 		entry := s.entry
+		billing := s.sub2API
+		s.sub2API = nil
 		s.mu.Unlock()
 		// A disconnected caller must not cancel its own completion record. The
 		// bounded write cannot rewrite the response or start a new retry.
@@ -58,6 +60,9 @@ func (s *requestLifecycle) finish(ctx context.Context) {
 		s.settleUserBudget(writeCtx)
 		if err := s.writer(writeCtx, entry); err != nil {
 			slog.Warn("gateway request record failed", "gateway_request_id", entry.ID, "err", err)
+		}
+		if billing != nil {
+			billing.finish(ctx, status == "completed", entry.Transport == "http")
 		}
 	})
 }

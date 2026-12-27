@@ -149,11 +149,10 @@ func (h *accountsHandler) refreshOneAccountHealth(accountID int64) healthRefresh
 		}
 	}
 
-	caps := service.BuildCapabilitiesForAccount(&row.Account)
+	caps := service.SiteAccountCapabilities(&row.Account, row.Site.Platform, row.Site.URL)
 	sessionCapable := caps.CanRefreshBalance
 
-	// proxy-only / OAuth / pure API-key: no balance probe path — honest skip.
-	if caps.ProxyOnly || !caps.CanRefreshBalance || service.IsAPIKeyConnection(&row.Account) {
+	if !caps.CanRefreshBalance {
 		health := service.BuildRuntimeHealthForAccount(service.RuntimeHealthInput{
 			AccountStatus:  row.Account.Status,
 			SiteStatus:     row.Site.Status,
@@ -177,7 +176,7 @@ func (h *accountsHandler) refreshOneAccountHealth(accountID int64) healthRefresh
 	if updated, loadErr := service.GetAccountWithSiteByID(h.db, accountID); loadErr == nil {
 		row = updated
 	}
-	sessionCapable = service.BuildCapabilitiesForAccount(&row.Account).CanRefreshBalance
+	sessionCapable = service.SiteAccountCapabilities(&row.Account, row.Site.Platform, row.Site.URL).CanRefreshBalance
 	health := service.BuildRuntimeHealthForAccount(service.RuntimeHealthInput{
 		AccountStatus:  row.Account.Status,
 		SiteStatus:     row.Site.Status,

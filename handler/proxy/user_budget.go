@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/auth"
+	"github.com/deliciousbuding/metapi-go/internal/proxybody"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
@@ -49,7 +50,7 @@ func (w *requestResponseWriter) AdmitProxyUserBudget(r *http.Request, pac *auth.
 	if !strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "application/json") && r.Header.Get("Content-Type") != "" {
 		return r, 403, "User budgets require supported text JSON requests"
 	}
-	raw, err := io.ReadAll(r.Body)
+	raw, err := proxybody.ReadAll(r)
 	if err != nil {
 		return r, 400, "Could not read user request"
 	}

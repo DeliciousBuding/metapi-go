@@ -52,7 +52,7 @@ func CollectDailySummaryMetrics(db *store.DB, now time.Time) (*DailySummaryMetri
 		store.Account
 	}
 	err := db.Select(&accountRows, `
-		SELECT a.* FROM accounts a
+		SELECT a.id, a.status, a.balance, a.extra_config FROM accounts a
 		INNER JOIN sites s ON a.site_id = s.id
 		WHERE s.status = 'active'
 	`)
