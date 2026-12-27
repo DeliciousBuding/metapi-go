@@ -473,14 +473,11 @@ async function journeyCheckin(context) {
         throw new Error(`enable check-in HTTP ${resp.status()}`)
       }
     })
-    await act('goto account-filtered /checkin', () =>
-      page.goto(
-        `${BASE_URL}/checkin?accountId=${target.accountId}&pageSize=200`,
-        {
-          waitUntil: 'networkidle',
-          timeout: 30_000,
-        }
-      )
+    await act('open check-in accounts', () =>
+      page.goto(BASE_URL + '/checkin', {
+        waitUntil: 'networkidle',
+        timeout: 30_000,
+      })
     )
     const readLogs = async (offset = 0) => {
       const resp = await context.request.get(`${BASE_URL}/api/checkin/logs`, {
@@ -513,6 +510,9 @@ async function journeyCheckin(context) {
     await act(
       'click Run all check-ins and verify its target result',
       async () => {
+        await page
+          .getByRole('button', { name: 'Run all check-ins', exact: true })
+          .click({ timeout: 10_000 })
         const [resp] = await Promise.all([
           page.waitForResponse(
             (response) =>
@@ -521,6 +521,7 @@ async function journeyCheckin(context) {
             { timeout: 60_000 }
           ),
           page
+            .getByRole('alertdialog')
             .getByRole('button', { name: 'Run all check-ins', exact: true })
             .click({ timeout: 10_000 }),
         ])
@@ -550,6 +551,15 @@ async function journeyCheckin(context) {
         await page.waitForTimeout(500)
       }
     })
+    await act('goto account-filtered /checkin', () =>
+      page.goto(
+        `${BASE_URL}/checkin?accountId=${target.accountId}&pageSize=200`,
+        {
+          waitUntil: 'networkidle',
+          timeout: 30_000,
+        }
+      )
+    )
     let ui
     await act('UI shows the fresh log ID and actual result', async () => {
       const deadline = Date.now() + 25_000

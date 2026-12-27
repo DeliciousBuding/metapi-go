@@ -503,7 +503,11 @@ async function main() {
     await scanLegacyRedirects(desktop, LEGACY_REDIRECT_ROUTES, failures)
     await checkLogAlignment(desktop, failures)
     await exerciseAccounts(desktop, failures)
-    for (const route of ['/checkin', '/proxy-logs', '/token-routes']) {
+    for (const route of [
+      '/checkin?view=logs',
+      '/proxy-logs',
+      '/token-routes',
+    ]) {
       await exerciseUrlOwnedPage(desktop, route, failures)
     }
     ergonomicsStats = await runUiErgonomicsSuite(browser, desktop, {

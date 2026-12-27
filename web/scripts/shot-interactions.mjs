@@ -154,13 +154,12 @@ const SCENARIOS = [
   },
   // ---- checkin ----
   {
-    name: 'checkin-manual-dialog',
+    name: 'checkin-history',
     run: async (page) => {
       await page.goto(BASE_URL + '/checkin', { waitUntil: 'domcontentloaded' })
       await settle(page)
-      const btn = page.getByRole('button', { name: /手动签到|签到/ }).first()
-      await btn.click().catch(() => {})
-      await page.waitForTimeout(500)
+      await page.getByRole('tab', { name: /执行记录|Run history/ }).click()
+      await page.waitForURL((url) => url.searchParams.get('view') === 'logs')
     },
   },
   // ---- chrome: cmdk / notifications / theme / language / user ----
