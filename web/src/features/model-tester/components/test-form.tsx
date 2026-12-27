@@ -43,6 +43,7 @@ import { useTestCatalog, rememberModel } from './use-test-catalog'
 type TestFormProps = {
   isRunning: boolean
   defaultModel?: string
+  publicModel?: string
   defaultTargetFormat?: TestTargetFormat
   defaultChannelId?: number
   onSubmit: (
@@ -58,6 +59,7 @@ type TestFormProps = {
 export function TestForm({
   isRunning,
   defaultModel,
+  publicModel,
   defaultTargetFormat,
   defaultChannelId,
   onSubmit,
@@ -87,6 +89,9 @@ export function TestForm({
     defaultTargetFormat,
     onCompareChange,
   })
+  const selectedModel = form.watch('model')
+  const selectedChannel = form.watch('channelId')
+  const compare = form.watch('compareChannels')
   const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const wasRunning = useRef(isRunning)
   useEffect(() => {
@@ -198,6 +203,30 @@ export function TestForm({
         <p className='text-muted-foreground shrink-0 px-4 pb-3 text-xs leading-relaxed md:px-6'>
           {t('modelTester.page.description')}
         </p>
+        {!compare &&
+          defaultModel &&
+          !selectedModel &&
+          modelsQuery.data &&
+          !modelsQuery.data.some((entry) => entry.name === defaultModel) && (
+            <p
+              role='status'
+              className='text-muted-foreground px-4 pb-2 text-xs [overflow-wrap:anywhere] md:px-6'
+            >
+              {t('modelTester.followUp.unlisted', { model: defaultModel })}
+            </p>
+          )}
+        {!compare &&
+          publicModel &&
+          defaultModel &&
+          selectedModel === defaultModel &&
+          selectedChannel === defaultChannelId && (
+            <p className='text-muted-foreground px-4 pb-2 text-xs [overflow-wrap:anywhere] md:px-6'>
+              {t('modelTester.followUp.alias', {
+                publicModel,
+                model: defaultModel,
+              })}
+            </p>
+          )}
         <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
           <SheetContent className='gap-0 sm:max-w-md'>
             <SheetHeader>

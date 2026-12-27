@@ -10,16 +10,25 @@ import { RouteDecisionSummary } from './route-decision-summary'
 export function RouteDecisionResult({
   decision,
   snapshotAt,
+  endpoint,
+  publicModel,
   onEditRoute,
 }: {
   decision: RouteDecision
+  endpoint?: string
+  publicModel?: string
   snapshotAt?: string | null
   onEditRoute?: (id: number) => void
 }) {
   return (
-    <div className='space-y-2 text-xs'>
+    <div className='min-w-0 space-y-2 text-xs [overflow-wrap:anywhere]'>
       <RouteDecisionSummary decision={decision} snapshotAt={snapshotAt} />
-      <RouteCandidateInventory decision={decision} onEditRoute={onEditRoute} />
+      <RouteCandidateInventory
+        decision={decision}
+        endpoint={endpoint}
+        publicModel={publicModel}
+        onEditRoute={onEditRoute}
+      />
     </div>
   )
 }

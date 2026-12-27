@@ -770,6 +770,16 @@
       }
     },
     "models": {
+      "calls": {
+        "title": "最近调用",
+        "logs": "按模型查使用日志",
+        "modelScope": "以下为该模型在各密钥、各接口的网关记录。",
+        "keyScope": "以下为密钥 #{{id}} 调用该模型的网关记录，涵盖各接口。",
+        "latest": "最近一次",
+        "issue": "最近失败或拒绝",
+        "error": "无法读取调用记录。",
+        "none": "最近 {{limit}} 条搜索结果中没有同名模型的调用记录，当前可用性未知。"
+      },
       "supply": {
         "title": "供给来源",
         "description": "展示供给记录与路由绑定；实际调用还取决于协议、运行状态和下游密钥权限。",
@@ -785,6 +795,8 @@
         "configured": "已配置供给，尚不能据此判断推理验证结果。",
         "availability": "已有可用性记录，可能来自模型发现或手动配置。",
         "observed": "历史请求：成功 {{success}} · 失败 {{failure}}",
+        "openAccount": "账号 #{{id}}",
+        "openUpstream": "上游 #{{id}}",
         "routeBinding": "已配置路由绑定",
         "routeDisabled": "路由已禁用",
         "groupDisabled": "分组已禁用",
@@ -826,7 +838,7 @@
         "outputPrice": "输出 ${{price}}/M",
         "unknownUser": "未知用户",
         "availableAccounts": "可用账号",
-        "openTester": "打开测试器",
+        "openTester": "渠道诊断",
         "copyName": "复制模型名"
       },
       "columns": {
@@ -881,6 +893,13 @@
       }
     },
     "modelTester": {
+      "followUp": {
+        "unlisted": "模型清单中没有 {{model}}。发送前请选定上游模型。",
+        "alias": "渠道诊断将直接发送 {{model}}。使用日志和路由检查仍按客户端名称 {{publicModel}} 查询。",
+        "output": "渠道返回了内容。请检查下游密钥权限，再用客户端确认调用结果。",
+        "inconclusive": "未获得可用响应。请检查渠道详情和请求的模型名，再重试。",
+        "inspect": "检查路由和密钥权限"
+      },
       "form": {
         "model": "模型",
         "modelLoading": "加载模型中…",
@@ -3384,6 +3403,14 @@
         "noKey": "不检查 Key",
         "clientIp": "客户端 IP（可选）",
         "check": "检查调用链",
+        "verify": "用客户端验证",
+        "draft": "输入已变更，请重新检查调用路径。",
+        "keysError": "无法加载下游密钥列表。未检查的密钥权限未知。",
+        "invalidKey": "密钥 ID 无效，请重新选择。",
+        "ipUnchecked": "此密钥有 IP 限制。填入客户端 IP 后重新检查。",
+        "denied": "请先处理准入阻断。下方候选仅供排查。",
+        "mapped": "密钥策略在选路前将 {{model}} 映射为 {{mapped}}。",
+        "noKeyMatch": "此密钥下未匹配路由。请核对密钥允许的模型、路由及路由配置。",
         "adminBoundary": "未选择下游 Key：仅做管理员路由预览，不评估请求准入。",
         "keyBoundary": "已选择下游 Key：只读评估准入链与该 Key 权限下的候选，不发送上游请求。",
         "error": "调用链检查失败，请稍后重试。",
@@ -3526,6 +3553,9 @@
         "matchedRoute": "命中路由",
         "noMatch": "未命中启用的路由",
         "strategy": "配置的路由策略",
+        "withKey": "检查下游密钥权限",
+        "openChannel": "渠道 #{{id}}",
+        "untested": "须通过实际请求确认上游可用性和请求长度限制。",
         "noSelection": "本次没有选择候选，也没有计算选择概率。",
         "protocolUnknown": "未指定协议，候选资格尚未完整评估。",
         "conversion": "生成协议可在候选已配置的端点与授权范围内自动转换。",

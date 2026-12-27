@@ -36,6 +36,8 @@ import {
 import { toast } from '@/lib/toast'
 
 import type { ModelGroupPricing, ModelRow } from '../types'
+import { ModelCallEvidence } from './model-call-evidence'
+import { ModelSourceLink } from './model-source-link'
 import { ModelSupplySources } from './model-supply-sources'
 import { pricingSiteLabel } from './models-columns'
 
@@ -157,7 +159,7 @@ export function ModelDetailSheet({
   function goToTester() {
     onOpenChange(false)
     const params = new URLSearchParams({ model: modelName })
-    navigate({ href: `/model-tester?${params.toString()}`, replace: true })
+    navigate({ href: `/model-tester?${params.toString()}` })
   }
 
   function goToRouteDiagnosis() {
@@ -177,7 +179,11 @@ export function ModelDetailSheet({
           <div className='flex items-start gap-3'>
             <BrandIcon model={model.name} size={40} />
             <div className='min-w-0 flex-1 space-y-1'>
-              <SheetTitle ref={titleRef} tabIndex={-1} className='outline-none'>
+              <SheetTitle
+                ref={titleRef}
+                tabIndex={-1}
+                className='[overflow-wrap:anywhere] outline-none'
+              >
                 {model.name}
               </SheetTitle>
               <div className='flex flex-wrap items-center gap-1.5'>
@@ -204,16 +210,16 @@ export function ModelDetailSheet({
               <CopyIcon className='size-4' />
               {t('models.detail.copyName')}
             </Button>
+            <Button size='sm' data-touch-target onClick={goToRouteDiagnosis}>
+              <RouteIcon className='size-4' />
+              {t('tokenRoutes.workspace.title')}
+            </Button>
             <Button
               variant='outline'
               size='sm'
               data-touch-target
-              onClick={goToRouteDiagnosis}
+              onClick={goToTester}
             >
-              <RouteIcon className='size-4' />
-              {t('tokenRoutes.workspace.title')}
-            </Button>
-            <Button size='sm' data-touch-target onClick={goToTester}>
               {t('models.detail.openTester')}
               <ArrowRightIcon className='size-4' />
             </Button>
@@ -242,6 +248,8 @@ export function ModelDetailSheet({
               </DetailField>
             </dl>
 
+            <Separator />
+            {open && <ModelCallEvidence model={modelName} />}
             <Separator />
             <ModelSupplySources sources={model.supplySources} />
 
@@ -331,6 +339,9 @@ export function ModelDetailSheet({
                         className='flex flex-wrap items-center gap-2 text-sm'
                       >
                         <Badge variant='outline'>{account.site}</Badge>
+                        {model.supplySources === undefined && (
+                          <ModelSourceLink kind='account' id={account.id} />
+                        )}
                         <span className='text-muted-foreground'>
                           {account.username ?? t('models.detail.unknownUser')}
                         </span>

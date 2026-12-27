@@ -1,24 +1,24 @@
-import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react'
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import '@/i18n/config'
 import { api } from '@/lib/api'
+import '@/i18n/config'
 
 import type { RouteDecision } from '../../types'
 import { RouteWorkspace } from '../route-workspace'
+import {
+  readTokenRoutesSearch,
+  buildTokenRoutesHref,
+} from '../use-token-routes-url-state'
+import { render } from './diagnostic-render'
 
 vi.mock('@/lib/api', () => ({
   api: {
     getDownstreamApiKeys: vi.fn(),
     getRouteDecision: vi.fn(),
+    getGatewayRequests: vi.fn(async () => ({ items: [] })),
     getRouteDecisionKeyContext: vi.fn(),
     getModelsMarketplace: vi.fn(),
   },
@@ -128,6 +128,7 @@ beforeEach(() => {
   getModelsMarketplace
     .mockReset()
     .mockResolvedValue({ models: [{ name: 'gpt-4o' }] } as never)
+  vi.mocked(api.getGatewayRequests).mockClear()
   getDecision.mockReset()
   getKeyDecision.mockReset()
 })
@@ -135,6 +136,49 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('RouteWorkspace', () => {
+  it('does not echo malformed key values or fall back to admin on a shared URL', async () => {
+    const search =
+      '?workspaceModel=gpt-4o&workspaceKeyId=synthetic-invalid&workspaceClientIp=192.0.2.9'
+    const { filters } = readTokenRoutesSearch(search)
+    renderWorkspace({ keyId: filters.workspaceKeyId })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid key ID')
+    expect(
+      screen.getByRole('button', { name: 'Check call path' })
+    ).toBeDisabled()
+    expect(document.body).not.toHaveTextContent('synthetic-invalid')
+    const href = buildTokenRoutesHref({ q: 'routes' }, search)
+    expect(href).not.toContain('synthetic-invalid')
+    expect(href).not.toContain('192.0.2.9')
+    expect(
+      readTokenRoutesSearch(href.split('?')[1]).filters.workspaceKeyId
+    ).toBe(filters.workspaceKeyId)
+    expect(getDecision).not.toHaveBeenCalled()
+    expect(getKeyDecision).not.toHaveBeenCalled()
+    expect(api.getGatewayRequests).not.toHaveBeenCalled()
+  })
+  it('distinguishes general admission from finding a route allowed for this key', async () => {
+    getKeyDecision.mockResolvedValue({
+      ...keyContextResult,
+      decision: { requestedModel: 'gpt-4o', matched: false, candidates: [] },
+      keyContext: {
+        ...keyContextResult.keyContext,
+        admission: {
+          ...keyContextResult.keyContext.admission,
+          verdict: 'allow',
+          blockers: [],
+        },
+      },
+    })
+    renderWorkspace({ keyId: '7' })
+    expect(await screen.findByText(/No match under this key/)).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Open route' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Channel diagnostics' })
+    ).not.toBeInTheDocument()
+    expect(getDecision).not.toHaveBeenCalled()
+  })
   it('runs the administrator preview when no downstream key is selected', async () => {
     getDecision.mockResolvedValue({ success: true, decision: route } as never)
 
@@ -147,6 +191,9 @@ describe('RouteWorkspace', () => {
       screen.getByRole('combobox', { name: 'Downstream key' })
     ).toBeInTheDocument()
     expect(await screen.findByText('Primary account')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'View details: gpt-4o' })
+    ).toHaveAttribute('href', '/models?model=gpt-4o')
     expect(getDecision).toHaveBeenCalledWith({
       model: 'gpt-4o',
       endpoint: '/v1/chat/completions',
@@ -174,6 +221,88 @@ describe('RouteWorkspace', () => {
       clientIp: undefined,
     })
     expect(getDecision).not.toHaveBeenCalled()
+    expect(screen.getByText(/Resolve the admission blockers/)).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'Verify in client' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Account #7' })).toHaveAttribute(
+      'href',
+      '/accounts?accountId=7'
+    )
+    expect(screen.getByRole('link', { name: 'Channel #42' })).toHaveAttribute(
+      'href',
+      '/channels?channelId=42'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Channel diagnostics' })
+    ).toHaveAttribute(
+      'href',
+      '/model-tester?model=gpt-4o&targetFormat=openai&channelId=42'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Search usage logs' })
+    ).toHaveAttribute('href', '/proxy-logs?q=gpt-4o&downstreamKeyId=7')
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Client IP (optional)' }),
+      { target: { value: '192.0.2.3' } }
+    )
+    expect(screen.queryByText('Currently blocked')).not.toBeInTheDocument()
+    expect(screen.queryByText('Primary account')).not.toBeInTheDocument()
+    expect(screen.getByText(/Inputs changed/)).toBeVisible()
+    expect(getKeyDecision).toHaveBeenCalledOnce()
+  })
+
+  it('retains the public model for logs and verification when key policy remaps it', async () => {
+    getKeyDecision.mockResolvedValue({
+      ...keyContextResult,
+      keyContext: {
+        ...keyContextResult.keyContext,
+        admission: {
+          ...keyContextResult.keyContext.admission,
+          verdict: 'allow',
+          blockers: [],
+          notes: ['ipRulesExistButUnchecked'],
+        },
+      },
+    })
+    renderWorkspace({ model: 'public/model + A', keyId: '7' })
+    expect(await screen.findByText(/Key policy maps public/)).toBeVisible()
+    expect(screen.getByText(/This key has IP rules/)).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'Channel diagnostics' })
+    ).toHaveAttribute(
+      'href',
+      '/model-tester?model=gpt-4o&targetFormat=openai&channelId=42&publicModel=public%2Fmodel+%2B+A'
+    )
+    for (const [name, path] of [
+      [
+        'Verify in client',
+        '/downstream-keys?verify=7&model=public%2Fmodel+%2B+A',
+      ],
+      [
+        'Search usage logs',
+        '/proxy-logs?q=public%2Fmodel+%2B+A&downstreamKeyId=7',
+      ],
+    ]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', path)
+    }
+    expect(getDecision).not.toHaveBeenCalled()
+  })
+
+  it('never downgrades a failed or inconsistent key check to admin preview', async () => {
+    getKeys.mockRejectedValue(new Error('forbidden'))
+    getKeyDecision.mockResolvedValue(keyContextResult)
+    renderWorkspace({ keyId: '8' })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Call-path check failed'
+    )
+    expect(
+      await screen.findByText(/Unable to load downstream keys/)
+    ).toBeVisible()
+    expect(screen.queryByText('Currently blocked')).not.toBeInTheDocument()
+    expect(screen.queryByText('Primary account')).not.toBeInTheDocument()
+    expect(getDecision).not.toHaveBeenCalled()
+    expect(api.getGatewayRequests).not.toHaveBeenCalled()
   })
 
   it('keeps the route and key log drilldowns in the same workspace', async () => {

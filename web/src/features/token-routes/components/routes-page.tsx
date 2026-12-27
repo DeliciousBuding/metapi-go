@@ -1,7 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { Row } from '@tanstack/react-table'
 import { Activity, Pencil, Plus, Route, Settings2, Zap } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/common/confirm-dialog'
@@ -61,6 +61,9 @@ export function RoutesPage() {
     detailProps,
   } = useRouteDialogs(routes, isLoading, filters.routeId)
 
+  const keyTriggerRef = useRef<HTMLButtonElement>(null)
+  const focusKey = useRef(false)
+  const [inspection, setInspection] = useState(0)
   const [rebuildConfirmOpen, setRebuildConfirmOpen] = useState(false)
 
   const {
@@ -82,7 +85,6 @@ export function RoutesPage() {
     (keyId: number) => {
       void navigate({
         href: `/proxy-logs?downstreamKeyId=${keyId}`,
-        replace: true,
       })
     },
     [navigate]
@@ -94,7 +96,6 @@ export function RoutesPage() {
       if (locateField) params.set('locateField', locateField)
       void navigate({
         href: `/downstream-keys?${params.toString()}`,
-        replace: true,
       })
     },
     [navigate]
@@ -128,6 +129,8 @@ export function RoutesPage() {
       <RouteRebuildStatus rebuild={rebuildMutation} observation={rebuildTask} />
 
       <RouteWorkspace
+        key={inspection}
+        keyTriggerRef={keyTriggerRef}
         filters={{
           workspaceModel: filters.workspaceModel,
           workspaceEndpoint: filters.workspaceEndpoint,
@@ -176,7 +179,7 @@ export function RoutesPage() {
         // Keeping the list in a fixed-height scroll region clipped the second
         // channel below the fold at 1024px, so let the page grow while any
         // route is open.
-        fixedHeight={expandedRouteIds.size === 0}
+        fixedHeight={expandedRouteIds.size === 0 && !filters.workspaceModel}
         rowDisclosure={{
           isExpanded: (row: Row<RouteSummaryRow>) =>
             expandedRouteIds.has(row.original.id),
@@ -295,7 +298,28 @@ export function RoutesPage() {
         chainContext={chainContext}
       />
 
-      <RouteDetailSheet {...detailProps} />
+      <RouteDetailSheet
+        {...detailProps}
+        finalFocus={() => {
+          if (!focusKey.current) return true
+          focusKey.current = false
+          return keyTriggerRef.current
+        }}
+        onInspect={({ model, endpoint }) => {
+          focusKey.current = true
+          detailProps.onOpenChange(false)
+          if (
+            filters.workspaceModel === model &&
+            filters.workspaceEndpoint === endpoint
+          ) {
+            // Reopen a collapsed workspace even when navigation would be a no-op.
+            setInspection((value) => value + 1)
+          }
+          updateUrlState({
+            filters: { workspaceModel: model, workspaceEndpoint: endpoint },
+          })
+        }}
+      />
 
       {deletionDialog}
 

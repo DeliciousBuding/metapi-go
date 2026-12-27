@@ -19,8 +19,14 @@ export function useTesterConversation() {
   const testModel = useTestModel()
   const [messages, setMessages] = useState<ChatMessage[]>([])
 
-  async function submit(values: TesterFormValues, controller: AbortController) {
+  async function submit(
+    values: TesterFormValues,
+    controller: AbortController,
+    publicModel?: string
+  ) {
     const history = messages
+    const { model, channelId, targetFormat } = values
+    const target = { model, channelId, targetFormat, publicModel }
     // Single runs join the conversation immediately; comparisons are
     // measurements and do not create an unmatched user-only turn.
     setMessages((prev) => [
@@ -44,7 +50,7 @@ export function useTesterConversation() {
           content: result.content,
           response: result,
           error: result.error,
-          model: values.model,
+          ...target,
         },
       ])
       if (!result.error && result.empty) {
@@ -79,6 +85,7 @@ export function useTesterConversation() {
             role: 'assistant',
             content: '',
             error: message,
+            ...target,
           },
         ])
         toast.error(t('modelTester.toast.failed'))

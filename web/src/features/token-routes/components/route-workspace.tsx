@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { ChevronDown, Route, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ModelPicker } from '@/components/common/model-picker'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,12 +27,11 @@ import {
   type DownstreamKeysResponse,
   KeyContextAdmissionResult,
 } from '@/features/downstream-keys'
-import { useModels } from '@/features/models'
-import { api, type KeyContextDecisionResponse } from '@/lib/api'
-import { assertBusinessOk } from '@/lib/assert-business-ok'
+import { ModelCallEvidence, useModels } from '@/features/models'
+import { api } from '@/lib/api'
 
 import { routeCheckEndpoints } from '../lib/route-check-endpoints'
-import type { RouteDecision } from '../types'
+import { useRouteDecision } from '../route-decisions'
 import { RouteDecisionResult } from './route-decision-result'
 
 const ROUTE_CHECK_ENDPOINT_ITEMS = routeCheckEndpoints.map(
@@ -51,39 +51,47 @@ export type RouteWorkspaceFilters = {
 type RouteWorkspaceProps = {
   filters: RouteWorkspaceFilters
   onFiltersChange: (filters: Partial<RouteWorkspaceFilters>) => void
+  keyTriggerRef?: Ref<HTMLButtonElement>
   onOpenRoute: (routeId: number) => void
   onOpenKeyLogs: (keyId: number) => void
   onOpenKeyEdit: (keyId: number, locateField: string | null) => void
   onEditRoute?: (id: number) => void
 }
 
-export function RouteWorkspace({
+export function RouteWorkspace(props: RouteWorkspaceProps) {
+  // A navigation starts a fresh draft. Editing a draft never updates the URL.
+  return <WorkspaceDraft key={JSON.stringify(props.filters)} {...props} />
+}
+
+function WorkspaceDraft({
   filters,
   onFiltersChange,
+  keyTriggerRef,
   onOpenRoute,
   onOpenKeyLogs,
   onOpenKeyEdit,
   onEditRoute,
 }: RouteWorkspaceProps) {
   const { t } = useTranslation()
-  const urlModel = filters.workspaceModel || ''
-  const urlEndpoint = filters.workspaceEndpoint || routeCheckEndpoints[0][0]
-  const urlKeyId = filters.workspaceKeyId || 'none'
-  const urlClientIp = filters.workspaceClientIp || ''
-  const [model, setModel] = useState(urlModel)
-  const [endpoint, setEndpoint] = useState(urlEndpoint)
-  const [keyId, setKeyId] = useState(urlKeyId)
-  const [clientIp, setClientIp] = useState(urlClientIp)
-  const [open, setOpen] = useState(Boolean(filters.workspaceModel))
-
-  // Sync URL-owned workspace filters into the draft inputs in a single pass
-  // (instead of 4 separate state-sync effects) when external navigation updates them.
-  useEffect(() => {
-    setModel(urlModel)
-    setEndpoint(urlEndpoint)
-    setKeyId(urlKeyId)
-    setClientIp(urlClientIp)
-  }, [urlModel, urlEndpoint, urlKeyId, urlClientIp])
+  const [draft, setDraft] = useState<Partial<RouteWorkspaceFilters>>({})
+  const submittedModel = filters.workspaceModel.trim()
+  const submittedEndpoint =
+    filters.workspaceEndpoint || routeCheckEndpoints[0][0]
+  const selectedKeyId = filters.workspaceKeyId
+    ? Number(filters.workspaceKeyId)
+    : null
+  const submittedClientIp =
+    selectedKeyId === null ? '' : filters.workspaceClientIp.trim()
+  const model = draft.workspaceModel ?? submittedModel
+  const endpoint = draft.workspaceEndpoint ?? submittedEndpoint
+  const keyId = draft.workspaceKeyId ?? (filters.workspaceKeyId || 'none')
+  const clientIp = draft.workspaceClientIp ?? submittedClientIp
+  const changed =
+    model.trim() !== submittedModel ||
+    endpoint !== submittedEndpoint ||
+    keyId !== (filters.workspaceKeyId || 'none') ||
+    (keyId !== 'none' && clientIp.trim() !== submittedClientIp)
+  const [open, setOpen] = useState(Boolean(submittedModel))
 
   const modelsQuery = useModels()
   const keysQuery = useQuery({
@@ -93,78 +101,25 @@ export function RouteWorkspace({
     staleTime: 60 * 1000,
   })
 
-  const submittedModel = (filters.workspaceModel || '').trim()
-  const submittedEndpoint =
-    filters.workspaceEndpoint || routeCheckEndpoints[0][0]
-  const selectedKeyId =
-    filters.workspaceKeyId && filters.workspaceKeyId !== 'none'
-      ? Number(filters.workspaceKeyId)
+  const invalidKey =
+    selectedKeyId !== null &&
+    (!Number.isSafeInteger(selectedKeyId) || selectedKeyId < 1)
+  const preview = useRouteDecision(
+    submittedModel && !invalidKey
+      ? {
+          model: submittedModel,
+          endpoint: submittedEndpoint,
+          keyId: selectedKeyId ?? undefined,
+          clientIp: submittedClientIp || undefined,
+        }
       : null
-  const submittedClientIp = (filters.workspaceClientIp || '').trim()
-
-  const adminQuery = useQuery({
-    queryKey: [
-      'routes',
-      'workspace',
-      'admin',
-      submittedModel,
-      submittedEndpoint,
-    ],
-    queryFn: async () => {
-      const response = await api.getRouteDecision({
-        model: submittedModel,
-        endpoint: submittedEndpoint,
-      })
-      return assertBusinessOk<{ decision: RouteDecision }>(
-        response,
-        'tokenRoutes.preview.failed'
-      ).decision
-    },
-    enabled: submittedModel !== '' && selectedKeyId === null,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  })
-
-  const keyContextQuery = useQuery({
-    queryKey: [
-      'routes',
-      'workspace',
-      'key-context',
-      submittedModel,
-      submittedEndpoint,
-      selectedKeyId,
-      submittedClientIp,
-    ],
-    queryFn: async () => {
-      if (selectedKeyId === null) throw new Error('no key selected')
-      const response = await api.getRouteDecisionKeyContext({
-        keyId: selectedKeyId,
-        model: submittedModel,
-        endpoint: submittedEndpoint,
-        clientIp: submittedClientIp || undefined,
-      })
-      return assertBusinessOk<KeyContextDecisionResponse>(
-        response,
-        'tokenRoutes.preview.failed'
-      )
-    },
-    enabled: submittedModel !== '' && selectedKeyId !== null,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  })
-
-  const activeQuery = selectedKeyId === null ? adminQuery : keyContextQuery
-  const loadedDecision =
-    selectedKeyId === null ? adminQuery.data : keyContextQuery.data?.decision
-  const isFetching = activeQuery.isFetching
-  const isError = activeQuery.isError
-  // A failed explicit recheck must not leave a cached verdict beneath the
-  // current input. Saved configuration snapshots remain in the detail sheet.
-  const decision = isError ? undefined : loadedDecision
-  const keyContext =
-    isError || selectedKeyId === null ? undefined : keyContextQuery.data
+  )
+  const { isFetching, isError } = preview
+  // Neither cached verdicts nor a different input's evidence apply to a draft.
+  const result =
+    changed || isError || isFetching || invalidKey ? undefined : preview.data
+  const decision = result?.decision
+  const keyContext = result?.keyResult
   const keyEditAnchor = keyContext?.keyContext.admission.blockers.find(
     (blocker) => admissionAnchorField(blocker.dimension, blocker.code) !== null
   )
@@ -173,37 +128,44 @@ export function RouteWorkspace({
     : null
 
   const keyItems = useMemo(() => {
-    const items = (keysQuery.data?.items ?? []).map((key) => ({
+    const items = (
+      keysQuery.isError || !Array.isArray(keysQuery.data?.items)
+        ? []
+        : keysQuery.data.items
+    ).map((key) => ({
       value: String(key.id),
-      label: key.name || `#${key.id}`,
+      label: key.name ? `${key.name} · #${key.id}` : `#${key.id}`,
     }))
+    if (keyId !== 'none' && !items.some((item) => item.value === keyId)) {
+      items.push({
+        value: keyId,
+        label:
+          keyId === 'invalid'
+            ? t('tokenRoutes.workspace.invalidKey')
+            : `#${keyId}`,
+      })
+    }
     return [
       { value: 'none', label: t('tokenRoutes.workspace.noKey') },
       ...items,
     ]
-  }, [keysQuery.data?.items, t])
+  }, [keyId, keysQuery.data?.items, keysQuery.isError, t])
 
   const submit = () => {
     const nextModel = model.trim()
     if (!nextModel || isFetching) return
-    const nextKeyId = keyId === 'none' ? null : Number(keyId)
-    const nextClientIp = clientIp.trim()
-    if (
-      nextModel === submittedModel &&
-      endpoint === submittedEndpoint &&
-      nextKeyId === selectedKeyId &&
-      (nextKeyId === null || nextClientIp === submittedClientIp)
-    ) {
+    if (keyId === 'invalid') return
+    if (!changed) {
       // URL-owned input did not change, so navigation is a no-op. A fresh
       // explicit check still needs to run the active query exactly once.
-      void activeQuery.refetch()
+      void preview.refetch()
       return
     }
     onFiltersChange({
       workspaceModel: nextModel,
       workspaceEndpoint: endpoint,
-      workspaceKeyId: keyId,
-      workspaceClientIp: nextClientIp,
+      workspaceKeyId: keyId === 'none' ? '' : keyId,
+      workspaceClientIp: keyId === 'none' ? '' : clientIp.trim(),
     })
   }
 
@@ -211,7 +173,7 @@ export function RouteWorkspace({
     <Collapsible
       open={open}
       onOpenChange={setOpen}
-      className='rounded-lg border'
+      className='min-w-0 shrink-0 rounded-lg border'
     >
       <CollapsibleTrigger className='group focus-visible:outline-ring flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2'>
         <span className='flex min-w-0 items-center gap-2'>
@@ -226,7 +188,7 @@ export function RouteWorkspace({
         />
       </CollapsibleTrigger>
       <CollapsibleContent className='space-y-3 border-t p-3'>
-        <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
+        <div className='grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 [&>div]:min-w-0'>
           <div className='space-y-1.5'>
             <Label htmlFor='route-workspace-model'>
               {t('tokenRoutes.workspace.model')}
@@ -236,7 +198,9 @@ export function RouteWorkspace({
               allowCustom
               models={modelsQuery.data ?? []}
               value={model}
-              onValueChange={setModel}
+              onValueChange={(value) =>
+                setDraft({ ...draft, workspaceModel: value })
+              }
               placeholder='gpt-4o'
             />
           </div>
@@ -247,7 +211,9 @@ export function RouteWorkspace({
             <Select
               items={ROUTE_CHECK_ENDPOINT_ITEMS}
               value={endpoint}
-              onValueChange={(value) => setEndpoint(value ?? endpoint)}
+              onValueChange={(value) =>
+                setDraft({ ...draft, workspaceEndpoint: value ?? endpoint })
+              }
             >
               <SelectTrigger id='route-workspace-endpoint' className='w-full'>
                 <SelectValue />
@@ -268,9 +234,15 @@ export function RouteWorkspace({
             <Select
               items={keyItems}
               value={keyId}
-              onValueChange={(value) => setKeyId(value ?? 'none')}
+              onValueChange={(value) =>
+                setDraft({ ...draft, workspaceKeyId: value ?? 'none' })
+              }
             >
-              <SelectTrigger id='route-workspace-key' className='w-full'>
+              <SelectTrigger
+                ref={keyTriggerRef}
+                id='route-workspace-key'
+                className='w-full min-w-0 overflow-hidden'
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -291,14 +263,33 @@ export function RouteWorkspace({
               value={clientIp}
               placeholder='203.0.113.10'
               disabled={keyId === 'none'}
-              onChange={(event) => setClientIp(event.target.value)}
+              onChange={(event) =>
+                setDraft({ ...draft, workspaceClientIp: event.target.value })
+              }
             />
           </div>
         </div>
 
+        {keysQuery.isError ||
+        (keysQuery.isSuccess && !Array.isArray(keysQuery.data?.items)) ? (
+          <div
+            role='status'
+            className='flex flex-wrap items-center gap-2 text-xs'
+          >
+            {t('tokenRoutes.workspace.keysError')}
+            <Button
+              variant='outline'
+              size='xs'
+              onClick={() => void keysQuery.refetch()}
+              disabled={keysQuery.isFetching}
+            >
+              {t('common.retry')}
+            </Button>
+          </div>
+        ) : null}
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <p className='text-muted-foreground text-xs'>
-            {selectedKeyId === null
+            {keyId === 'none'
               ? t('tokenRoutes.workspace.adminBoundary')
               : t('tokenRoutes.workspace.keyBoundary')}
           </p>
@@ -310,7 +301,7 @@ export function RouteWorkspace({
               size='sm'
               variant='outline'
               onClick={submit}
-              disabled={!model.trim() || isFetching}
+              disabled={!model.trim() || keyId === 'invalid' || isFetching}
             >
               <Search className='size-4' />
               {t('tokenRoutes.workspace.check')}
@@ -318,21 +309,31 @@ export function RouteWorkspace({
           </div>
         </div>
 
-        {isError ? (
+        {keyId === 'invalid' && (
+          <p role='alert' className='text-destructive text-xs'>
+            {t('tokenRoutes.workspace.invalidKey')}
+          </p>
+        )}
+        {keyId !== 'invalid' && changed && (
+          <p role='status' className='text-muted-foreground text-xs'>
+            {t('tokenRoutes.workspace.draft')}
+          </p>
+        )}
+        {!changed && isError && (
           <p role='alert' className='text-destructive text-xs'>
             {t('tokenRoutes.workspace.error')}
           </p>
-        ) : null}
+        )}
 
-        {submittedModel === '' ? (
+        {!changed && submittedModel === '' ? (
           <p className='text-muted-foreground text-xs'>
             {t('tokenRoutes.workspace.empty')}
           </p>
         ) : null}
 
-        {(keyContext || decision) && (
-          <div className='grid gap-4 border-t pt-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]'>
-            <section className='min-w-0 space-y-2'>
+        {decision && (
+          <div className='grid min-w-0 grid-cols-1 gap-4 border-t pt-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]'>
+            <section className='min-w-0 space-y-2 [overflow-wrap:anywhere]'>
               <h3 className='text-sm font-medium'>
                 {t('tokenRoutes.workspace.admissionHeading')}
               </h3>
@@ -343,52 +344,109 @@ export function RouteWorkspace({
                   {t('tokenRoutes.workspace.adminAdmissionNote')}
                 </div>
               )}
+              <div className='flex flex-wrap gap-2'>
+                {selectedKeyId !== null && keyContext ? (
+                  <>
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() =>
+                        onOpenKeyEdit(selectedKeyId, keyEditLocateField)
+                      }
+                    >
+                      {t('tokenRoutes.workspace.editKey')}
+                    </Button>
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => onOpenKeyLogs(selectedKeyId)}
+                    >
+                      {t('tokenRoutes.workspace.openLogs')}
+                    </Button>
+                    {keyContext.keyContext.admission.verdict === 'allow' && (
+                      <Link
+                        to='/downstream-keys'
+                        search={() => ({
+                          edit: undefined,
+                          verify: selectedKeyId,
+                          model: submittedModel,
+                        })}
+                        className={buttonVariants({
+                          size: 'sm',
+                          variant: 'outline',
+                        })}
+                      >
+                        {t('tokenRoutes.workspace.verify')}
+                      </Link>
+                    )}
+                  </>
+                ) : (
+                  <Link
+                    to='/downstream-keys'
+                    className={buttonVariants({
+                      size: 'sm',
+                      variant: 'outline',
+                    })}
+                  >
+                    {t('downstreamKeys.page.title')}
+                  </Link>
+                )}
+              </div>
+              {keyContext?.keyContext.admission.notes?.includes(
+                'ipRulesExistButUnchecked'
+              ) && (
+                <p className='text-warning-soft-fg text-xs'>
+                  {t('tokenRoutes.workspace.ipUnchecked')}
+                </p>
+              )}
+              {keyContext?.keyContext.admission.verdict === 'deny' && (
+                <p className='text-xs'>{t('tokenRoutes.workspace.denied')}</p>
+              )}
+              <div className='border-t pt-2'>
+                <ModelCallEvidence
+                  model={submittedModel}
+                  downstreamKeyId={selectedKeyId ?? undefined}
+                />
+              </div>
             </section>
 
-            {decision ? (
-              <section className='min-w-0 space-y-2'>
-                <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <h3 className='text-sm font-medium'>
-                    {t('tokenRoutes.workspace.topologyHeading')}
-                  </h3>
-                  <div className='flex flex-wrap gap-2'>
-                    {decision.routeId ? (
-                      <Button
-                        size='xs'
-                        variant='outline'
-                        onClick={() => onOpenRoute(decision.routeId as number)}
-                      >
-                        {t('tokenRoutes.workspace.openRoute')}
-                      </Button>
-                    ) : null}
-                    {selectedKeyId !== null ? (
-                      <>
-                        <Button
-                          size='xs'
-                          variant='outline'
-                          onClick={() =>
-                            onOpenKeyEdit(selectedKeyId, keyEditLocateField)
-                          }
-                        >
-                          {t('tokenRoutes.workspace.editKey')}
-                        </Button>
-                        <Button
-                          size='xs'
-                          variant='outline'
-                          onClick={() => onOpenKeyLogs(selectedKeyId)}
-                        >
-                          {t('tokenRoutes.workspace.openLogs')}
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
+            <section className='min-w-0 space-y-2'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <h3 className='text-sm font-medium'>
+                  {t('tokenRoutes.workspace.topologyHeading')}
+                </h3>
+                <div className='flex flex-wrap gap-2'>
+                  {decision.routeId ? (
+                    <Button
+                      size='xs'
+                      variant='outline'
+                      onClick={() => onOpenRoute(decision.routeId as number)}
+                    >
+                      {t('tokenRoutes.workspace.openRoute')}
+                    </Button>
+                  ) : null}
                 </div>
-                <RouteDecisionResult
-                  decision={decision}
-                  onEditRoute={onEditRoute}
-                />
-              </section>
-            ) : null}
+              </div>
+              {decision.requestedModel !== submittedModel && (
+                <p className='text-xs [overflow-wrap:anywhere]'>
+                  {t('tokenRoutes.workspace.mapped', {
+                    model: submittedModel,
+                    mapped: decision.requestedModel,
+                  })}
+                </p>
+              )}
+              {selectedKeyId && decision.matched === false ? (
+                <p className='text-xs'>
+                  {t('tokenRoutes.workspace.noKeyMatch')}
+                </p>
+              ) : null}
+              <RouteDecisionResult
+                decision={decision}
+                endpoint={submittedEndpoint}
+                publicModel={submittedModel}
+                onEditRoute={onEditRoute}
+              />
+            </section>
           </div>
         )}
       </CollapsibleContent>

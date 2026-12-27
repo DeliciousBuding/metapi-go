@@ -13,6 +13,8 @@
 export { fetchModelsPage, modelsPageQueryKey, useModels } from './api'
 export { modelsSearchSchema } from './lib/models-schema'
 
+export { ModelSourceLink } from './components/model-source-link'
+export { ModelCallEvidence } from './components/model-call-evidence'
 export { modelsKeys } from './types'
 
 // --- price-compare sub-module: the cross-site price contract and its grade
