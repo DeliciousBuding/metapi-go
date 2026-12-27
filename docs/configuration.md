@@ -124,6 +124,12 @@ loopback, RFC1918, ULA/metadata and `0.0.0.0/8` are refused. `SMTP_PORT` is
 restricted to 25, 465 and 587; set `SMTP_ALLOW_CUSTOM_PORT=true` only when the
 target is trusted and the escape hatch is genuinely needed.
 
+
+With an SMTP username, delivery requires implicit TLS or STARTTLS. Use the
+final webhook URL directly. Webhook redirects are rejected. Telegram,
+Feishu, DingTalk and WeCom must acknowledge delivery in a valid response
+of at most 64 KiB. An HTTP success status alone is insufficient.
+
 ## Proxy behavior
 
 渠道级 provider driver 与有序 wire hooks 分开配置，不新增环境变量。端点和

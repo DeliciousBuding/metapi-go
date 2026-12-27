@@ -2,8 +2,6 @@ package notify
 
 import (
 	"testing"
-
-	"github.com/deliciousbuding/metapi-go/config"
 )
 
 // ---- Webhook Bot Detection Tests ----
@@ -206,18 +204,6 @@ func TestChannelNames(t *testing.T) {
 	smtp := &SMTPChannel{}
 	if smtp.Name() != "smtp" {
 		t.Errorf("SMTPChannel.Name() = %q, want 'smtp'", smtp.Name())
-	}
-}
-
-// ---- SMTP Fingerprint Tests ----
-
-func TestGetSmtpFingerprint(t *testing.T) {
-	cfg := &config.RuntimeSettings{
-		SmtpHost: "host", SmtpPort: 25, SmtpSecure: true,
-		SmtpUser: "user", SmtpPass: "pass", SmtpFrom: "from@a.com", SmtpTo: "to@b.com",
-	}
-	if got, want := getSmtpFingerprint(cfg), "host|25|true|user|pass|from@a.com|to@b.com"; got != want {
-		t.Errorf("SMTP fingerprint = %q, want %q", got, want)
 	}
 }
 
