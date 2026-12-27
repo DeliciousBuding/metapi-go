@@ -28,7 +28,7 @@ export function useGatewayRequests(
         isGatewayRequestId(params.search) &&
         state.status === 'success' &&
         state.dataUpdateCount === 1 &&
-        state.data.total === 0
+        state.data?.total === 0
       ) {
         return 1500
       }
