@@ -170,7 +170,7 @@ function ConfigurationSteps({
               <li
                 key={step.id}
                 aria-current={step === next ? 'step' : undefined}
-                className='flex min-w-0 items-center gap-2.5'
+                className='flex min-w-0 items-start gap-2.5'
               >
                 <span
                   aria-hidden='true'
@@ -184,7 +184,7 @@ function ConfigurationSteps({
                   {step.count ? <Check className='size-4' /> : index + 1}
                 </span>
                 <div className='flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 sm:block'>
-                  <p className='font-medium'>
+                  <p className='flex min-h-7 items-center font-medium'>
                     {t(`dashboard.onboarding.steps.${step.id}.title`)}
                   </p>
                   <p className='text-muted-foreground text-xs leading-5 tabular-nums'>
