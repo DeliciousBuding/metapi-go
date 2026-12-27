@@ -1516,7 +1516,7 @@
       "sections": {
         "overview": {
           "title": "概览",
-          "description": "下游请求表现、上游可靠性与调用成本。"
+          "description": "待处理事项、模型调用与费用。"
         },
         "traffic": {
           "title": "收支",
@@ -1560,7 +1560,6 @@
           "title": "定时任务",
           "description": "后台任务健康（签到、余额刷新与日志清理）。",
           "editSchedule": "编辑调度",
-          "viewCheckinLogs": "查看签到记录",
           "jobLabels": {
             "checkin": "签到",
             "balance-refresh": "余额刷新",
@@ -1593,33 +1592,40 @@
           "runSuccess": "完成",
           "runFailed": "失败",
           "runTargets": "{{count}} 个目标",
-          "runCounts": "成功 {{success}} / 失败 {{failed}} / 不确定 {{inconclusive}} / 跳过 {{skipped}}"
+          "runCounts": "成功 {{success}} / 失败 {{failed}} / 不确定 {{inconclusive}} / 跳过 {{skipped}}",
+          "reviewCheckin": "查看待处理账号"
         }
       },
       "onboarding": {
-        "title": "欢迎使用 Metapi",
-        "description": "接入上游、配置公共模型路由、发下游 Key。清单仅表示配置已创建，不代表实际调用已验证。",
-        "createAccount": "添加账号",
+        "title": "完成首次模型调用",
+        "connectUpstream": "接入上游",
         "createRoute": "添加路由",
         "createKey": "签发密钥",
-        "stepDone": "已配置",
-        "stepPending": "待完成",
+        "verifyCall": "用密钥验证",
+        "configured": "已配置 · {{value}}",
+        "stepPending": "待配置",
+        "pending": "暂无完成记录",
+        "unknown": "调用结果未知",
+        "historyError": "无法核对历史调用。{{message}}",
+        "inventoryError": "无法加载配置进度。{{message}}",
         "steps": {
           "upstreams": {
             "title": "上游连接",
-            "hint": "可使用直接 API Key、站点账号或 OAuth；站点账号不是必选项。"
+            "hint": "选择直连 API 密钥、站点账号或 OAuth 接入上游。"
           },
           "routes": {
-            "title": "路由",
-            "hint": "配置客户端填写的模型名及其上游候选。"
+            "title": "模型路由",
+            "hint": "为客户端使用的模型名选择上游。"
           },
           "keys": {
-            "title": "密钥",
-            "hint": "签发下游 API 密钥，客户端用它调用 /v1。"
+            "title": "下游密钥",
+            "hint": "签发一把供客户端调用网关的 API 密钥。"
+          },
+          "verify": {
+            "title": "下游调用验证",
+            "hint": "参考示例从客户端调用模型，以网关记录的已完成请求为准。"
           }
-        },
-        "connectUpstream": "接入上游",
-        "sendFirstTest": "发送首次测试请求"
+        }
       },
       "traffic": {
         "loadError": "加载收支数据失败。",
@@ -1741,8 +1747,6 @@
       },
       "overviewInsights": {
         "attentionTitle": "待处理事项",
-        "attentionDescription": "当前账户、余额与运行通知",
-        "attentionEmpty": "暂无账户或运行通知。",
         "allAttention": "查看全部事项",
         "critical": "紧急",
         "warning": "注意",
@@ -1770,14 +1774,16 @@
         "estimatedCost": "估算成本",
         "tokens": "Token 数",
         "callCount": "{{value}} 次请求",
-        "otherModels": "其他模型"
+        "otherModels": "其他模型",
+        "unread": "未读通知",
+        "checkinFailures": "今日签到失败 {{count}} 次，查看待处理账号"
       },
       "operations": {
         "serviceOverview": "下游服务表现",
         "rolling24h": "最近 24 小时 · 全部已记录请求",
         "requests": "请求数",
         "success": "成功率",
-        "tokens": "Token 用量",
+        "tokens": "有效 Token",
         "cost": "估算调用成本",
         "recordedRequests": "查看这一时段的全部请求",
         "failures": "末次尝试失败 {{count}} 次 · 查看尝试日志",
@@ -1785,16 +1791,14 @@
         "requestHint": "按 requestId 归组的已记录尝试",
         "requestSuccess": "末次尝试成功率",
         "requestOutcomeBasis": "按每个请求最后一次已记录尝试统计，未派发的请求不计入。",
-        "attempts": "尝试数",
-        "attemptHint": "全部上游派发尝试（含重试）",
+        "attempts": "上游尝试（含重试）",
         "noCorrelatedRequests": "这一时段没有可关联的请求级记录",
         "requestTrend": "请求级调用量与成功率",
         "requestTrendTotal": "图示时段共 {{value}} 个客户端请求",
         "requestLegacyAttempts": "另有 {{count}} 条旧尝试缺少 requestId，未计入请求级统计",
-        "tokensHint": "按请求日志记录的有效 Token 汇总",
         "costHint": "调用费用估算，不代表营收",
-        "avgLatency": "平均延迟",
-        "avgFirstByte": "平均首字延迟",
+        "avgLatency": "平均尝试耗时",
+        "avgFirstByte": "平均首字节耗时",
         "loadError": "请求数据加载失败：{{message}}",
         "trend": "调用量与成功率趋势",
         "trendScope": "最近 7 个 UTC 自然日 · 含今天",

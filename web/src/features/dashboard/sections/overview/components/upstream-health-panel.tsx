@@ -225,7 +225,11 @@ export function UpstreamHealthPanel({
                         {range ? (
                           <Link
                             to='/proxy-logs'
-                            search={{ siteId: site.siteId, ...range }}
+                            search={{
+                              view: 'attempts',
+                              siteId: site.siteId,
+                              ...range,
+                            }}
                             className='hover:text-primary hover:underline'
                           >
                             {site.siteName}
@@ -251,6 +255,7 @@ export function UpstreamHealthPanel({
                           <Link
                             to='/proxy-logs'
                             search={{
+                              view: 'attempts',
                               siteId: site.siteId,
                               status: 'failed',
                               ...range,

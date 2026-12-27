@@ -95,7 +95,11 @@ export function ModelUsagePanel({
                             {item.model && item.model !== 'other' ? (
                               <Link
                                 to='/proxy-logs'
-                                search={{ q: item.model, ...data.window }}
+                                search={{
+                                  view: 'attempts',
+                                  q: item.model,
+                                  ...data.window,
+                                }}
                                 className='hover:text-primary hover:underline'
                               >
                                 <ModelPill

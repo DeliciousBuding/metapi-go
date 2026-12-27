@@ -1,222 +1,258 @@
-// Account and independent upstreams share the same configuration journey.
-
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
 import { api } from '@/lib/api'
 
+import {
+  gatewayFixture,
+  reportFixture,
+} from '../../sections/overview/__tests__/report-fixture'
 import { OnboardingChecklist } from '../onboarding-checklist'
 
-const testState = vi.hoisted(() => ({
-  routes: undefined as unknown[] | undefined,
-}))
-
-vi.mock('@/features/token-routes', () => ({
-  useRoutes: () => ({ data: testState.routes }),
-}))
-
+const history = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', () => ({
   api: {
+    getRoutesSummary: vi.fn(),
     getDownstreamApiKeys: vi.fn(),
+    getGatewayRequests: history,
   },
 }))
 
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({
-    to,
-    search,
-    children,
-  }: {
-    to?: string
-    search?: unknown
-    children: ReactNode
-  }) => (
-    <a href={to} data-search={JSON.stringify(search ?? null)}>
-      {children}
-    </a>
-  ),
-}))
+const keys = vi.mocked(api.getDownstreamApiKeys)
+const routes = vi.mocked(api.getRoutesSummary)
 
-const mockGetKeys = vi.mocked(api.getDownstreamApiKeys)
-
-function renderChecklist(props: {
-  siteCount?: number
-  accountCount?: number
-  upstreamChannelCount?: number
-}) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+async function mount(
+  props: Partial<React.ComponentProps<typeof OnboardingChecklist>> = {}
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
   })
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <OnboardingChecklist upstreamChannelCount={0} {...props} />
+  const root = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => (
+      <OnboardingChecklist
+        report={gatewayFixture()}
+        accountCount={1}
+        upstreamChannelCount={0}
+        {...props}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
     </QueryClientProvider>
   )
+  return client
 }
 
-/**
- * Arm the keys query BEFORE the render: react-query settles the observer on
- * whatever the mock returns at mount time, so arming afterwards would leave
- * the checklist parked on an unanswered count (which it must treat as
- * "unknown" and stay hidden).
- */
-function givenKeys(items: unknown[]) {
-  mockGetKeys.mockResolvedValue({ items })
+const activeKey = { id: 9, enabled: true }
+const exact = {
+  id: 5,
+  enabled: true,
+  modelPattern: 'public/model-a',
+  displayName: 'Display title',
 }
-
-beforeEach(() => {
-  mockGetKeys.mockReset()
-  givenKeys([])
-  testState.routes = []
+const quietPeriod = gatewayFixture({
+  coverageStartedAt: '2025-03-01T00:00:00Z',
 })
 
-afterEach(() => cleanup())
+beforeEach(() => {
+  vi.resetAllMocks()
+  routes.mockResolvedValue([exact])
+  keys.mockResolvedValue({ items: [activeKey] })
+})
+afterEach(cleanup)
 
 describe('OnboardingChecklist', () => {
-  it('continues a direct-only configuration at the key without requiring a site or account', async () => {
-    testState.routes = [{ id: 1 }]
-    renderChecklist({ siteCount: 0, accountCount: 0, upstreamChannelCount: 3 })
+  it('puts one action on the first gap even when later steps have been configured', async () => {
+    await mount({ accountCount: 0 })
     expect(
-      await screen.findByRole('link', { name: /Issue key/i })
-    ).toHaveAttribute('href', '/downstream-keys')
-    expect(
-      screen.queryByRole('link', { name: /Add account/i })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: /Connect upstream/i })
-    ).not.toBeInTheDocument()
-    expect(screen.getByText('3')).toBeInTheDocument()
+      await screen.findByRole('link', { name: 'Connect upstream' })
+    ).toHaveAttribute('href', '/channels?connect=true')
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    const steps = screen.getAllByRole('listitem')
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining('Upstream'),
+      expect.stringContaining('Model route'),
+      expect.stringContaining('Downstream key'),
+      expect.stringContaining('Downstream call'),
+    ])
+    expect(steps[0]).toHaveAttribute('aria-current', 'step')
+    expect(history).not.toHaveBeenCalled()
   })
 
-  it('keeps an unknown independent inventory unknown instead of inventing a missing upstream', async () => {
-    renderChecklist({
-      siteCount: 0,
+  it('supports direct upstreams without requiring an account', async () => {
+    routes.mockResolvedValue([])
+    await mount({ accountCount: 0, upstreamChannelCount: 3 })
+    expect(
+      await screen.findByRole('link', { name: 'Add route' })
+    ).toHaveAttribute('href', '/token-routes')
+    expect(screen.getByText('Configured · 3')).toBeInTheDocument()
+  })
+
+  it('offers just key creation, with no channel diagnostic shortcut', async () => {
+    keys.mockResolvedValue({ items: [] })
+    await mount()
+    expect(
+      await screen.findByRole('link', { name: 'Issue key' })
+    ).toHaveAttribute('href', '/downstream-keys')
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+  })
+
+  it('requires a completed gateway call and carries only a concrete enabled public route and the unique key ID', async () => {
+    routes.mockResolvedValue([
+      { ...exact, enabled: false, modelPattern: 'disabled' },
+      { ...exact, modelPattern: 'glob-*' },
+      exact,
+    ])
+    await mount({
+      report: gatewayFixture({
+        totalCount: 3,
+        failedCount: 1,
+        cancelledCount: 1,
+        rejectedCount: 1,
+        coverageStartedAt: '2026-10-02T00:00:00Z',
+      }),
+    })
+    const cta = await screen.findByRole('link', { name: 'Verify with a key' })
+    const url = new URL(cta.getAttribute('href') ?? '', 'http://localhost')
+    expect(url.pathname).toBe('/downstream-keys')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      verify: '9',
+      model: 'public/model-a',
+    })
+    expect(screen.getByText('No completed call recorded')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')[3]).toHaveAttribute(
+      'aria-current',
+      'step'
+    )
+    expect(history).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { items: [activeKey, { id: 10, enabled: true }], model: 'exact' },
+    { items: [{ ...activeKey, enabled: false }], model: 'exact' },
+    { items: [activeKey], model: 're:^wild' },
+    { items: [activeKey], model: 'glob-?' },
+  ])(
+    'leaves selection to the operator for $items and $model',
+    async ({ items, model }) => {
+      keys.mockResolvedValue({ items })
+      routes.mockResolvedValue([{ ...exact, modelPattern: model }])
+      await mount({ report: reportFixture() })
+      expect(
+        await screen.findByRole('link', { name: 'Verify with a key' })
+      ).toHaveAttribute('href', '/downstream-keys')
+      expect(screen.getByText('Call history unavailable')).toBeInTheDocument()
+    }
+  )
+
+  it('keeps a compact verification action for legacy activity without calling it verified', async () => {
+    const report = reportFixture()
+    report.summary.totalCount = report.summary.successCount = 12
+    await mount({ report })
+    expect(
+      await screen.findByRole('link', { name: /Call history unavailable/ })
+    ).toHaveAttribute('href', '/downstream-keys')
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(keys).not.toHaveBeenCalled()
+    expect(routes).not.toHaveBeenCalled()
+    expect(history).not.toHaveBeenCalled()
+  })
+
+  it('skips all onboarding reads for a completed call even after configuration changes', async () => {
+    await mount({
+      accountCount: 0,
+      report: gatewayFixture({
+        totalCount: 1,
+        completedCount: 1,
+        coverageStartedAt: '2026-10-01T00:00:00Z',
+      }),
+    })
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+    expect(routes).not.toHaveBeenCalled()
+    expect(keys).not.toHaveBeenCalled()
+    expect(history).not.toHaveBeenCalled()
+  })
+
+  it('checks earlier completed model calls once and does not fetch configuration for a quiet established deployment', async () => {
+    history.mockResolvedValue({
+      summary: { completedCount: 1 },
+      items: [{ terminalStatus: 'completed' }],
+    })
+    const client = await mount({ report: quietPeriod })
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(history).toHaveBeenCalledExactlyOnceWith({
+      kind: 'usage',
+      status: 'completed',
+      limit: 1,
+    })
+    expect(keys).not.toHaveBeenCalled()
+    expect(routes).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument()
+  })
+
+  it('shows a history failure and retries before deciding whether to guide', async () => {
+    history
+      .mockRejectedValueOnce(new Error('history unavailable'))
+      .mockResolvedValue({ summary: { completedCount: 0 }, items: [] })
+    await mount({ report: quietPeriod })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'history unavailable'
+    )
+    expect(keys).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(
+      await screen.findByRole('link', { name: 'Verify with a key' })
+    ).toBeInTheDocument()
+    expect(history).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not create a missing upstream from unknown inventory', async () => {
+    const client = await mount({
       accountCount: 0,
       upstreamChannelCount: undefined,
     })
-    await waitFor(() => expect(mockGetKeys).toHaveBeenCalled())
-    expect(
-      screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-    ).not.toBeInTheDocument()
-  })
-  it('lists all three journey steps and puts the CTA on the first one', async () => {
-    givenKeys([])
-    renderChecklist({ siteCount: 0, accountCount: 0 })
-
-    expect(
-      await screen.findByRole('heading', {
-        name: 'Welcome to Metapi',
-        level: 2,
-      })
-    ).toBeInTheDocument()
-
-    const steps = screen.getAllByRole('listitem')
-    expect(steps).toHaveLength(3)
-    expect(steps.map((step) => step.textContent)).toEqual([
-      expect.stringContaining('Upstreams'),
-      expect.stringContaining('Routes'),
-      expect.stringContaining('Keys'),
-    ])
-
-    // One primary CTA, on the first gap: connect an upstream.
-    const ctas = screen.getAllByRole('link')
-    expect(ctas).toHaveLength(1)
-    expect(ctas[0]).toHaveTextContent('Connect upstream')
-    expect(ctas[0]).toHaveAttribute('href', '/channels')
-    expect(ctas[0]).toHaveAttribute('data-search', 'null')
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  it('advances the CTA to the key step once sites, accounts and routes exist', async () => {
-    // Distinct counts per step, so the assertions below cannot pass by
-    // reading a neighbouring row's number.
-    testState.routes = [
-      { id: 1, modelPattern: 'gpt-5-mini', enabled: true },
-      { id: 2, modelPattern: 'claude-*', enabled: true },
-      { id: 3 },
-      { id: 4 },
-      { id: 5 },
-    ]
-    givenKeys([])
-    renderChecklist({ siteCount: 2, accountCount: 3 })
-
-    const cta = await screen.findByRole('link', { name: /Issue key/i })
-    expect(cta).toHaveAttribute('href', '/downstream-keys')
-    const testCta = screen.getByRole('link', {
-      name: /Send first test request/i,
-    })
-    expect(testCta).toHaveAttribute('href', '/model-tester')
-    expect(testCta).toHaveAttribute('data-search', '{"model":"gpt-5-mini"}')
-    // The configured milestones report their stored resource counts.
-    expect(screen.getAllByText('Configured')).toHaveLength(2)
-    expect(screen.getAllByText('To do')).toHaveLength(1)
-    // Each configured milestone reports its count: 3 upstream accounts / 5 routes.
-    expect(screen.getByText('3')).toBeInTheDocument()
-    expect(screen.getByText('5')).toBeInTheDocument()
-  })
-
-  it('offers the existing account path when a site is already configured', async () => {
-    givenKeys([])
-    renderChecklist({ siteCount: 1, accountCount: 0 })
-
-    const cta = await screen.findByRole('link', { name: /Add account/i })
-    expect(cta).toHaveAttribute('href', '/accounts')
-    expect(cta).toHaveAttribute('data-search', '{"create":true}')
-  })
-
-  it('routes the CTA to the routes page (no create deep link there)', async () => {
-    givenKeys([])
-    renderChecklist({ siteCount: 1, accountCount: 1 })
-
-    const cta = await screen.findByRole('link', { name: /Add route/i })
-    expect(cta).toHaveAttribute('href', '/token-routes')
-    // token-routes exposes no `create` search param, so none is invented.
-    expect(cta).toHaveAttribute('data-search', 'null')
-  })
-
-  it('retires the panel once every step is built', async () => {
-    testState.routes = [{ id: 1 }]
-    givenKeys([{ id: 9 }])
-    renderChecklist({ siteCount: 1, accountCount: 1 })
-
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-      ).not.toBeInTheDocument()
+  it('rejects malformed key lists and retries just the failed source', async () => {
+    keys.mockResolvedValueOnce({ items: 'invalid' })
+    await mount()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load setup progress'
     )
-    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
-  })
-
-  it('does not flash the checklist before the snapshot count arrives', () => {
-    renderChecklist({ siteCount: undefined, accountCount: undefined })
-
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(
-      screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-    ).not.toBeInTheDocument()
-  })
-
-  it('does not invent a gap while the routes count is unanswered', async () => {
-    testState.routes = undefined
-    givenKeys([])
-    renderChecklist({ siteCount: 1, accountCount: 1 })
-
-    await waitFor(() => expect(mockGetKeys).toHaveBeenCalled())
-    expect(
-      screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-    ).not.toBeInTheDocument()
-  })
-
-  it('does not invent a gap when the key count fails to load', async () => {
-    testState.routes = [{ id: 1 }]
-    mockGetKeys.mockRejectedValue(new Error('keys unavailable'))
-    renderChecklist({ siteCount: 1, accountCount: 1 })
-
-    await waitFor(() => expect(mockGetKeys).toHaveBeenCalled())
-    expect(
-      screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-    ).not.toBeInTheDocument()
+      await screen.findByRole('link', { name: 'Verify with a key' })
+    ).toBeInTheDocument()
+    expect(routes).toHaveBeenCalledTimes(1)
+    expect(keys).toHaveBeenCalledTimes(2)
   })
 })

@@ -80,7 +80,7 @@ describe('operator request metrics', () => {
     ).toHaveLength(1)
     const link = screen.getByRole('link', { name: /Request completion rate/ })
     expect(link.getAttribute('href')).toContain('view=requests')
-    expect(link.getAttribute('href')).toContain('requestStatus=upstream_failed')
+    expect(link.getAttribute('href')).not.toContain('requestStatus=')
     expect(link.getAttribute('href')).not.toContain('status=failed')
   })
   it('omits failed status filter when gateway completion rate has zero failures', async () => {
@@ -205,6 +205,14 @@ describe('operator request metrics', () => {
     const { unmount } = renderMetrics()
     expect(await screen.findByText('1.4 s')).toBeInTheDocument()
     expect(screen.getByText('320 ms')).toBeInTheDocument()
+    const latency = screen.getByRole('link', { name: /Avg attempt latency/ })
+    expect(latency).toHaveTextContent('1.4 s')
+    expect(latency.getAttribute('href')).toContain('view=attempts')
+    expect(
+      latency.compareDocumentPosition(
+        screen.getByRole('link', { name: /Estimated call cost/ })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     unmount()
 
     vi.mocked(api.getOverviewReport).mockResolvedValue(

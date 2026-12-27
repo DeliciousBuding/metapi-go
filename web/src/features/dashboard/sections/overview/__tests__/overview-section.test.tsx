@@ -1,5 +1,3 @@
-// Onboarding, resource error handling and maintenance controls. Independent
-// request/insight panels are tested beside their components.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -16,11 +14,14 @@ import i18n from '@/i18n/config'
 import { api } from '@/lib/api'
 
 import { OverviewSection } from '../overview-section'
-import { reportFixture } from './report-fixture'
+import { gatewayFixture } from './report-fixture'
 
 vi.mock('@/lib/api', () => ({
   api: {
     getDashboardSnapshot: vi.fn(),
+    getRoutesSummary: vi.fn(),
+    getActiveAnnouncements: vi.fn(),
+    getAttention: vi.fn(),
     getOverviewReport: vi.fn(),
     getSchedulerStatus: vi.fn(),
     probeModelsNow: vi.fn(),
@@ -28,25 +29,21 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
-// The onboarding checklist reads its route count off the token-routes summary
-// query; the key count comes from the api mock above.
-const onboardingState = vi.hoisted(() => ({
-  routes: [] as unknown[],
-}))
-vi.mock('@/features/token-routes', () => ({
-  useRoutes: () => ({ data: onboardingState.routes }),
-}))
-
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, children }: { to?: string; children: ReactNode }) => (
-    <a href={to} data-testid='router-link'>
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Link: ({
+    to,
+    children,
+    search,
+  }: {
+    to: string
+    children: ReactNode
+    search?: Record<string, string>
+  }) => (
+    <a href={search ? `${to}?${new URLSearchParams(search)}` : to}>
       {children}
     </a>
   ),
-}))
-
-vi.mock('@/features/dashboard/components/announcement-banner', () => ({
-  AnnouncementBanner: () => null,
 }))
 
 const { mockToastSuccess } = vi.hoisted(() => ({
@@ -85,7 +82,7 @@ beforeEach(() => {
   localStorage.removeItem('metapi.overview.period')
   vi.mocked(api.getOverviewReport)
     .mockReset()
-    .mockResolvedValue(reportFixture())
+    .mockResolvedValue(gatewayFixture())
   mockGetDashboardSnapshot.mockReset()
   mockGetSchedulerStatus.mockReset()
   mockProbeModelsNow.mockReset()
@@ -95,84 +92,111 @@ beforeEach(() => {
   mockGetSchedulerStatus.mockResolvedValue({ items: [], generatedAt: '' })
   // Routes + keys default to "none built", so the onboarding checklist can
   // reach a verdict instead of staying hidden behind an unanswered count.
-  onboardingState.routes = []
+  vi.mocked(api.getRoutesSummary).mockReset().mockResolvedValue([])
+  vi.mocked(api.getActiveAnnouncements)
+    .mockReset()
+    .mockResolvedValue({ items: [] })
+  vi.mocked(api.getAttention)
+    .mockReset()
+    .mockResolvedValue({ items: [], total: 0 })
   mockGetDownstreamApiKeys.mockResolvedValue({ items: [] })
 })
 
 afterEach(() => cleanup())
 
 describe('OverviewSection onboarding checklist', () => {
-  it('renders the three journey steps + "Connect upstream" CTA on a fresh deployment', async () => {
+  it('focuses a new installation on one setup action and skips empty analytics and maintenance', async () => {
     mockGetDashboardSnapshot.mockResolvedValue({
-      siteCount: 0,
+      siteCount: 2,
       upstreamChannelCount: 0,
       totalAccounts: 0,
     })
-
     renderWithClient(<OverviewSection />)
-
-    // Wait for the snapshot query to resolve and the panel heading to mount.
-    const heading = await screen.findByRole('heading', {
-      name: 'Welcome to Metapi',
-      level: 2,
-    })
-    expect(heading).toBeInTheDocument()
     expect(
-      screen.getByText(
-        'Configure an upstream, a public model route and a downstream key. These counts describe configuration, not a verified request.'
-      )
-    ).toBeInTheDocument()
-
-    // The whole journey is listed, not just the first gap — the operator can
-    // see that a key is where this ends (/v1 is not callable without one).
-    const steps = screen.getAllByRole('listitem')
-    expect(steps).toHaveLength(3)
-
-    const cta = screen.getByRole('link', { name: /Connect upstream/i })
-    expect(cta).toHaveAttribute('href', '/channels')
+      await screen.findByRole('link', { name: 'Connect upstream' })
+    ).toHaveAttribute('href', '/channels?connect=true')
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(
+      screen.queryByRole('region', { name: 'Downstream service' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('group', { name: 'Reporting period' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Upstream performance')).not.toBeInTheDocument()
+    expect(screen.queryByText('Model usage ranking')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Resources & maintenance')
+    ).not.toBeInTheDocument()
+    expect(mockGetSchedulerStatus).not.toHaveBeenCalled()
+    expect(api.getAttention).toHaveBeenCalledExactlyOnceWith(20)
+    expect(api.getOverviewReport).toHaveBeenCalledExactlyOnceWith('7d')
+    expect(mockProbeModelsNow).not.toHaveBeenCalled()
   })
 
-  it('advances the CTA to the next gap instead of retiring at the first site', async () => {
-    // The pre-checklist banner disappeared here (siteCount > 0), which is
-    // why the checklist retains an optional account path.
-    mockGetDashboardSnapshot.mockResolvedValue({
-      siteCount: 3,
-      upstreamChannelCount: 0,
-      totalAccounts: 0,
-    })
-
-    renderWithClient(<OverviewSection />)
-
-    const cta = await screen.findByRole('link', { name: /Add account/i })
-    expect(cta).toHaveAttribute('href', '/accounts')
-    expect(
-      screen.getByRole('link', { name: /Connect upstream/i })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-    ).toBeInTheDocument()
-  })
-
-  it('retires the checklist once sites, accounts, routes and keys all exist', async () => {
-    onboardingState.routes = [{ id: 1 }]
+  it('retires setup on refresh only when a real model call completes and puts attention before results', async () => {
+    vi.mocked(api.getRoutesSummary).mockResolvedValue([{ id: 1 }])
     mockGetDownstreamApiKeys.mockResolvedValue({ items: [{ id: 2 }] })
     mockGetDashboardSnapshot.mockResolvedValue({
-      siteCount: 3,
       upstreamChannelCount: 0,
       totalAccounts: 4,
+      todayCheckin: { failed: 2 },
     })
-
+    const report = gatewayFixture({
+      totalCount: 1,
+      completedCount: 1,
+      coverageStartedAt: '2026-10-01T00:00:00Z',
+    })
+    report.summary.totalCount = 1
+    vi.mocked(api.getOverviewReport)
+      .mockResolvedValueOnce(gatewayFixture())
+      .mockResolvedValue(report)
     renderWithClient(<OverviewSection />)
+    expect(
+      await screen.findByRole('link', { name: 'Verify with a key' })
+    ).toHaveAttribute('href', '/downstream-keys')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh report' }))
+    const rate = await screen.findByRole('link', {
+      name: /Request completion rate/,
+    })
+    expect(rate).toHaveTextContent('100.0%')
+    expect(
+      screen.queryByRole('link', { name: 'Verify with a key' })
+    ).not.toBeInTheDocument()
+    const issue = screen.getByRole('link', { name: /Failed check-ins today/ })
+    expect(issue).toHaveAttribute(
+      'href',
+      '/checkin?view=accounts&focus=attention'
+    )
+    expect(
+      issue.compareDocumentPosition(rate) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      rate.compareDocumentPosition(screen.getByText('Upstream performance')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(api.getOverviewReport).toHaveBeenCalledTimes(2)
+    expect(api.getAttention).toHaveBeenCalledTimes(1)
+    expect(mockGetDownstreamApiKeys).toHaveBeenCalledTimes(1)
+  })
 
-    await waitFor(() => {
-      expect(mockGetDashboardSnapshot).toHaveBeenCalledTimes(1)
+  it('keeps one error and retry path when the shared request report fails', async () => {
+    mockGetDashboardSnapshot.mockResolvedValue({
+      upstreamChannelCount: 0,
+      totalAccounts: 0,
     })
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('heading', { name: 'Welcome to Metapi' })
-      ).not.toBeInTheDocument()
-    })
-    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    vi.mocked(api.getOverviewReport).mockRejectedValueOnce(
+      new Error('report offline')
+    )
+    renderWithClient(<OverviewSection />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('report offline')
+    expect(
+      screen.queryByRole('link', { name: 'Connect upstream' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(
+      await screen.findByRole('link', { name: 'Connect upstream' })
+    ).toBeInTheDocument()
+    expect(api.getOverviewReport).toHaveBeenCalledTimes(2)
   })
 
   it('does not flash the checklist while the snapshot is still loading', async () => {
@@ -185,7 +209,7 @@ describe('OverviewSection onboarding checklist', () => {
     renderWithClient(<OverviewSection />)
 
     expect(
-      screen.queryByRole('heading', { name: 'Welcome to Metapi' })
+      screen.queryByRole('heading', { name: 'Make your first model call' })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: /Connect upstream/i })
@@ -228,6 +252,26 @@ describe('OverviewSection load-error branch', () => {
 })
 
 describe('OverviewSection model-probe scheduler card', () => {
+  it('takes the failed check-in job to accounts needing attention', async () => {
+    mockGetDashboardSnapshot.mockResolvedValue({ siteCount: 1 })
+    mockGetSchedulerStatus.mockResolvedValue({
+      items: [
+        {
+          job: 'checkin',
+          enabled: true,
+          lastStatus: 'failed',
+          runs24h: 1,
+          success24h: 0,
+        },
+      ],
+      generatedAt: '',
+    })
+    renderWithClient(<OverviewSection />)
+    expect(
+      await screen.findByRole('link', { name: 'Review check-in accounts' })
+    ).toHaveAttribute('href', '/checkin?view=accounts&focus=attention')
+  })
+
   it('offers a manual trigger for the model-probe job and queues it', async () => {
     mockGetDashboardSnapshot.mockResolvedValue({ siteCount: 3 })
     mockGetSchedulerStatus.mockResolvedValue({
@@ -363,20 +407,6 @@ describe('OverviewSection model-probe scheduler card', () => {
     )
   })
 })
-
-vi.mock('../components/request-metrics', () => ({ RequestMetrics: () => null }))
-
-vi.mock('../components/request-trend', () => ({ RequestTrend: () => null }))
-
-vi.mock('../components/attention-panel', () => ({ AttentionPanel: () => null }))
-
-vi.mock('../components/upstream-health-panel', () => ({
-  UpstreamHealthPanel: () => null,
-}))
-
-vi.mock('../components/model-usage-panel', () => ({
-  ModelUsagePanel: () => null,
-}))
 
 describe('overview report range', () => {
   it('selects and restores the range through the Chinese controls', async () => {
