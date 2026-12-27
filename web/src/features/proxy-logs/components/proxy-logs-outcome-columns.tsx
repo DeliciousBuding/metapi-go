@@ -2,11 +2,11 @@ import type { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
 
 import { ExpandableText } from '@/components/common/expandable-text'
-import { HttpStatusBadge } from '@/components/common/http-status-badge'
 import { DataTableColumnHeader } from '@/components/data-table'
 import { formatCurrency } from '@/lib/format'
 
 import type { ProxyLog } from '../types'
+import { AttemptOutcome } from './attempt-outcome'
 import { TimingCell } from './timing-cell'
 import { UsageCell } from './usage-cell'
 
@@ -23,6 +23,7 @@ export function outcomeColumns(
       size: 200,
       meta: {
         label: t('proxyLogs.columns.status'),
+        mobileFullWidth: true,
         mobileOrder: 1,
       },
       header: ({ column }) => (
@@ -35,7 +36,7 @@ export function outcomeColumns(
         const log = row.original
         return (
           <div className='flex min-w-0 flex-col items-start gap-1'>
-            <HttpStatusBadge status={log.status} httpStatus={log.httpStatus} />
+            <AttemptOutcome status={log.status} httpStatus={log.httpStatus} />
             {log.errorMessage ? (
               <ExpandableText
                 text={log.errorMessage}

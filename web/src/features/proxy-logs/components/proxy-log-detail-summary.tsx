@@ -4,7 +4,6 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DetailField } from '@/components/common/detail-field'
-import { HttpStatusBadge } from '@/components/common/http-status-badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   SheetDescription,
@@ -16,7 +15,9 @@ import { toBcp47 } from '@/i18n/languages'
 import { EM_DASH, formatCurrency, formatDateTime } from '@/lib/format'
 import { buildModelTesterSearch } from '@/lib/helpers/model-tester-link'
 
-import type { ProxyLog, ProxyLogDetail } from '../types'
+import type { ProxyLogDetail } from '../types'
+import { AttemptOutcome } from './attempt-outcome'
+import { AttemptResourceLink } from './attempt-resource-link'
 import { TimingCell } from './timing-cell'
 import { UsageCell } from './usage-cell'
 
@@ -62,35 +63,34 @@ export function DetailNavigationButtons({
 }
 
 export function DetailHeader({
-  log,
   detail,
   hasPrev,
   hasNext,
   onNavigatePrev,
   onNavigateNext,
-}: DetailNavigation & { log: ProxyLog; detail: ProxyLogDetail | null }) {
+}: DetailNavigation & { detail: ProxyLogDetail }) {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
-  const endpoint = routeCheckEndpointFromPath(detail?.downstreamPath)
+  const endpoint = routeCheckEndpointFromPath(detail.downstreamPath)
   const reproSearch = useMemo(
     () =>
       buildModelTesterSearch({
-        model: detail?.modelRequested,
+        model: detail.modelRequested,
         endpoint,
-        channelId: detail?.channelId,
+        channelId: detail.channelId,
       }),
-    [detail?.modelRequested, endpoint, detail?.channelId]
+    [detail.modelRequested, endpoint, detail.channelId]
   )
   return (
     <SheetHeader>
-      <div className='flex items-center justify-between gap-2 pr-8'>
+      <div className='flex items-center justify-between gap-2'>
         <SheetTitle className='flex min-w-0 items-center gap-2'>
           <span className='truncate'>
-            {log.modelRequested || log.modelActual || `#${log.id}`}
+            {detail.modelRequested || detail.modelActual || `#${detail.id}`}
           </span>
-          <HttpStatusBadge
-            status={log.status}
-            httpStatus={detail?.httpStatus ?? null}
+          <AttemptOutcome
+            status={detail.status}
+            httpStatus={detail.httpStatus}
           />
         </SheetTitle>
         <DetailNavigationButtons
@@ -102,8 +102,8 @@ export function DetailHeader({
       </div>
       <SheetDescription className='truncate'>
         {t('proxyLogs.detail.description', {
-          id: log.id,
-          time: formatDateTime(log.createdAt, locale),
+          id: detail.id,
+          time: formatDateTime(detail.createdAt, locale),
         })}
       </SheetDescription>
       {reproSearch && (
@@ -139,16 +139,7 @@ export function DetailOverview({ detail }: { detail: ProxyLogDetail }) {
         grantId: detail.upstreamGrantId,
       })
     }
-    if (!detail.channelId) return '—'
-    return (
-      <Link
-        to='/channels'
-        search={{ channelId: detail.channelId }}
-        className='text-primary hover:underline'
-      >
-        {`#${detail.channelId}`}
-      </Link>
-    )
+    return <AttemptResourceLink resource='channel' detail={detail} compact />
   }
   let streamLabel = '—'
   if (detail.isStream != null) {
@@ -171,13 +162,15 @@ export function DetailOverview({ detail }: { detail: ProxyLogDetail }) {
           </span>
         </DetailField>
         <DetailField label={t('proxyLogs.detail.httpStatus')}>
-          <HttpStatusBadge
-            status={detail.status}
-            httpStatus={detail.httpStatus ?? null}
-          />
+          {detail.httpStatus ?? EM_DASH}
         </DetailField>
         <DetailField label={t('proxyLogs.detail.account')}>
-          {detail.username || (detail.accountId ? `#${detail.accountId}` : '—')}
+          {detail.username}{' '}
+          <AttemptResourceLink
+            resource='account'
+            detail={detail}
+            compact={!detail.username}
+          />
         </DetailField>
         <DetailField label={t('proxyLogs.detail.site')}>
           {detail.siteName || (detail.siteId ? `#${detail.siteId}` : '—')}
@@ -213,17 +206,7 @@ export function DetailOverview({ detail }: { detail: ProxyLogDetail }) {
           {formatRetryCount(detail.retryCount)}
         </DetailField>
         <DetailField label={t('proxyLogs.detail.route')}>
-          {detail.routeId ? (
-            <Link
-              to='/token-routes'
-              search={{ routeId: detail.routeId }}
-              className='text-primary hover:underline'
-            >
-              {`#${detail.routeId}`}
-            </Link>
-          ) : (
-            '—'
-          )}
+          <AttemptResourceLink resource='route' detail={detail} compact />
         </DetailField>
         <DetailField label={t('proxyLogs.detail.channel')}>
           {renderChannelIdentity()}

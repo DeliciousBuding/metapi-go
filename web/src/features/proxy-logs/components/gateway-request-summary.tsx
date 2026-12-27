@@ -25,7 +25,7 @@ export function GatewayRequestSummary({
   const { t } = useTranslation()
   return (
     <>
-      <section className='bg-muted/30 space-y-3 rounded-xl border p-4'>
+      <section className='bg-muted/30 space-y-2 rounded-xl border p-3'>
         <div className='flex flex-wrap items-start justify-between gap-3'>
           {detail.modelRequested ? (
             <ModelPill
@@ -39,6 +39,9 @@ export function GatewayRequestSummary({
           )}
           <RequestOutcome request={detail} />
         </div>
+        <p className='text-muted-foreground text-xs leading-5'>
+          {t(`requestLogs.guidance.${detail.terminalStatus}`)}
+        </p>
         <div className='flex min-w-0 items-center gap-2'>
           <span className='text-muted-foreground min-w-0 font-mono text-xs break-all'>
             {detail.id}
@@ -56,7 +59,7 @@ export function GatewayRequestSummary({
           </Button>
         </div>
       </section>
-      <dl className='grid grid-cols-2 gap-x-4 gap-y-3'>
+      <dl className='grid grid-cols-2 gap-x-4 gap-y-2'>
         <DetailField label={t('requestLogs.interface')}>
           {detail.downstreamPath ?? t('requestLogs.unknown')}
         </DetailField>

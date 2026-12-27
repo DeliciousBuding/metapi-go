@@ -52,8 +52,10 @@ export function useProxyLog(
     queryKey:
       id === null ? ['proxy-logs', 'detail', 'none'] : proxyLogsKeys.detail(id),
     queryFn: async () => {
-      const result = await api.getProxyLogDetail(id as number)
-      return result as unknown as ProxyLogDetail
+      if (id === null) throw new Error('Attempt detail requires an ID')
+      const result = await api.getProxyLogDetail(id)
+      if (result.id !== id) throw new Error('Unexpected attempt ID')
+      return result
     },
     enabled: id !== null,
     ...options,

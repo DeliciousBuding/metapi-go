@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next'
 
-import { HttpStatusBadge } from '@/components/common/http-status-badge'
 import { Separator } from '@/components/ui/separator'
 import type { ProxyLogAttempt } from '@/lib/api'
 import { EM_DASH, formatLatency } from '@/lib/format'
 
 import type { ProxyLogDetail } from '../types'
+import { AttemptOutcome } from './attempt-outcome'
 
 /**
  * Request-level attempt view (route-decision D batch). Every dispatch attempt
@@ -53,7 +53,7 @@ export function AttemptsSection({
             {ra.lastAttempt ? (
               <span className='text-muted-foreground inline-flex items-center gap-1'>
                 {t('proxyLogs.detail.attempts.lastAttempt')}
-                <HttpStatusBadge
+                <AttemptOutcome
                   status={ra.lastAttempt.status}
                   httpStatus={ra.lastAttempt.httpStatus}
                 />
@@ -89,7 +89,7 @@ export function AttemptsSection({
                     <span className='text-muted-foreground font-mono'>
                       {`#${attempt.ordinal + 1}`}
                     </span>
-                    <HttpStatusBadge
+                    <AttemptOutcome
                       status={attempt.status}
                       httpStatus={attempt.httpStatus}
                     />

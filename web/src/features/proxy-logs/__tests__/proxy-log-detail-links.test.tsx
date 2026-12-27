@@ -178,6 +178,21 @@ describe('ProxyLogDetailSheet drilldown links', () => {
     expect(screen.queryAllByRole('link')).toHaveLength(0)
   })
 
+  it('does not use a legacy trace ID, negative route or Direct grant as an account channel', async () => {
+    testState.detail = {
+      ...makeLog(),
+      requestId: 'external-correlation',
+      upstreamGrantId: 12,
+      upstreamChannelId: 21,
+      accountId: 32,
+      channelId: 39,
+      routeId: -15,
+    }
+    render(<ProxyLogDetailSheet log={makeLog()} open onOpenChange={() => {}} />)
+    expect(await screen.findByText(/Request outcome unknown/)).toBeVisible()
+    expect(screen.queryAllByRole('link')).toHaveLength(0)
+  })
+
   it('prefers structured clientFamily and usageSource columns over pathMeta fallback', async () => {
     testState.detail = {
       ...makeLog(),

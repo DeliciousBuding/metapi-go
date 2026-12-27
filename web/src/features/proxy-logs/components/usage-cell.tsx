@@ -43,7 +43,7 @@ export function UsageCell({
 
   return (
     <div
-      className='flex min-w-0 items-baseline gap-1.5 text-xs tabular-nums'
+      className='flex min-w-0 flex-wrap items-baseline gap-1.5 text-xs tabular-nums'
       title={detail}
     >
       <span className='whitespace-nowrap'>

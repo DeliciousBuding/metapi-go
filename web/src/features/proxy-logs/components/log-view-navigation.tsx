@@ -10,24 +10,16 @@ import {
 } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
-import { proxyLogsSearchSchema } from '../lib/proxy-logs-schema'
+import { sharedLogFilters } from '../lib/proxy-logs-schema'
 
 // Only shared filters cross the boundary. Attempt status, latency, site and
 // request detail identities have no equivalent in the other view.
 export function LogViewNavigation({ view }: { view: 'requests' | 'attempts' }) {
   const { t } = useTranslation()
   const location = useLocation()
-  const search = proxyLogsSearchSchema.parse(
+  const shared = sharedLogFilters(
     Object.fromEntries(new URLSearchParams(location.searchStr))
   )
-  const shared = {
-    ...(search.downstreamKeyId
-      ? { downstreamKeyId: search.downstreamKeyId }
-      : {}),
-    ...(search.from ? { from: search.from } : {}),
-    ...(search.to ? { to: search.to } : {}),
-    ...(search.pageSize !== 20 ? { pageSize: search.pageSize } : {}),
-  }
   return (
     <div className='flex flex-wrap items-center gap-2 pt-1'>
       <nav

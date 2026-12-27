@@ -12,6 +12,7 @@
 // `@/components/common/http-status-badge`.
 
 export {
+  isAttemptView,
   proxyLogsSearchSchema,
   type ProxyLogsSearch,
 } from './lib/proxy-logs-schema'

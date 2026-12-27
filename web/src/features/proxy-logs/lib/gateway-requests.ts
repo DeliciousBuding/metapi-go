@@ -24,9 +24,11 @@ export function useGatewayRequests(
 export function useGatewayRequest(id: string | null) {
   return useQuery({
     queryKey: gatewayRequestsKeys.detail(id),
-    queryFn: () => {
+    queryFn: async () => {
       if (id === null) throw new Error('Request detail requires an ID')
-      return api.getGatewayRequest(id)
+      const detail = await api.getGatewayRequest(id)
+      if (detail.id !== id) throw new Error('Unexpected request ID')
+      return detail
     },
     enabled: id !== null,
   })

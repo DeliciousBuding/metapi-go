@@ -105,6 +105,13 @@ export function useGatewayRequestColumns(
           return (
             <div className='flex min-w-0 flex-col gap-0.5'>
               <RequestOutcome request={request} showTransport={false} />
+              {request.attemptCount > 1 && (
+                <span className='text-muted-foreground text-xs tabular-nums'>
+                  {t('requestLogs.attemptsTitle', {
+                    count: request.attemptCount,
+                  })}
+                </span>
+              )}
               {showReason && (
                 <span
                   className='text-muted-foreground text-2xs max-w-52 truncate font-mono'
@@ -200,6 +207,7 @@ export function useGatewayRequestColumns(
         meta: { mobileActionsInHeader: true },
         cell: ({ row }) => (
           <Button
+            id={`request-log-${row.original.id}`}
             size='icon-sm'
             variant='ghost'
             aria-label={t('requestLogs.openDetail')}
