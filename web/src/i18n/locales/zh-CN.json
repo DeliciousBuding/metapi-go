@@ -4480,7 +4480,7 @@
         "dashboard": "仪表盘",
         "sites": "站点",
         "accounts": "账号管理",
-        "checkin": "签到记录",
+        "checkin": "签到管理",
         "proxyLogs": "使用日志",
         "siteAnnouncements": "站点公告",
         "observability": "可观测性",
@@ -4492,7 +4492,7 @@
         "about": "关于",
         "priceCompare": "价格对比",
         "channels": "通道",
-        "downstreamKeys": "API 密钥"
+        "downstreamKeys": "下游密钥"
       },
       "backToHome": "返回首页"
     },
@@ -4795,7 +4795,7 @@
       },
       "page": {
         "title": "通道",
-        "description": "由站点、账号、令牌与 OAuth 账号生成的通道，及其只读路由健康状态。",
+        "description": "管理直连上游，查看站点账号和 OAuth 账号的路由状态。",
         "loadError": "加载通道失败：{{message}}"
       },
       "empty": {
@@ -5243,6 +5243,17 @@
           "conversation": "对话转换顺序",
           "video": "视频格式顺序"
         }
+      },
+      "connect": {
+        "title": "添加上游",
+        "description": "选择你已有的接入方式。",
+        "direct": "供应商 API 密钥",
+        "directHint": "直连模型服务，配置接口和可用模型。",
+        "account": "站点账号",
+        "accountHint": "使用账号密码或个人令牌，管理余额和签到。",
+        "oauth": "OAuth 授权",
+        "oauthHint": "在支持的服务商页面完成授权。",
+        "missing": "找不到该上游连接，请刷新后重试。"
       }
     },
     "probeHealth": {
@@ -5421,8 +5432,8 @@
         "review": "查看迁入密钥"
       },
       "page": {
-        "title": "API 密钥",
-        "description": "签发并管理用于调用 LLM 的 API 密钥。"
+        "title": "下游密钥",
+        "description": "给客户端签发密钥，检查权限并验证模型调用。"
       }
     },
     "stringMapEditor": {

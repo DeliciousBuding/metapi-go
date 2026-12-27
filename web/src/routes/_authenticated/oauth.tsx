@@ -49,5 +49,21 @@ export const Route = createFileRoute('/_authenticated/oauth')({
       }),
     ])
   },
-  component: OAuthPage,
+  component: OAuthRoutePage,
 })
+
+function OAuthRoutePage() {
+  const { start } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return (
+    <OAuthPage
+      start={start}
+      onStartConsumed={() =>
+        void navigate({
+          search: (current) => ({ ...current, start: undefined }),
+          replace: true,
+        })
+      }
+    />
+  )
+}

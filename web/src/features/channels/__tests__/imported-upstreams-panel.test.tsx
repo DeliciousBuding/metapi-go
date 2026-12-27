@@ -41,7 +41,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 let client: QueryClient
-function mount(accountCount?: number) {
+function mount(
+  accountCount?: number,
+  intent: {
+    connect?: boolean
+    upstreamId?: number
+    onIntentConsumed?: () => void
+  } = {}
+) {
   client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -50,7 +57,7 @@ function mount(accountCount?: number) {
   })
   render(
     <QueryClientProvider client={client}>
-      <ImportedUpstreamsPanel accountCount={accountCount} />
+      <ImportedUpstreamsPanel accountCount={accountCount} {...intent} />
     </QueryClientProvider>
   )
 }
@@ -108,13 +115,29 @@ describe('imported upstream inventory', () => {
     expect(
       await screen.findByRole('tab', { name: /Account channels/ })
     ).toHaveAttribute('aria-selected', 'true')
-    expect(
-      screen.getByRole('button', { name: 'Connect platform' })
-    ).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: 'Connect platform' })
-    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add upstream' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Add upstream' })).toBeEnabled()
   })
+  it('offers three upstream paths without creating a connection', async () => {
+    const consumed = vi.fn()
+    mount(2, { connect: true, onIntentConsumed: consumed })
+    expect(
+      await screen.findByRole('button', { name: /Provider API key/ })
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: /Site account/ })).toBeVisible()
+    expect(screen.getByRole('link', { name: /OAuth/ })).toBeVisible()
+    expect(consumed).toHaveBeenCalledTimes(1)
+    expect(state.patch).not.toHaveBeenCalled()
+  })
+
+  it('opens the matching independent upstream from a diagnostic link', async () => {
+    const consumed = vi.fn()
+    mount(2, { upstreamId: 4, onIntentConsumed: consumed })
+    await waitFor(() => expect(state.detail).toHaveBeenCalledWith(4))
+    expect(screen.getByRole('dialog')).toBeVisible()
+    expect(consumed).toHaveBeenCalledTimes(1)
+  })
+
   it('opens the credential step directly from a platform card', async () => {
     mount()
     fireEvent.click(

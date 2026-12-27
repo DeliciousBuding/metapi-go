@@ -56,6 +56,11 @@ export const ROOT_NAVIGATION: SidebarData = {
       title: 'sidebar.groups.upstream',
       items: [
         {
+          title: 'sidebar.items.channels',
+          url: '/channels',
+          icon: Waypoints,
+        },
+        {
           title: 'sidebar.items.sites',
           url: '/sites',
           icon: Server,
@@ -86,11 +91,6 @@ export const ROOT_NAVIGATION: SidebarData = {
       id: 'models-routes',
       title: 'sidebar.groups.modelsRoutes',
       items: [
-        {
-          title: 'sidebar.items.channels',
-          url: '/channels',
-          icon: Waypoints,
-        },
         {
           title: 'sidebar.items.tokenRoutes',
           url: '/token-routes',

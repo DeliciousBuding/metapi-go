@@ -8,7 +8,7 @@
 // detail sheet), refresh quota, rebind (re-run the OAuth flow), delete.
 // Mobile cards are handled by `DataTablePage` via the column `meta` flags.
 
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { toast } from '@/lib/toast'
@@ -41,7 +41,10 @@ function resolvePendingAccountId(
   return null
 }
 
-export function OAuthPage() {
+export function OAuthPage({
+  start,
+  onStartConsumed,
+}: { start?: boolean; onStartConsumed?: () => void } = {}) {
   const { t } = useTranslation()
   const urlState = useOAuthUrlState()
   const connectionsQuery = useOAuthConnections({
@@ -55,6 +58,12 @@ export function OAuthPage() {
   const rebindConnection = useRebindOAuthConnection()
 
   const dialogs = useOAuthDialogs(connections)
+  const { openStart, startOpen } = dialogs
+  useEffect(() => {
+    if (!start || startOpen) return
+    openStart()
+    onStartConsumed?.()
+  }, [start, startOpen, openStart, onStartConsumed])
 
   // Derive the per-row pending account id from whichever mutation is in
   // flight. A single value is sufficient because BOTH row actions (refresh +

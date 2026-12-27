@@ -202,7 +202,10 @@ export function UpstreamCreateSheet(props: {
                   {t('common.cancel')}
                 </Button>
                 {selected && credentialMode === 'oauth' ? (
-                  <Button nativeButton={false} render={<Link to='/oauth' />}>
+                  <Button
+                    nativeButton={false}
+                    render={<Link to='/oauth' search={{ start: true }} />}
+                  >
                     <KeyRound aria-hidden />
                     {t('channels.create.authorize')}
                   </Button>

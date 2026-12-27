@@ -42,6 +42,7 @@ export const OAUTH_START_DEFAULT_VALUES: OAuthStartValues = {
 // --- URL search state -------------------------------------------------------
 
 export const oauthSearchSchema = z.object({
+  start: z.literal(true).optional().catch(undefined),
   q: stringSearchParam,
   page: z.coerce.number().int().min(0).catch(0).default(0),
   pageSize: z.coerce.number().int().min(1).max(200).catch(20).default(20),

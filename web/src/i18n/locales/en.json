@@ -4480,7 +4480,7 @@
         "dashboard": "Dashboard",
         "sites": "Sites",
         "accounts": "Account management",
-        "checkin": "Check-in records",
+        "checkin": "Check-ins",
         "proxyLogs": "Usage logs",
         "siteAnnouncements": "Site Announcements",
         "observability": "Observability",
@@ -4492,7 +4492,7 @@
         "about": "About",
         "priceCompare": "Price Compare",
         "channels": "Channels",
-        "downstreamKeys": "API Keys"
+        "downstreamKeys": "Downstream keys"
       },
       "backToHome": "Back to Home"
     },
@@ -4795,7 +4795,7 @@
       },
       "page": {
         "title": "Channels",
-        "description": "Channels generated from sites, accounts, tokens, and OAuth accounts, with read-only route health.",
+        "description": "Manage direct providers and inspect routing for site and OAuth accounts.",
         "loadError": "Failed to load channels: {{message}}"
       },
       "empty": {
@@ -5243,6 +5243,17 @@
           "conversation": "Conversation conversion order",
           "video": "Video format order"
         }
+      },
+      "connect": {
+        "title": "Add upstream",
+        "description": "Choose how to connect your provider.",
+        "direct": "Provider API key",
+        "directHint": "Connect a provider endpoint and select its models.",
+        "account": "Site account",
+        "accountHint": "Use a password or personal token for balance and check-in.",
+        "oauth": "OAuth",
+        "oauthHint": "Authorize a supported provider in your browser.",
+        "missing": "This upstream is no longer available."
       }
     },
     "probeHealth": {
@@ -5421,8 +5432,8 @@
         "review": "Review migrated key"
       },
       "page": {
-        "title": "API Keys",
-        "description": "Issue and manage API keys for calling the LLM."
+        "title": "Downstream keys",
+        "description": "Issue client keys, check access and verify a model call."
       }
     },
     "stringMapEditor": {
