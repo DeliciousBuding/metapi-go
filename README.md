@@ -109,7 +109,7 @@ AI 生态里基于 New API / One API 系列的聚合中转站越来越多，多�
 
 ## 快速开始（3 分钟）
 
-推荐从 GHCR 拉取预构建 Docker 镜像，无需在部署机器上安装 Go、Bun 或编译源码。不使用 Docker 时，也可选择 Release 二进制或源码构建。配置 `AUTH_TOKEN` 后启动并登录后台，在「API 密钥」创建下游访问令牌。旧版本的根密钥会在升级时自动迁入。
+推荐从 GHCR 拉取预构建 Docker 镜像，无需在部署机器上安装 Go、Bun 或编译源码。不使用 Docker 时，也可选择 Release 二进制或源码构建。配置 `AUTH_TOKEN` 后启动并登录后台，在「下游密钥」创建下游访问令牌。旧版本的根密钥会在升级时自动迁入。
 
 ### 方式一：GHCR Docker 镜像（推荐）
 
@@ -183,7 +183,10 @@ curl http://localhost:4000/ready
 
 ## 第一个代理请求
 
-在界面里添加至少一个上游站点与账号，再为要暴露的模型**建一条路由**，或在「设置 → 运维 → 任务调度」开启「自动创建模型路由」后重建（默认关闭；通道按账号模型可用性绑定），并在「API 密钥」创建允许该模型的令牌。把它设为 `DOWNSTREAM_API_KEY`，然后像调用 OpenAI 一样调用 Metapi：
+1. 在「上游 → 渠道 → 添加上游」选择供应商 API 密钥、站点账号或 OAuth 授权。站点账号绑定后可在「签到管理」核验当日状态。
+2. 在「模型与路由 → 路由」确认客户端要调用的模型名及可用候选。直连上游已建好路由时可跳过创建。
+3. 在「访问 → 下游密钥」签发允许访问该模型的密钥。打开「连接」，确认模型清单后主动发送一次测试请求。实际调用会消耗额度。
+4. 在「使用日志」核对结果和上游尝试。也可以用下面的命令验证，将密钥放入环境变量 `DOWNSTREAM_API_KEY`。
 
 ```bash
 curl http://localhost:4000/v1/chat/completions \
@@ -195,7 +198,7 @@ curl http://localhost:4000/v1/chat/completions \
   }'
 ```
 
-Metapi 自动在所有上游站点中选择成本最优、状态健康的通道；通道失败自动冷却并重试下一个。未配置任何路由时返回如实的 503：
+Metapi 按路由策略从符合条件的候选中选择通道。没有可用通道时可能返回 HTTP 503。
 
 ```json
 { "error": { "message": "No available channels", "type": "server_error", "request_id": "…" } }
@@ -211,7 +214,7 @@ Claude 原生格式（`/v1/messages`）、Responses、Embeddings、Images、`/v1
 [配置参考](docs/configuration.md)统一维护，[`.env.example`](.env.example)
 是可直接复制的模板。未设置管理令牌时，首次启动会生成一个并写入
 `DATA_DIR/admin-token`；生产环境还应设置独立的上游凭据加密密钥。下游访问令牌
-在「API 密钥」页管理，旧根密钥仅在升级时一次性导入。
+在「下游密钥」页管理，旧根密钥仅在升级时一次性导入。
 
 **健康检查**：`GET /health`（liveness）、`GET /ready`（readiness，检查数据库）；Docker 镜像内置 `metapi healthcheck` 等价探测 `/ready`。
 

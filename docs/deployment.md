@@ -142,7 +142,7 @@ For deployment, only these decisions need attention:
   credentials; values shorter than 8 bytes are critical, and an unset value
   falls back to the admin token with a warning.
 - `PROXY_TOKEN` is only a one-time legacy import. Create downstream keys in
-  **API Keys**; changes to `PROXY_TOKEN` do not restore a migrated key.
+  **Downstream keys**; changes to `PROXY_TOKEN` do not restore a migrated key.
 - `METAPI_IMAGE`, `METAPI_BIND_ADDRESS` and `METAPI_PORT` are Compose-only and
   are listed under
   [Docker Compose only](configuration.md#docker-compose-only).
