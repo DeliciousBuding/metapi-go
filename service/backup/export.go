@@ -14,6 +14,11 @@ import (
 const TablesFormatVersion = "1.0"
 
 func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
+	return BuildPayloadContext(context.Background(), db, exportType)
+}
+
+// BuildPayloadContext releases the snapshot if the scheduled export loses its lease.
+func BuildPayloadContext(ctx context.Context, db *store.DB, exportType string) (map[string]any, error) {
 	exportType, tables, err := TablesForExportType(exportType)
 	if err != nil {
 		return nil, err
@@ -25,7 +30,7 @@ func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
 	if db.DriverName() == "pgx" {
 		options.Isolation = sql.LevelRepeatableRead
 	}
-	tx, err := db.BeginTxx(context.Background(), options)
+	tx, err := db.BeginTxx(ctx, options)
 	if err != nil {
 		return nil, fmt.Errorf("export failed: unable to begin snapshot: %w", err)
 	}
@@ -38,7 +43,7 @@ func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
 		if err := addEstimatedPayloadBytes(&estimatedPayloadBytes, int64(len(table)+16)); err != nil {
 			return nil, err
 		}
-		rows, tableWarnings, err := queryTableAsJSON(tx, table, &estimatedPayloadBytes)
+		rows, tableWarnings, err := queryTableAsJSON(ctx, tx, table, &estimatedPayloadBytes)
 		if err != nil {
 			return nil, fmt.Errorf("export failed: unable to read table %s: %w", table, err)
 		}
@@ -71,7 +76,7 @@ func BuildPayload(db *store.DB, exportType string) (map[string]any, error) {
 	}, nil
 }
 
-func queryTableAsJSON(db rowQueryer, table string, estimatedPayloadBytes *int64) ([]map[string]any, map[string]int, error) {
+func queryTableAsJSON(ctx context.Context, db rowQueryer, table string, estimatedPayloadBytes *int64) ([]map[string]any, map[string]int, error) {
 	if !IsKnownTable(table) {
 		return nil, nil, fmt.Errorf("unknown table: %s", table)
 	}
@@ -85,7 +90,7 @@ func queryTableAsJSON(db rowQueryer, table string, estimatedPayloadBytes *int64)
 	case "downstream_quota_usage":
 		query += " WHERE NOT EXISTS (SELECT 1 FROM downstream_api_keys k WHERE k.id = key_id AND (k.key_owner_type = 'user' OR k.owner_user_id IS NOT NULL))"
 	}
-	rows, err := db.Queryx(query)
+	rows, err := db.QueryxContext(ctx, query)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -94,6 +99,9 @@ func queryTableAsJSON(db rowQueryer, table string, estimatedPayloadBytes *int64)
 	var result []map[string]any
 	warnings := map[string]int{}
 	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		if MaxExportRowsPerTable > 0 && len(result) >= MaxExportRowsPerTable {
 			return nil, nil, ExportLimitError{
 				message: fmt.Sprintf("table %s exceeds max export rows of %d", table, MaxExportRowsPerTable),

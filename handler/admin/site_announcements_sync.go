@@ -15,8 +15,8 @@ import (
 // scheduler package without creating an app→admin import cycle (admin already
 // imports scheduler; app cannot import admin).
 func wireSiteAnnouncementSchedulerSync() {
-	scheduler.SetDefaultSiteAnnouncementSyncFunc(func(db *store.DB) scheduler.SiteAnnouncementSyncResult {
-		result := SyncSiteAnnouncements(db, nil)
+	scheduler.SetDefaultSiteAnnouncementSyncFunc(func(ctx context.Context, db *store.DB) scheduler.SiteAnnouncementSyncResult {
+		result := syncSiteAnnouncements(ctx, db, nil)
 		return scheduler.SiteAnnouncementSyncResult{
 			ScannedSites:  result.ScannedSites,
 			Inserted:      result.Inserted,
@@ -61,6 +61,10 @@ type announcementSyncSite struct {
 // via platform adapters and upserts site_announcements. Exported so the
 // background SiteAnnouncementScheduler can reuse this path without HTTP.
 func SyncSiteAnnouncements(db *store.DB, siteID *int64) SiteAnnouncementSyncResult {
+	return syncSiteAnnouncements(context.Background(), db, siteID)
+}
+
+func syncSiteAnnouncements(ctx context.Context, db *store.DB, siteID *int64) SiteAnnouncementSyncResult {
 	result := SiteAnnouncementSyncResult{
 		FailedSites: []SiteAnnouncementFailedSite{},
 	}
@@ -68,9 +72,9 @@ func SyncSiteAnnouncements(db *store.DB, siteID *int64) SiteAnnouncementSyncResu
 	var sites []announcementSyncSite
 	var err error
 	if siteID != nil && *siteID > 0 {
-		err = db.Select(&sites, `SELECT id, name, url, platform, api_key FROM sites WHERE id = ?`, *siteID)
+		err = db.SelectContext(ctx, &sites, `SELECT id, name, url, platform, api_key FROM sites WHERE id = ?`, *siteID)
 	} else {
-		err = db.Select(&sites, `SELECT id, name, url, platform, api_key FROM sites WHERE status = 'active'`)
+		err = db.SelectContext(ctx, &sites, `SELECT id, name, url, platform, api_key FROM sites WHERE status = 'active'`)
 	}
 	if err != nil {
 		slog.Error("site-announcement sync: failed to query sites", "error", err)
@@ -83,8 +87,10 @@ func SyncSiteAnnouncements(db *store.DB, siteID *int64) SiteAnnouncementSyncResu
 		return result
 	}
 
-	ctx := context.Background()
 	for _, site := range sites {
+		if ctx.Err() != nil {
+			break
+		}
 		result.ScannedSites++
 		adapter := platform.GetAdapter(site.Platform)
 		if adapter == nil {
@@ -94,7 +100,7 @@ func SyncSiteAnnouncements(db *store.DB, siteID *int64) SiteAnnouncementSyncResu
 
 		accessToken := strings.TrimSpace(stringPtrValue(site.APIKey))
 		if accessToken == "" {
-			accessToken = resolveSiteAccessToken(db, site.ID)
+			accessToken = resolveSiteAccessToken(ctx, db, site.ID)
 		}
 
 		anns, annErr := adapter.GetSiteAnnouncements(ctx, site.URL, accessToken, nil, nil)
@@ -110,7 +116,10 @@ func SyncSiteAnnouncements(db *store.DB, siteID *int64) SiteAnnouncementSyncResu
 
 		seenAt := time.Now().UTC().Format(time.RFC3339)
 		for _, announcement := range anns {
-			persistSiteAnnouncement(db, site, announcement, seenAt, &result)
+			if ctx.Err() != nil {
+				break
+			}
+			persistSiteAnnouncement(ctx, db, site, announcement, seenAt, &result)
 		}
 	}
 
@@ -137,9 +146,9 @@ func recordSiteAnnouncementFailure(result *SiteAnnouncementSyncResult, siteID in
 	})
 }
 
-func resolveSiteAccessToken(db *store.DB, siteID int64) string {
+func resolveSiteAccessToken(ctx context.Context, db *store.DB, siteID int64) string {
 	var token *string
-	err := db.Get(&token, `
+	err := db.GetContext(ctx, &token, `
 		SELECT access_token FROM accounts
 		WHERE site_id = ? AND status = 'active'
 		ORDER BY id ASC

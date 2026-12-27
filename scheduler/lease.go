@@ -29,7 +29,7 @@ type advisoryLocker interface {
 }
 
 // schedulerLease is one lease this process holds. locker is nil for a
-// process-local lease (SQLite, tiny PostgreSQL pools); otherwise it is the
+// process-local lease (SQLite); otherwise it is the
 // database whose dedicated lease connection carries the advisory lock.
 type schedulerLease struct {
 	name   string
@@ -64,14 +64,12 @@ var leasePressure = struct {
 	failures   int
 	lastLog    time.Time
 	suppressed int
-	forceLocal atomic.Bool
 }{}
 
 const (
-	leaseBackoffBase     = 5 * time.Second
-	leaseBackoffMax      = 5 * time.Minute
-	leaseLogMinInterval  = 60 * time.Second
-	leaseTinyPoolMaxOpen = 2
+	leaseBackoffBase    = 5 * time.Second
+	leaseBackoffMax     = 5 * time.Minute
+	leaseLogMinInterval = 60 * time.Second
 	// leaseConnOpTimeout bounds every statement on the shared lease
 	// connection. One is a single short round trip, so a slower one means the
 	// connection is stuck; without a bound a black-holed connection would pin
@@ -114,14 +112,6 @@ func tryAcquireSchedulerLease(ctx context.Context, db *store.DB, name string) (*
 		return tryAcquireLocalSchedulerLease(name)
 	}
 
-	// Tiny pools (MaxOpen ≤ 2) cannot spare a dedicated advisory-lock connection
-	// without starving request handlers. Degrade to process-local exclusion:
-	// multi-instance safety is lost for this process, but single-node shared-tiny
-	// deployments stay quiet and healthy.
-	if shouldUseLocalLease(db) {
-		return tryAcquireLocalSchedulerLease(name)
-	}
-
 	if blocked, remaining := leasePressureActive(); blocked {
 		return nil, false, fmt.Errorf("scheduler lease under connection pressure (retry in %s)", remaining.Round(time.Second))
 	}
@@ -158,7 +148,7 @@ func tryAcquireAdvisoryLease(ctx context.Context, locker advisoryLocker, name st
 	if err != nil {
 		noteLeaseAcquireFailure(err)
 		if errors.Is(err, store.ErrLeaseConnLost) {
-			reacquireHeldLeases()
+			reacquireHeldLeases(locker)
 		}
 		return nil, false, fmt.Errorf("acquire postgres advisory lock: %w", err)
 	}
@@ -169,14 +159,6 @@ func tryAcquireAdvisoryLease(ctx context.Context, locker advisoryLocker, name st
 	schedulerLeases.held[name] = lease
 	noteLeaseAcquireSuccess()
 	return lease, true, nil
-}
-
-func shouldUseLocalLease(db *store.DB) bool {
-	if leasePressure.forceLocal.Load() {
-		return true
-	}
-	stats, ok := db.PoolStats()
-	return ok && stats.MaxOpenConnections > 0 && stats.MaxOpenConnections <= leaseTinyPoolMaxOpen
 }
 
 func tryAcquireLocalSchedulerLease(name string) (*schedulerLease, bool, error) {
@@ -197,52 +179,28 @@ func schedulerLeaseHeldInProcess(name string) bool {
 	return ok
 }
 
-// reacquireHeldLeases re-takes the advisory locks of every PostgreSQL lease
-// this process still holds, after the store ended a lease session and
-// releasing it dropped every lock it carried. Every lease is judged: it is
-// re-taken on the replacement connection, or it is marked lost and its pass
-// is cancelled, because a pass that keeps running without its lock has lost
-// cross-instance exclusion. The ledger mutex is held, so the round is bounded
-// by leaseReacquireBudget.
-func reacquireHeldLeases() {
-	reacquireHeldLeasesWithin(leaseReacquireBudget, leaseConnOpTimeout)
+// Only locks on the failed connection were dropped. Trying to take a second
+// handle's live locks again would falsely mark them as stolen. The caller
+// holds the ledger mutex for the bounded recovery round.
+func reacquireHeldLeases(locker advisoryLocker) {
+	reacquireHeldLeasesWithin(locker, leaseReacquireBudget, leaseConnOpTimeout)
 }
 
-// reacquireHeldLeasesWithin is reacquireHeldLeases with an explicit budget.
-// The ledger mutex must be held.
-func reacquireHeldLeasesWithin(budget, opTimeout time.Duration) {
+func reacquireHeldLeasesWithin(locker advisoryLocker, budget, opTimeout time.Duration) {
+	var leases []*schedulerLease
+	for _, lease := range schedulerLeases.held {
+		if lease.locker == locker && !lease.lost {
+			leases = append(leases, lease)
+		}
+	}
+	if len(leases) == 0 {
+		return
+	}
+	slices.SortFunc(leases, func(a, b *schedulerLease) int { return strings.Compare(a.name, b.name) })
 	budgetCtx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	deadline, _ := budgetCtx.Deadline()
-
-	// Group by lease connection: every database handle has its own session.
-	type group struct {
-		locker advisoryLocker
-		leases []*schedulerLease
-	}
-	var groups []group
-	for _, lease := range schedulerLeases.held {
-		if lease.locker == nil || lease.lost {
-			continue
-		}
-		placed := false
-		for i := range groups {
-			if groups[i].locker == lease.locker {
-				groups[i].leases = append(groups[i].leases, lease)
-				placed = true
-				break
-			}
-		}
-		if !placed {
-			groups = append(groups, group{locker: lease.locker, leases: []*schedulerLease{lease}})
-		}
-	}
-	for i := range groups {
-		// A fixed order keeps the outcome of a short budget reproducible.
-		leases := groups[i].leases
-		slices.SortFunc(leases, func(a, b *schedulerLease) int { return strings.Compare(a.name, b.name) })
-		reacquireOnLocked(groups[i].locker, leases, budgetCtx, deadline, opTimeout)
-	}
+	reacquireOnLocked(locker, leases, budgetCtx, deadline, opTimeout)
 }
 
 // reacquireOnLocked re-takes the locks of one lease connection, one round per
@@ -254,9 +212,15 @@ func reacquireOnLocked(locker advisoryLocker, leases []*schedulerLease, budgetCt
 		// Confirm the replacement connection before re-locking anything: on a
 		// dead replacement the first lock would fail and take every lock
 		// re-taken in this round with it.
-		checkCtx, cancel := context.WithTimeout(budgetCtx, opTimeout)
-		err := locker.CheckLeaseConn(checkCtx)
-		cancel()
+		var err error
+		for attempt := 0; attempt < 2; attempt++ {
+			checkCtx, cancel := context.WithTimeout(budgetCtx, opTimeout)
+			err = locker.CheckLeaseConn(checkCtx)
+			cancel()
+			if err == nil || time.Until(deadline) < opTimeout {
+				break
+			}
+		}
 		if err != nil {
 			for _, lease := range leases {
 				markLeaseLostLocked(lease, "lease connection is unavailable", err)
@@ -349,38 +313,41 @@ func (l *schedulerLease) monitor(passCtx context.Context) {
 		case <-ticker.C:
 		}
 
-		// The check runs outside the ledger mutex; only its verdict is
-		// recorded under it.
-		opCtx, cancel := context.WithTimeout(context.WithoutCancel(passCtx), leaseConnOpTimeout)
-		held, err := l.locker.HoldsAdvisoryLock(opCtx, l.key)
-		cancel()
-		if err == nil && held {
-			continue
-		}
-
-		schedulerLeases.Lock()
-		if l.closed {
-			schedulerLeases.Unlock()
+		if !l.verifyOwnership(passCtx) {
 			return
 		}
-		if errors.Is(err, store.ErrLeaseConnLost) {
-			// The session ended, so every pass holding a lock on it lost
-			// it. This lease is judged together with the others.
-			reacquireHeldLeases()
-			lost := l.lost
-			schedulerLeases.Unlock()
-			if lost {
-				return
+	}
+}
+
+// Checking the shared session and deciding its fate must be serialized with
+// discard/reacquire. Otherwise a monitor can sample the gap between sessions
+// and cancel a pass that already holds its replacement lock.
+func (l *schedulerLease) verifyOwnership(passCtx context.Context) bool {
+	schedulerLeases.Lock()
+	defer schedulerLeases.Unlock()
+	if l.closed || l.lost || passCtx.Err() != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(passCtx), leaseConnOpTimeout)
+	defer cancel()
+	for attempt := 0; ; attempt++ {
+		held, err := l.locker.HoldsAdvisoryLock(ctx, l.key)
+		switch {
+		case errors.Is(err, store.ErrLeaseConnLost):
+			reacquireHeldLeases(l.locker)
+			return !l.lost
+		case err != nil:
+			// One inconclusive read may retry inside the original budget.
+			if attempt == 0 && ctx.Err() == nil {
+				continue
 			}
-			continue
+			markLeaseLostLocked(l, "advisory lock ownership could not be verified", err)
+		case held:
+			return true
+		default:
+			markLeaseLostLocked(l, "advisory lock is no longer held", nil)
 		}
-		reason := "advisory lock is no longer held"
-		if err != nil {
-			reason = "advisory lock ownership could not be verified"
-		}
-		markLeaseLostLocked(l, reason, err)
-		schedulerLeases.Unlock()
-		return
+		return false
 	}
 }
 
@@ -417,7 +384,7 @@ func (l *schedulerLease) Release(ctx context.Context) {
 	if err != nil {
 		slog.Error("scheduler: failed to release postgres advisory lock", "name", l.name, "error", err)
 		if errors.Is(err, store.ErrLeaseConnLost) {
-			reacquireHeldLeases()
+			reacquireHeldLeases(l.locker)
 		}
 		return
 	}
@@ -453,6 +420,9 @@ func runUnderLease(ctx context.Context, lease *schedulerLease, acquired bool, er
 	defer cancelPass()
 	lease.watch(passCtx, cancelPass)
 	defer lease.Release(ctx)
+	if passCtx.Err() != nil {
+		return
+	}
 	fn(passCtx)
 	// Surface jobs that ran past their per-job deadline so operators can see
 	// which pass over N accounts exceeded its budget. The lease is still
@@ -510,11 +480,7 @@ func noteLeaseAcquireFailure(err error) {
 		delay = leaseBackoffMax
 	}
 	leasePressure.until = time.Now().Add(delay)
-	// After repeated budget failures, force local leases for the rest of the
-	// process lifetime so we stop opening extra advisory-lock connections.
-	if leasePressure.failures >= 3 {
-		leasePressure.forceLocal.Store(true)
-	}
+
 }
 
 func logLeaseAcquireError(name string, err error) {
@@ -536,9 +502,6 @@ func logLeaseAcquireError(name string, err error) {
 	}
 	if !leasePressure.until.IsZero() {
 		attrs = append(attrs, "backoff_until", leasePressure.until.UTC().Format(time.RFC3339))
-	}
-	if leasePressure.forceLocal.Load() {
-		attrs = append(attrs, "force_local_lease", true)
 	}
 	if budget {
 		slog.Warn("scheduler: lease acquire deferred under connection budget pressure", attrs...)
@@ -598,5 +561,4 @@ func ResetLeasePressureForTest() {
 	leasePressure.lastLog = time.Time{}
 	leasePressure.suppressed = 0
 	leasePressure.mu.Unlock()
-	leasePressure.forceLocal.Store(false)
 }

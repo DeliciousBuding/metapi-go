@@ -27,7 +27,7 @@ type SiteAnnouncementSyncResult struct {
 // SiteAnnouncementSyncFunc runs a full announcement sync against the given DB.
 // Implementations must call real platform adapters (no invented success counts).
 // Injected from app/admin composition root so scheduler does not import handler/admin.
-type SiteAnnouncementSyncFunc func(db *store.DB) SiteAnnouncementSyncResult
+type SiteAnnouncementSyncFunc func(ctx context.Context, db *store.DB) SiteAnnouncementSyncResult
 
 var (
 	defaultSiteAnnouncementSyncMu sync.RWMutex
@@ -136,7 +136,7 @@ func (s *SiteAnnouncementScheduler) runSyncLocked(ctx context.Context, dbw *stor
 	}
 
 	slog.Info("site-announcement: running sync")
-	result := fn(dbw)
+	result := fn(ctx, dbw)
 	slog.Info("site-announcement: sync complete",
 		"scanned", result.ScannedSites,
 		"inserted", result.Inserted,

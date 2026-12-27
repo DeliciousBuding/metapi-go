@@ -100,6 +100,13 @@ func (s *ModelProbeScheduler) ProbeBatch(ctx context.Context, targets []ProbeTar
 }
 
 func (s *ModelProbeScheduler) probeOne(target ProbeTarget, timeoutMs int, dbw ...*store.DB) string {
+	return s.probeOneContext(context.Background(), target, timeoutMs, dbw...)
+}
+
+func (s *ModelProbeScheduler) probeOneContext(parent context.Context, target ProbeTarget, timeoutMs int, dbw ...*store.DB) string {
+	if parent.Err() != nil {
+		return "skipped"
+	}
 	s.mu.Lock()
 	probe := s.probe
 	recorder := s.recorder
@@ -115,10 +122,13 @@ func (s *ModelProbeScheduler) probeOne(target ProbeTarget, timeoutMs int, dbw ..
 		return "skipped"
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	ctx, cancel := context.WithTimeout(parent, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
 	outcome, err := probe.ProbeChannel(ctx, target)
+	if parent.Err() != nil {
+		return "skipped"
+	}
 	if err != nil {
 		slog.Warn("model-probe: probe executor error (inconclusive)",
 			"channel_id", target.ChannelID,
@@ -127,7 +137,7 @@ func (s *ModelProbeScheduler) probeOne(target ProbeTarget, timeoutMs int, dbw ..
 		)
 		// The probe context may already be expired; the history write is a
 		// separate bounded database write and must not inherit that deadline.
-		recordCtx, recordCancel := context.WithTimeout(context.Background(), probeRecordTimeout)
+		recordCtx, recordCancel := context.WithTimeout(parent, probeRecordTimeout)
 		defer recordCancel()
 		s.persistProbeResult(recordCtx, resolveProbeResultDB(dbw), target, "inconclusive", ProbeOutcome{Status: "inconclusive", ErrorText: err.Error()})
 		return "inconclusive"
@@ -137,7 +147,7 @@ func (s *ModelProbeScheduler) probeOne(target ProbeTarget, timeoutMs int, dbw ..
 	// The probe context may already be expired when a probe times out. Health
 	// bookkeeping is a separate database write and must not inherit that
 	// deadline, otherwise a timed-out channel is never cooled down.
-	recordCtx, recordCancel := context.WithTimeout(context.Background(), probeRecordTimeout)
+	recordCtx, recordCancel := context.WithTimeout(parent, probeRecordTimeout)
 	defer recordCancel()
 
 	status, recordErr := ApplyProbeOutcome(recordCtx, recorder, target, outcome)

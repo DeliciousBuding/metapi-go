@@ -170,10 +170,10 @@ func parkOwnershipMonitor(t *testing.T) {
 	setOwnershipCheckInterval(t, time.Hour)
 }
 
-func reacquireForTest(budget, opTimeout time.Duration) {
+func reacquireForTest(locker advisoryLocker, budget, opTimeout time.Duration) {
 	schedulerLeases.Lock()
 	defer schedulerLeases.Unlock()
-	reacquireHeldLeasesWithin(budget, opTimeout)
+	reacquireHeldLeasesWithin(locker, budget, opTimeout)
 }
 
 func leaseState(lease *schedulerLease) (bool, string) {
@@ -234,7 +234,7 @@ func TestReacquireJudgesEveryLease(t *testing.T) {
 		}
 	}
 
-	reacquireForTest(2*time.Second, time.Second)
+	reacquireForTest(locker, 2*time.Second, time.Second)
 
 	calls := locker.callLog()
 	if len(calls) == 0 || calls[0] != "check" {
@@ -281,7 +281,7 @@ func TestReacquireRetriesEveryLeaseAfterSessionDroppedMidRound(t *testing.T) {
 		return true, nil
 	}
 
-	reacquireForTest(5*time.Second, time.Second)
+	reacquireForTest(locker, 5*time.Second, time.Second)
 
 	checks := 0
 	for _, call := range locker.callLog() {
@@ -328,7 +328,7 @@ func TestReacquireStopsAtItsBudget(t *testing.T) {
 	const budget = 400 * time.Millisecond
 	const opTimeout = 150 * time.Millisecond
 	start := time.Now()
-	reacquireForTest(budget, opTimeout)
+	reacquireForTest(locker, budget, opTimeout)
 	elapsed := time.Since(start)
 
 	if elapsed > budget+opTimeout+500*time.Millisecond {
@@ -372,7 +372,7 @@ func TestReacquireMarksEveryLeaseLostWhenReplacementIsUnusable(t *testing.T) {
 		return true, nil
 	}
 
-	reacquireForTest(2*time.Second, time.Second)
+	reacquireForTest(locker, 2*time.Second, time.Second)
 
 	if got := locker.tryCalls(); got != 0 {
 		t.Fatalf("locks attempted = %d, want none", got)
@@ -421,7 +421,7 @@ func TestWatchCancelsPassWhenLeaseWasAlreadyLost(t *testing.T) {
 	// watches it, and another instance takes the lock in the meantime.
 	locker.dropSession()
 	locker.try = func(int64, int) (bool, error) { return false, nil }
-	reacquireForTest(2*time.Second, time.Second)
+	reacquireForTest(locker, 2*time.Second, time.Second)
 	requireLost(t, lease, "another instance")
 
 	passCtx, cancel := context.WithCancel(context.Background())
@@ -658,4 +658,66 @@ func TestRunUnderLeaseReportsInProcessHolder(t *testing.T) {
 	if h.contains("another instance") {
 		t.Fatalf("in-process skip was reported as another instance; captured messages: %v", h.all())
 	}
+}
+
+func TestLeaseRecoveryOnlyRetakesLostSession(t *testing.T) {
+	a, b := newFakeLocker(), newFakeLocker()
+	recovered := acquireFakeLeases(t, a, "replacement")["replacement"]
+	unaffected := acquireFakeLeases(t, b, "unaffected")["unaffected"]
+	a.dropSession()
+	checks := 0
+	a.check = func() error {
+		checks++
+		if checks == 1 {
+			return errors.New("SQLSTATE 53300")
+		}
+		return nil
+	}
+	b.resetCalls()
+	reacquireForTest(a, time.Second, 100*time.Millisecond)
+	if checks != 2 || !a.holdsKey(recovered.key) || len(b.callLog()) != 0 {
+		t.Fatalf("checks=%d unrelated operations=%v", checks, b.callLog())
+	}
+	requireHeld(t, recovered)
+	requireHeld(t, unaffected)
+}
+
+func TestLeaseMonitorRetriesOnlyUncertainReads(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		recover, missing bool
+		wantCalls        int
+	}{
+		{"transient", true, false, 2}, {"persistent", false, false, 2}, {"stolen", false, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parkOwnershipMonitor(t)
+			locker := newFakeLocker()
+			lease := acquireFakeLeases(t, locker, tc.name)[tc.name]
+			pass := watchFakeLease(t, lease)
+			calls := 0
+			locker.holds = func(int64) (bool, error) {
+				calls++
+				if tc.missing {
+					return false, nil
+				}
+				if tc.recover && calls == 2 {
+					return true, nil
+				}
+				return false, errors.New("statement timeout")
+			}
+			if got := lease.verifyOwnership(pass); got != tc.recover || calls != tc.wantCalls || (pass.Err() == nil) != tc.recover {
+				t.Fatalf("held=%v calls=%d canceled=%v", got, calls, pass.Err())
+			}
+		})
+	}
+}
+
+func TestLeaseLostBeforeWatchDoesNotStartJob(t *testing.T) {
+	locker := newFakeLocker()
+	lease := acquireFakeLeases(t, locker, "lost-before-start")["lost-before-start"]
+	locker.dropSession()
+	locker.try = func(int64, int) (bool, error) { return false, nil }
+	reacquireForTest(locker, time.Second, 100*time.Millisecond)
+	runUnderLease(t.Context(), lease, true, nil, lease.name, func(context.Context) { t.Error("started a job without ownership") })
 }

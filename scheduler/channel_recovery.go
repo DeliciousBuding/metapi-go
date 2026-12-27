@@ -114,7 +114,7 @@ func (s *ChannelRecoveryScheduler) runSweepLocked(ctx context.Context, dbw *stor
 		if ctx.Err() != nil {
 			return
 		}
-		s.probeCandidate(dbw, c, nowMs)
+		s.probeCandidate(ctx, c, nowMs)
 	}
 }
 
@@ -220,7 +220,7 @@ func (s *ChannelRecoveryScheduler) prioritize(candidates []recoveryCandidate) {
 	}
 }
 
-func (s *ChannelRecoveryScheduler) probeCandidate(dbw *store.DB, candidate recoveryCandidate, nowMs int64) {
+func (s *ChannelRecoveryScheduler) probeCandidate(ctx context.Context, candidate recoveryCandidate, nowMs int64) {
 	key := fmt.Sprintf("%d:%s", candidate.channelID, candidate.modelName)
 
 	s.mu.Lock()
@@ -244,7 +244,7 @@ func (s *ChannelRecoveryScheduler) probeCandidate(dbw *store.DB, candidate recov
 		if s.cfg != nil && s.cfg.ModelAvailabilityProbeTimeoutMs >= 3000 {
 			timeoutMs = s.cfg.ModelAvailabilityProbeTimeoutMs
 		}
-		outcome := mp.probeOne(target, timeoutMs)
+		outcome := mp.probeOneContext(ctx, target, timeoutMs)
 		slog.Debug("channel-recovery: probe complete",
 			"channel_id", candidate.channelID,
 			"model", candidate.modelName,

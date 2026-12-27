@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 
@@ -12,7 +13,7 @@ func TestSiteAnnouncementSyncFuncInvoked(t *testing.T) {
 	t.Cleanup(func() { SetDefaultSiteAnnouncementSyncFunc(nil) })
 
 	var called atomic.Int64
-	SetDefaultSiteAnnouncementSyncFunc(func(db *store.DB) SiteAnnouncementSyncResult {
+	SetDefaultSiteAnnouncementSyncFunc(func(ctx context.Context, db *store.DB) SiteAnnouncementSyncResult {
 		called.Add(1)
 		return SiteAnnouncementSyncResult{ScannedSites: 2, Inserted: 1}
 	})
@@ -22,7 +23,7 @@ func TestSiteAnnouncementSyncFuncInvoked(t *testing.T) {
 		t.Fatal("expected default SyncFunc to be picked up")
 	}
 	// Direct locked path without DB/lease: call syncFunc shape
-	result := s.syncFunc(nil)
+	result := s.syncFunc(t.Context(), nil)
 	if result.ScannedSites != 2 || result.Inserted != 1 {
 		t.Fatalf("result = %+v", result)
 	}

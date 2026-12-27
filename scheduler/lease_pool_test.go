@@ -381,6 +381,9 @@ func TestSchedulerLeasePostgresReacquiresLocksAfterConnectionLoss(t *testing.T) 
 // waiting forever for a connection that only its own Release could free.
 func TestLeasedPassQueriesFailAtJobDeadlineWhenPoolIsExhausted(t *testing.T) {
 	cases := map[string]func(ctx context.Context, db *store.DB){
+		"backup-webdav": func(ctx context.Context, db *store.DB) {
+			NewBackupWebdavScheduler(db, testConfig()).runExportLocked(ctx, &BackupWebdavConfig{ExportType: "all"}, db)
+		},
 		"channel-recovery": func(ctx context.Context, db *store.DB) {
 			NewChannelRecoveryScheduler(db, testConfig()).runSweepLocked(ctx, db)
 		},

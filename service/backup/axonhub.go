@@ -15,6 +15,7 @@ import (
 
 // rowQueryer reads rows through either a *store.DB or a *store.Tx.
 type rowQueryer interface {
+	QueryxContext(ctx context.Context, query string, args ...any) (*sqlx.Rows, error)
 	Queryx(query string, args ...any) (*sqlx.Rows, error)
 }
 
