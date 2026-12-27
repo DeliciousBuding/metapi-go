@@ -96,7 +96,8 @@ For New API and AnyRouter, paste a dashboard personal access token
 (`nap_…`) in session mode. Verification uses `profile:read` and checks a
 supplied user ID against the profile. Daily check-in additionally needs
 `wallet:read` and `wallet:write`. Relay key inventory and reveal are
-separate permissions checked by token sync after binding. For these PATs,
+separate permissions checked by token sync after binding. The API key field
+rejects dashboard PATs even when model discovery is disabled. For these PATs,
 `apiTokenFound: false` during verification does not describe the key inventory.
 
 **Body**: `{ "siteId": 3, "accessToken": "nap_...", "platformUserId": 123, "credentialMode": "session" }` — `accessToken` is required.

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/deliciousbuding/metapi-go/handler/admin/payloads"
+	"github.com/deliciousbuding/metapi-go/platform"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
 )
@@ -42,6 +43,9 @@ func buildAccountUpdate(row *service.AccountWithSite, body payloads.AccountUpdat
 	explicitSessionSwitch := hasRequestedMode && requestedMode == service.CredentialModeSession
 	if body.AccessToken != nil {
 		nextAccessToken := strings.TrimSpace(*body.AccessToken)
+		if pat := platform.NewAPIDashboardPAT(row.Site.Platform, nextAccessToken); pat != "" {
+			nextAccessToken = pat
+		}
 		updates["accessToken"] = nextAccessToken
 		// A session JWT is not an API key: skip the apikey mirror when the
 		// operator explicitly moved this account to session mode (#1176).
@@ -97,6 +101,9 @@ func buildAccountUpdate(row *service.AccountWithSite, body payloads.AccountUpdat
 	} else if apiTokenStr, ok := updates["apiToken"].(string); ok {
 		token := apiTokenStr
 		nextAccount.APIToken = &token
+	}
+	if _, changed := updates["apiToken"]; changed && nextAccount.APIToken != nil && platform.NewAPIDashboardPAT(row.Site.Platform, *nextAccount.APIToken) != "" {
+		return nil, false, errors.New(dashboardTokenModeMessage)
 	}
 	if status, ok := updates["status"].(string); ok {
 		nextAccount.Status = status

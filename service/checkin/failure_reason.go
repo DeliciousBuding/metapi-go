@@ -62,7 +62,7 @@ func ClassifyFailureReason(input ClassifyFailureInput) FailureReason {
 
 	if strings.HasPrefix(text, platform.CheckinUnconfirmed) {
 		return FailureReason{
-			Code: CodeCheckinUnconfirmed, Category: CategoryState,
+			Code: CodeCheckinUnconfirmed, Category: CategoryVerification,
 			Title: "Check-in not confirmed", ActionHint: "Check today's record before retrying",
 			DetailHint: "The request was sent but the site did not confirm today's check-in. Automatic resubmission stopped.",
 		}

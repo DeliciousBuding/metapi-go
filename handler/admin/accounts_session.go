@@ -56,6 +56,10 @@ func (h *accountsHandler) verifyToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if service.ResolveRequestedCredentialMode(body.CredentialMode) == service.CredentialModeAPIKey && platform.NewAPIDashboardPAT(site.Platform, accessToken) != "" {
+		writeErrorWithRequest(w, r, http.StatusBadRequest, dashboardTokenModeMessage)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	result, err := adp.VerifyToken(ctx, site.URL, accessToken, body.PlatformUserID, service.BuildPlatformProxyConfigForTokenWithProxyURL(h.cfg, &site, accessToken, coalescePtr(body.ProxyURL, "")))

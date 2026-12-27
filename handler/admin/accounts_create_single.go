@@ -24,6 +24,8 @@ func (e *accountCreateError) Error() string {
 	return e.Message
 }
 
+const dashboardTokenModeMessage = "This is a dashboard Access Token. Choose session mode to use it for account management and check-in."
+
 func credentialVerificationFailureMessage(platformName string) string {
 	switch platform.NormalizePlatformAlias(platformName) {
 	case "anyrouter", "new-api":
@@ -53,6 +55,16 @@ func (h *accountsHandler) createSingleAccount(ctx context.Context, body payloads
 			Message:              "platform not supported: " + site.Platform,
 			RequiresVerification: false,
 		}
+	}
+
+	if pat := platform.NewAPIDashboardPAT(site.Platform, rawAccessToken); pat != "" {
+		if credentialMode == service.CredentialModeAPIKey {
+			return nil, &accountCreateError{Message: dashboardTokenModeMessage}
+		}
+		rawAccessToken = pat
+	}
+	if body.APIToken != nil && platform.NewAPIDashboardPAT(site.Platform, *body.APIToken) != "" {
+		return nil, &accountCreateError{Message: dashboardTokenModeMessage}
 	}
 
 	skipModelFetch := body.SkipModelFetch != nil && *body.SkipModelFetch

@@ -15,6 +15,18 @@ func isNewAPIPAT(token string) bool {
 	return strings.HasPrefix(stripBearerPrefix(token), "nap_")
 }
 
+// NewAPIDashboardPAT recognizes the scoped dashboard credential when a user
+// pastes it into a site form. The prefix has no meaning on other platforms.
+func NewAPIDashboardPAT(platformName, token string) string {
+	switch NormalizePlatformAlias(platformName) {
+	case "new-api", "anyrouter":
+		if isNewAPIPAT(token) {
+			return stripBearerPrefix(token)
+		}
+	}
+	return ""
+}
+
 // The profile identifies the account before any wallet write. Only a read may
 // select a credential shape. The status checks and POST use that same identity.
 func (n *NewApiAdapter) dashboardProfile(ctx context.Context, baseURL, token string, expected *int, proxy *ProxyConfig) (map[string]any, map[string]string, *int, error) {

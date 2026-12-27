@@ -117,7 +117,8 @@ func (n *NewApiAdapter) promoteV1LoginCredential(
 }
 
 func (n *NewApiAdapter) scopedV1LoginCredential(ctx context.Context, baseURL, password, existing, sessionJWT string, headers map[string]string, proxy *ProxyConfig) (string, error) {
-	if strings.HasPrefix(existing, "nap_") {
+	existing = stripBearerPrefix(existing)
+	if isNewAPIPAT(existing) {
 		usable, err := n.ownedScopedPAT(ctx, baseURL, existing, headers, proxy)
 		if err != nil {
 			return "", fmt.Errorf("login succeeded, but existing New API PAT could not be reused: %w; %s", err, newAPIManualPATImport)

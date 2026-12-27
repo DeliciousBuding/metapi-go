@@ -387,7 +387,7 @@ func TestCheckinUnconfirmedDoesNotReplayOrAdvanceAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored FailureReason
-	if err := json.Unmarshal([]byte(reason), &stored); err != nil || stored.Code != CodeCheckinUnconfirmed || last != nil {
+	if err := json.Unmarshal([]byte(reason), &stored); err != nil || stored.Code != CodeCheckinUnconfirmed || stored.Category != CategoryVerification || last != nil {
 		t.Fatalf("stored=%+v last=%v err=%v", stored, last, err)
 	}
 }
