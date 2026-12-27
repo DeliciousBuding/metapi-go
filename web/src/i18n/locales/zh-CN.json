@@ -5327,6 +5327,7 @@
       }
     },
     "userMenu": {
+      "signOutFailed": "无法确认是否已退出登录，请重试。",
       "trigger": "用户菜单",
       "about": "关于",
       "documentation": "文档",

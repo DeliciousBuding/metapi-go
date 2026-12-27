@@ -39,9 +39,7 @@ func (h *monitorHandler) createSession(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /api/monitor/session
 // Clears the HttpOnly meta_monitor_auth cookie with Path matching createSession.
-// Admin logout must call this while the Bearer is still valid: after frontend
-// clears localStorage, the opaque cookie would otherwise remain usable for
-// /monitor-proxy/* until Max-Age (AuthToken is unchanged on logout).
+// Admin logout also clears both paths in the revocation response.
 func (h *monitorHandler) clearSession(w http.ResponseWriter, r *http.Request) {
 	clearMonitorAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})

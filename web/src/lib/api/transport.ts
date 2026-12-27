@@ -2,10 +2,9 @@
  * metapi-go API transport layer.
  *
  * Shared low-level helpers for the domain modules in this directory:
- * JSON requests through the shared axios instance (`apiClient` from
- * `@/lib/http-client`, which owns auth injection, GET dedup, business-error
- * toasts and 401 → refresh → replay) plus the streaming / raw-Response / SSE
- * endpoints that cannot pass through the axios JSON interceptors.
+ * The shared Axios client owns authentication failures and error toasts.
+ * TanStack Query owns read sharing. Individual HTTP requests keep their
+ * own credentials, cancellation, deadlines and error handling.
  */
 
 import {
@@ -25,8 +24,6 @@ export type RequestOptions = {
   skipBusinessError?: boolean
   /** Skip the 401 -> sign-in redirect flow (login probe owns its errors). */
   skipAuthRetry?: boolean
-  /** Skip GET dedup (login must never ride a cached in-flight request). */
-  disableDuplicate?: boolean
 }
 
 /**
@@ -39,11 +36,6 @@ export function confirmHeader(confirmToken?: string) {
   return confirmToken ? { 'X-Admin-Confirm-Token': confirmToken } : undefined
 }
 
-/**
- * Core JSON request helper. Routes GET through `apiClient.get` so the
- * http-client GET-dedup applies; non-GET goes through `apiClient.request`.
- * Returns the parsed response body, matching the legacy `res.json()` contract.
- */
 export async function request<T = unknown>(
   url: string,
   options: RequestOptions = {}
@@ -57,7 +49,6 @@ export async function request<T = unknown>(
     skipErrorHandler = false,
     skipBusinessError = false,
     skipAuthRetry = false,
-    disableDuplicate = false,
   } = options
 
   const requestHeaders: Record<string, string> | undefined = body
@@ -71,7 +62,6 @@ export async function request<T = unknown>(
     skipErrorHandler,
     skipBusinessError,
     skipAuthRetry,
-    disableDuplicate,
   }
 
   const response =

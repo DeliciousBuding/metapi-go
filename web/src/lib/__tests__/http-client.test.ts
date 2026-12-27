@@ -123,6 +123,38 @@ describe('apiClient auth interceptor', () => {
     }
   }
 
+  it('keeps concurrent GETs with distinct confirmation headers and cancellation independent', async () => {
+    const calls: string[] = []
+    apiClient.defaults.adapter = async (config) => {
+      const caller = String(
+        config.headers.get('X-Admin-Confirm-Token') ?? 'anonymous'
+      )
+      calls.push(caller)
+      return {
+        status: 200,
+        data: caller,
+        headers: {},
+        statusText: 'OK',
+        config,
+      }
+    }
+    const controller = new AbortController()
+    const url = '/api/protected'
+    const first = apiClient.get(url, {
+      signal: controller.signal,
+      headers: { 'X-Admin-Confirm-Token': 'fixture' },
+    })
+    const second = apiClient.get(url)
+    controller.abort()
+    const [left, right] = await Promise.allSettled([first, second])
+    expect(left.status).toBe('rejected')
+    expect(right).toMatchObject({
+      status: 'fulfilled',
+      value: { data: 'anonymous' },
+    })
+    expect(calls).toEqual(['fixture', 'anonymous'])
+  })
+
   it('clears the session metadata and redirects on 401 (no replay)', async () => {
     const storage = memoryStorage({
       [SESSION_META_KEY]: JSON.stringify({

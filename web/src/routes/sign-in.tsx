@@ -33,7 +33,7 @@ export const Route = createFileRoute('/sign-in')({
   beforeLoad: ({ search }) => {
     // localStorage can throw (SecurityError) in sandboxed/blocked-storage
     // contexts; treat that as unauthenticated rather than crashing the guard.
-    if (hasValidAuthSessionSafe(localStorage)) {
+    if (hasValidAuthSessionSafe()) {
       const target =
         sanitizeAuthRedirect(search?.redirect, window.location.origin) ?? '/'
       throw redirect({ href: target, replace: true })

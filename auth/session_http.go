@@ -46,6 +46,23 @@ func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, t
 	http.SetCookie(w, cookie)
 }
 
+// RenewSessionCookie mirrors a server-confirmed slide. GET often has no
+// Origin behind TLS termination. Never downgrade an existing Secure cookie
+// when the public scheme cannot be determined. A plain HTTP browser may
+// ignore that renewal; the original cookie remains valid until its deadline.
+func RenewSessionCookie(w http.ResponseWriter, r *http.Request, ttl time.Duration, secureMode string) {
+	raw := SessionCookieFromRequest(r)
+	if raw == "" || ttl <= 0 {
+		return
+	}
+	if secureMode != "false" && !CookieSecure(r, secureMode) &&
+		trustedproxy.ForwardedProto(r) == "" && r.Header.Get("Origin") == "" {
+		secureMode = "true"
+	}
+	noStore(w)
+	SetSessionCookie(w, r, raw, ttl, secureMode)
+}
+
 // ClearSessionCookie expires the session cookie. Same Path/SameSite/Secure
 // attributes as issuance or the browser ignores the deletion.
 func ClearSessionCookie(w http.ResponseWriter, r *http.Request, secureMode string) {

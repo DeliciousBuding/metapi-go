@@ -64,6 +64,29 @@ describe('legacy plaintext token cleanup (#1034)', () => {
 })
 
 describe('session metadata', () => {
+  it('keeps a valid cookie session usable when the browser denies storage access', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    if (!original) throw new Error('missing browser storage fixture')
+    try {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get: () => {
+          throw new DOMException('blocked', 'SecurityError')
+        },
+      })
+      mockFetchOnce({
+        authenticated: true,
+        expiresAt: new Date(FIXED_NOW + 60_000).toISOString(),
+      })
+      await mod.bootstrapAuthentication()
+      expect(mod.hasValidAuthSessionSafe()).toBe(true)
+      mod.clearAuthentication()
+      expect(mod.hasValidAuthSessionSafe()).toBe(false)
+    } finally {
+      Object.defineProperty(window, 'localStorage', original)
+    }
+  })
+
   it('reads back persisted expiry', () => {
     mod.persistSessionMeta(FIXED_NOW + 1_000, localStorage)
     expect(mod.readSessionMeta(localStorage)).toEqual({
@@ -134,6 +157,38 @@ describe('bootstrapAuthentication', () => {
 
     expect(mod.hasValidAuthSession(localStorage, expiresAtMs - 1)).toBe(true)
     expect(mod.hasValidAuthSession(localStorage, expiresAtMs)).toBe(false)
+  })
+
+  it('checks for a server slide only at the local deadline', async () => {
+    mod.establishAuthentication(FIXED_NOW + 1000)
+    const fetchMock = mockFetchOnce({
+      authenticated: true,
+      expiresAt: new Date(FIXED_NOW + 60000).toISOString(),
+    })
+    vi.setSystemTime(FIXED_NOW + 999)
+    expect(await mod.ensureActiveSession()).toBe(true)
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.setSystemTime(FIXED_NOW + 1000)
+    expect(await mod.ensureActiveSession()).toBe(true)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(mod.readSessionMeta()?.expiresAtMs).toBe(FIXED_NOW + 60000)
+    vi.setSystemTime(FIXED_NOW + 60000)
+    mockFetchOnce({ authenticated: false })
+    expect(await mod.ensureActiveSession()).toBe(false)
+    expect(mod.wasAuthSessionExpiredOnLastBoot()).toBe(true)
+  })
+
+  it('does not let a late session probe restore a revoked login', async () => {
+    mod.establishAuthentication(FIXED_NOW + 60_000)
+    mockFetchOnce({
+      authenticated: true,
+      expiresAt: new Date(FIXED_NOW + 120_000).toISOString(),
+    })
+    const checking = mod.bootstrapAuthentication()
+    mod.clearAuthentication()
+    await checking
+    expect(mod.hasValidAuthSession()).toBe(false)
+    expect(mod.readSessionMeta()).toBeNull()
   })
 
   it('clears client state and reports expired when the server says no session', async () => {

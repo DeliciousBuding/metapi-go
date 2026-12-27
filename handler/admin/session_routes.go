@@ -92,6 +92,7 @@ func (h *sessionRoutesHandler) login(w http.ResponseWriter, r *http.Request) {
 func (h *sessionRoutesHandler) status(w http.ResponseWriter, r *http.Request) {
 	sess, err := h.sessions.Validate(r.Context(), auth.SessionCookieFromRequest(r))
 	if sess != nil {
+		auth.RenewSessionCookie(w, r, h.sessions.TTL(), h.cfg.AdminSessionCookieSecure)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
 			"source":        "session",
@@ -125,6 +126,7 @@ func (h *sessionRoutesHandler) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	auth.ClearSessionCookie(w, r, h.cfg.AdminSessionCookieSecure)
+	clearMonitorAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 

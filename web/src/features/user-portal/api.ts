@@ -116,7 +116,6 @@ async function userRequest(
     skipAuthRetry: true,
     skipErrorHandler: true,
     skipBusinessError: true,
-    disableDuplicate: true,
   })
 }
 

@@ -227,7 +227,7 @@ export const importedUpstreamsApi = {
   getImportedRequestConfig: (id: number, signal?: AbortSignal) =>
     request<ImportedRequestConfig>(
       `/api/imported-upstreams/${id}/request-config`,
-      { signal, disableDuplicate: true }
+      { signal }
     ),
   updateImportedUpstream: (id: number, input: ImportedUpstreamUpdate) =>
     request<{ success: boolean; id: number; enabled: boolean }>(

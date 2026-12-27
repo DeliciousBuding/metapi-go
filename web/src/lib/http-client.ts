@@ -26,8 +26,6 @@ declare module 'axios' {
     skipBusinessError?: boolean
     /** Skip all error toasts (caller will surface the error itself). */
     skipErrorHandler?: boolean
-    /** Skip GET request dedup for this call. */
-    disableDuplicate?: boolean
     /** Skip the 401 -> clear session -> redirect flow (login owns errors). */
     skipAuthRetry?: boolean
   }
@@ -75,29 +73,6 @@ export const apiClient = axios.create({
     'Cache-Control': 'no-store',
   },
 })
-
-// ---------------------------------------------------------------------------
-// GET dedup — collapse identical in-flight GETs by URL and params.
-// Disabled per-request via `disableDuplicate`.
-// ---------------------------------------------------------------------------
-
-const inFlightGet = new Map<string, Promise<unknown>>()
-const originalGet = apiClient.get.bind(apiClient)
-
-apiClient.get = ((url: string, config: ApiRequestConfig = {}) => {
-  if (config.disableDuplicate) return originalGet(url, config)
-
-  const params = config.params ? JSON.stringify(config.params) : '{}'
-  const key = `${url}?${params}`
-  const existingRequest = inFlightGet.get(key)
-  if (existingRequest) return existingRequest
-
-  const request = originalGet(url, config).finally(() => {
-    inFlightGet.delete(key)
-  })
-  inFlightGet.set(key, request)
-  return request
-}) as typeof apiClient.get
 
 // ---------------------------------------------------------------------------
 // Response + error interceptors — business error toasts, session-end handling

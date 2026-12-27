@@ -83,16 +83,30 @@ func testBrowserLoginBehindTLSProxy(t *testing.T, db *store.DB) {
 				t.Fatal("expected a Secure, HttpOnly, SameSite=Strict session cookie")
 			}
 			session := cookies[0]
-			if portalJSON(t, call("GET", "session", "", session), 200)["authenticated"] != true {
-				t.Fatal("session was not established")
+			for _, req := range []struct{ method, path string }{{"GET", "session"}, {"POST", "ws-ticket"}} {
+				response := call(req.method, req.path, "", session)
+				data := portalJSON(t, response, 200)
+				if req.path == "session" && data["authenticated"] != true {
+					t.Fatal("session was not established")
+				}
+				renewed := response.Result().Cookies()
+				if len(renewed) != 1 || renewed[0].Name != session.Name || renewed[0].Value != session.Value || renewed[0].MaxAge != 3600 || !renewed[0].Secure || !renewed[0].HttpOnly || renewed[0].SameSite != http.SameSiteStrictMode {
+					t.Errorf("%s did not renew the original secure cookie", req.path)
+				}
 			}
-			portalJSON(t, call("POST", "ws-ticket", "", session), 200)
 			logout := call("POST", "logout", "", session)
 			portalJSON(t, logout, 200)
-			if cleared := logout.Result().Cookies(); len(cleared) != 1 || !cleared[0].Secure || cleared[0].MaxAge >= 0 {
-				t.Fatal("secure logout did not expire cookie")
+			expired := make(map[string]bool)
+			for _, c := range logout.Result().Cookies() {
+				expired[c.Name+c.Path] = c.Secure && c.HttpOnly && c.MaxAge < 0
 			}
-			if portalJSON(t, call("GET", "session", "", session), 200)["authenticated"] != false {
+			for _, key := range []string{auth.SessionCookieName + "/", "meta_monitor_auth/monitor-proxy/", "meta_monitor_auth/"} {
+				if !expired[key] {
+					t.Errorf("logout did not expire %s", key)
+				}
+			}
+			replay := call("GET", "session", "", session)
+			if portalJSON(t, replay, 200)["authenticated"] != false || replay.Header().Get("Set-Cookie") != "" {
 				t.Fatal("logout did not revoke session")
 			}
 		})

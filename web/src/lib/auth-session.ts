@@ -45,13 +45,14 @@ type StorageLike = {
 
 function resolveStorage(storage?: StorageLike | null): StorageLike | null {
   if (storage) return storage
-  if (
-    typeof localStorage !== 'undefined' &&
-    typeof (localStorage as { getItem?: unknown }).getItem === 'function'
-  ) {
-    return localStorage
+  try {
+    return typeof globalThis.localStorage?.getItem === 'function'
+      ? globalThis.localStorage
+      : null
+  } catch {
+    // The storage getter itself can throw before getItem is reached.
+    return null
   }
-  return null
 }
 
 /** Result of the one-time startup probe (root route beforeLoad). */
@@ -144,7 +145,9 @@ export function clearAuthentication(): void {
  * cleared so the sign-in page shows.
  */
 export async function bootstrapAuthentication(): Promise<AuthenticationOutcome> {
-  const hadSession = readSessionMeta() !== null
+  const started = bootOutcome
+  const hadSession =
+    started?.kind === 'authenticated' || readSessionMeta() !== null
   try {
     const res = await fetch('/api/auth/session', {
       method: 'GET',
@@ -153,6 +156,7 @@ export async function bootstrapAuthentication(): Promise<AuthenticationOutcome> 
     })
     if (res.ok) {
       const status: SessionStatus = await res.json()
+      if (bootOutcome && bootOutcome !== started) return bootOutcome
       if (status.authenticated === false) {
         clearAuthSession()
         bootOutcome = { kind: 'anonymous', expired: hadSession }
@@ -164,9 +168,18 @@ export async function bootstrapAuthentication(): Promise<AuthenticationOutcome> 
   } catch {
     // Network and JSON failures say nothing about the session's validity.
   }
+  if (bootOutcome && bootOutcome !== started) return bootOutcome
   clearAuthSession()
   bootOutcome = { kind: 'anonymous', expired: false, unavailable: true }
   return bootOutcome
+}
+
+// Active API calls slide the server cookie. Check once at the old deadline
+// instead of redirecting a still-active session or polling while idle.
+export async function ensureActiveSession(): Promise<boolean> {
+  if (hasValidAuthSession()) return true
+  if (bootOutcome?.kind !== 'authenticated') return false
+  return (await bootstrapAuthentication()).kind === 'authenticated'
 }
 
 export function confirmedSessionExpiry(status: SessionStatus): number | null {

@@ -5327,6 +5327,7 @@
       }
     },
     "userMenu": {
+      "signOutFailed": "Sign-out could not be confirmed. Try again.",
       "trigger": "User menu",
       "about": "About",
       "documentation": "Documentation",
