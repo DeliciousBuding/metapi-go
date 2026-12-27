@@ -16,6 +16,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccounts } from '@/features/accounts'
 
 import { useCheckinAccount } from '../api'
@@ -24,6 +25,7 @@ import type { CheckinLogRow } from '../types'
 import { CheckinDetailSheet } from './checkin-detail-sheet'
 import { CheckinFilterBar } from './checkin-filter-bar'
 import { CheckinLogTable } from './checkin-log-table'
+import { CheckinOverview } from './checkin-overview'
 import { CheckinPageHeader } from './checkin-page-header'
 import { ManualCheckinDialog } from './manual-checkin-dialog'
 import { useCheckinLogTable } from './use-checkin-log-table'
@@ -80,19 +82,47 @@ export function CheckinPage() {
     <div className='page-padding flex h-full flex-col gap-3'>
       <CheckinPageHeader
         query={logs.query}
+        showRefresh={logs.view !== 'accounts'}
         accountsEmpty={accountsEmpty}
         onManualCheckin={openManualCheckin}
       />
-      {!logs.query.error && (
-        <CheckinFilterBar accountOptions={accountOptions} {...logs.filters} />
-      )}
-      <CheckinLogTable
-        table={logs.table}
-        query={logs.query}
-        handleResetFilters={logs.filters.handleResetFilters}
-        accountsEmpty={accountsEmpty}
-        onManualCheckin={openManualCheckin}
-      />
+      <Tabs
+        value={logs.view ?? 'logs'}
+        onValueChange={(view) =>
+          logs.filters.updateUrlState({ filters: { view: String(view) } })
+        }
+        className='min-h-0 flex-1'
+      >
+        <TabsList variant='line' aria-label={t('checkin.page.title')}>
+          <TabsTrigger value='logs'>{t('checkin.overview.logs')}</TabsTrigger>
+          <TabsTrigger value='accounts'>
+            {t('checkin.overview.accounts')}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value='accounts' className='min-h-0 overflow-auto'>
+          <CheckinOverview
+            focus={logs.focus}
+            onFocusChange={(focus) =>
+              logs.filters.updateUrlState({ filters: { focus } })
+            }
+          />
+        </TabsContent>
+        <TabsContent value='logs' className='flex min-h-0 flex-col gap-3'>
+          {!logs.query.error && (
+            <CheckinFilterBar
+              accountOptions={accountOptions}
+              {...logs.filters}
+            />
+          )}
+          <CheckinLogTable
+            table={logs.table}
+            query={logs.query}
+            handleResetFilters={logs.filters.handleResetFilters}
+            accountsEmpty={accountsEmpty}
+            onManualCheckin={openManualCheckin}
+          />
+        </TabsContent>
+      </Tabs>
       <CheckinDetailSheet
         row={detailRow}
         open={detailOpen}

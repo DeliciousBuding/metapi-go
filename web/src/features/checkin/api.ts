@@ -123,12 +123,11 @@ export function useManualCheckin() {
       const result = await api.triggerCheckinAll()
       return parseTriggerCheckinAllResult(result)
     },
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: checkinQueryKeys.logs() })
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: checkinQueryKeys.all })
       // Check-in rewrites account balance / last-check-in time; refresh the
       // accounts snapshot so the account page does not keep stale totals.
       void queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      return result
     },
   })
 }
@@ -142,12 +141,11 @@ export function useCheckinAccount() {
         assertBusinessOk(result, 'checkin.toast.triggerFailed')
       )
     },
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: checkinQueryKeys.logs() })
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: checkinQueryKeys.all })
       // Check-in rewrites account balance / last-check-in time; refresh the
       // accounts snapshot so the account page does not keep stale totals.
       void queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      return result
     },
   })
 }

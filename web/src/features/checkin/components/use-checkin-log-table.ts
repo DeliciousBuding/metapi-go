@@ -141,6 +141,8 @@ export function useCheckinLogTable(
   return {
     table,
     query,
+    view: filters.view,
+    focus: filters.focus,
     filters: {
       accountId,
       from,

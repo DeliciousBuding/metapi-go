@@ -124,6 +124,14 @@ export const tokenRoutesApi = {
   // render that breakdown themselves, so the generic interceptor toast — whose
   // message is the always-"执行完成" envelope text and would read as success
   // even on partial failure — is suppressed in favour of the precise feedback.
+  getCheckinAccounts: () => request('/api/checkin/accounts'),
+  reconcileCheckin: (id: number) =>
+    request(`/api/checkin/reconcile/${id}`, { method: 'POST' }),
+  retryFailedCheckins: () =>
+    request('/api/checkin/retry-failed', {
+      method: 'POST',
+      skipBusinessError: true,
+    }),
   triggerCheckinAll: () =>
     request('/api/checkin/trigger', {
       method: 'POST',

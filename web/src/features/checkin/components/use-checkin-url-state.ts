@@ -15,6 +15,8 @@ import {
 
 /** Page-specific URL filters: comma-separated lists + date range + account. */
 type CheckinUrlFilters = {
+  view: string
+  focus: string
   status: string
   reason: string
   site: string
@@ -38,6 +40,8 @@ function readCheckinSearch(
     pageSize: search.pageSize,
     sorting: [],
     filters: {
+      view: search.view ?? 'logs',
+      focus: search.focus ?? '',
       status: asStringParam(search.status) ?? '',
       reason: asStringParam(search.reason) ?? '',
       site: asStringParam(search.site) ?? '',
@@ -51,15 +55,20 @@ function readCheckinSearch(
 /** Serialize a partial state update back to the checkin href, merging over
  *  the CURRENT url state so a single filter change preserves all others. */
 function buildCheckinHref(
-  next: UrlTableStateUpdate<CheckinUrlFilters>
+  next: UrlTableStateUpdate<CheckinUrlFilters>,
+  currentSearch = window.location.search
 ): string {
-  const current = readCheckinSearch(window.location.search)
+  const current = readCheckinSearch(currentSearch)
   const merged: UrlTableState<CheckinUrlFilters> = {
     ...current,
     ...next,
     filters: { ...current.filters, ...next.filters },
   }
   const params = new URLSearchParams()
+  if (merged.filters.view === 'accounts') {
+    params.set('view', 'accounts')
+    if (merged.filters.focus) params.set('focus', merged.filters.focus)
+  }
   if (merged.q) params.set('q', merged.q)
   if (merged.pageIndex > 0) params.set('page', String(merged.pageIndex + 1))
   if (merged.pageSize !== DEFAULT_CHECKIN_PAGE_SIZE) {
