@@ -21,6 +21,11 @@ a check-in. A failed confirmation is recorded as `failed` with reason
 `checkin_unconfirmed`. Check today's record at the site before retrying.
 Relay API keys cannot check in.
 
+For verified dashboard users, a concurrent check-in on another connection
+to the same deployment and user returns `already_in_progress` in the same
+server process. Only the submitting connection records a reward. A later
+attempt reads the upstream daily status again.
+
 ### GET /api/checkin/logs
 
 List checkin execution logs.

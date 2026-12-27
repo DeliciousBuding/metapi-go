@@ -189,6 +189,9 @@ func CheckinAccountContext(parent context.Context, cfg *config.Config, db *store
 		}
 	}
 
+	if result.InProgress {
+		return CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: "already_in_progress", Message: result.Message}
+	}
 	if parent.Err() != nil && !result.Success {
 		return CheckinResult{Status: CheckinFailed, Message: parent.Err().Error()}
 	}

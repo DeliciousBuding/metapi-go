@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 )
 
 // CheckinUnconfirmed marks a submission whose effect cannot yet be verified.
@@ -84,11 +86,31 @@ func newAPICheckedToday(ctx context.Context, endpoint string, headers map[string
 	return checked, nil
 }
 
+// Multiple local accounts (including AnyRouter aliases) can share a wallet.
+// Use the verified upstream ID and deployment path, never the local account
+// name or a credential. Only the submitting connection can report a reward.
+var dashboardCheckins sync.Map
+
+type dashboardUser struct {
+	origin, path string
+	id           int
+}
+
 func (n *NewApiAdapter) standardCheckin(ctx context.Context, baseURL, token string, userID *int, proxy *ProxyConfig) *CheckinResult {
-	_, headers, _, err := n.dashboardProfile(ctx, baseURL, token, userID, proxy)
+	baseURL = normalizePlatformBaseURL(baseURL)
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" {
+		return &CheckinResult{Message: "invalid dashboard URL"}
+	}
+	_, headers, verified, err := n.dashboardProfile(ctx, baseURL, token, userID, proxy)
 	if err != nil {
 		return &CheckinResult{Message: err.Error()}
 	}
+	key := dashboardUser{u.Scheme + "://" + normalizeOriginHostPort(u.Scheme, u.Host), u.EscapedPath(), *verified}
+	if _, busy := dashboardCheckins.LoadOrStore(key, struct{}{}); busy {
+		return &CheckinResult{InProgress: true, Message: "checkin already in progress for this dashboard user"}
+	}
+	defer dashboardCheckins.Delete(key)
 	endpoint := baseURL + "/api/user/checkin"
 	checked, err := newAPICheckedToday(ctx, endpoint, headers, proxy)
 	if err != nil {
