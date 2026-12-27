@@ -6,7 +6,7 @@ import {
   useQueryClient,
   type UseQueryOptions,
 } from '@tanstack/react-query'
-import type { z } from 'zod'
+import { z } from 'zod'
 
 import i18n from '@/i18n/config'
 import { api } from '@/lib/api'
@@ -57,20 +57,18 @@ function buildCheckinLogsParams(
  * touches it. Used by the hook and the route loader so the cached payload
  * shape matches exactly.
  */
+const logsPage = z.object({
+  items: z.array(checkinLogRowSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+})
+
 export async function fetchCheckinLogs(
   params: CheckinLogsQuery
 ): Promise<CheckinLogsResponse> {
   const raw = await api.getCheckinLogs(buildCheckinLogsParams(params))
-  const payload = (raw ?? {}) as Partial<CheckinLogsResponse>
-  const rawItems = Array.isArray(payload.items) ? payload.items : []
-  const items = rawItems.map((row) => checkinLogRowSchema.parse(row))
-  const total = typeof payload.total === 'number' ? payload.total : 0
-  const page = typeof payload.page === 'number' ? payload.page : 1
-  const pageSize =
-    typeof payload.pageSize === 'number'
-      ? payload.pageSize
-      : (params.limit ?? 0)
-  return { items, total, page, pageSize }
+  return logsPage.parse(raw)
 }
 
 /**
@@ -110,10 +108,12 @@ export function parseTriggerCheckinAllResult(
 
 export function useRefreshCheckinData() {
   const client = useQueryClient()
-  return () => {
-    void client.invalidateQueries({ queryKey: checkinQueryKeys.all })
-    void client.invalidateQueries({ queryKey: ['accounts'] })
-  }
+  // Keep the action busy until the current status has replaced the old CTA.
+  return () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: checkinQueryKeys.all }),
+      client.invalidateQueries({ queryKey: ['accounts'] }),
+    ])
 }
 
 export function useManualCheckin() {

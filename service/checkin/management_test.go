@@ -148,6 +148,10 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 			if len(results) != 1 || results[0].Result.Success || posts.Load() != 1 || len(sent.snapshot()) != 1 {
 				t.Fatalf("unconfirmed submission %+v", results)
 			}
+			pending, err := Accounts(ctx, db, now)
+			if err != nil || len(pending.Items) != 1 || pending.Items[0].DayTimeZone != "UTC" || pending.Items[0].LastFailureCode != CodeCheckinUnconfirmed {
+				t.Fatalf("pending overview: %+v %v", pending, err)
+			}
 			if err := db.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +196,7 @@ func TestCheckinPersistedRetryAndReconciliation(t *testing.T) {
 				t.Fatalf("overview: %+v %v", board, err)
 			}
 			a := board.Items[0]
-			if a.Status != stateConfirmed || a.NextRetry != 0 || a.Attempts != 2 || a.TotalCheckins == nil || *a.TotalCheckins != 4 || a.TotalQuota == nil || *a.TotalQuota != 21000 || len(a.Records) != 1 || a.Records[0].Quota != 5000 || a.CanRetry {
+			if a.Status != stateConfirmed || a.LastFailureCode != "" || a.NextRetry != 0 || a.Attempts != 2 || a.TotalCheckins == nil || *a.TotalCheckins != 4 || a.TotalQuota == nil || *a.TotalQuota != 21000 || len(a.Records) != 1 || a.Records[0].Quota != 5000 || a.CanRetry {
 				t.Fatalf("overview: %+v", a)
 			}
 			if _, err := Reconcile(context.Background(), cfg, db, id); err != nil || len(sent.snapshot()) != 2 {

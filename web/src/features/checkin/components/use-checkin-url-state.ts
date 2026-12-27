@@ -40,7 +40,7 @@ function readCheckinSearch(
     pageSize: search.pageSize,
     sorting: [],
     filters: {
-      view: search.view ?? 'logs',
+      view: search.view ?? 'accounts',
       focus: search.focus ?? '',
       status: asStringParam(search.status) ?? '',
       reason: asStringParam(search.reason) ?? '',
@@ -65,9 +65,12 @@ function buildCheckinHref(
     filters: { ...current.filters, ...next.filters },
   }
   const params = new URLSearchParams()
+  params.set('view', merged.filters.view)
   if (merged.filters.view === 'accounts') {
-    params.set('view', 'accounts')
     if (merged.filters.focus) params.set('focus', merged.filters.focus)
+    if (merged.filters.accountId)
+      params.set('accountId', merged.filters.accountId)
+    return `/checkin?${params}`
   }
   if (merged.q) params.set('q', merged.q)
   if (merged.pageIndex > 0) params.set('page', String(merged.pageIndex + 1))
@@ -82,8 +85,7 @@ function buildCheckinHref(
   }
   if (merged.filters.from) params.set('from', merged.filters.from)
   if (merged.filters.to) params.set('to', merged.filters.to)
-  const queryString = params.toString()
-  return queryString ? `/checkin?${queryString}` : '/checkin'
+  return `/checkin?${params}`
 }
 
 export function useCheckinUrlState() {

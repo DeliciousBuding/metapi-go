@@ -1,14 +1,3 @@
-// metapi-go features/checkin/lib — Zod schema for the checkin page URL search
-// state. The checkin page is URL-state-driven: page / pageSize / accountId /
-// status / reason / date-range / text query are all encoded in the query
-// string so a bookmarked or shared URL restores the exact view.
-//
-// The `/checkin` route file registers this schema via `validateSearch`, and
-// its loader parses the router's `location.searchStr` with
-// `parseCheckinSearch`. The page reads the validated search via `useSearch`
-// and writes changes back via `navigate({ search, replace: true })` — the
-// router owns URL state end to end.
-
 import { z } from 'zod'
 
 import { asStringParam, stringSearchParam } from '@/lib/helpers/searchParams'
@@ -22,17 +11,13 @@ export const DEFAULT_CHECKIN_PAGE_SIZE = 20
 // URL search schema
 // ---------------------------------------------------------------------------
 
-export const checkinSearchSchema = z.object({
+// Router validation can serialize defaults on a bare URL. Keep pagination
+// optional so visiting /checkin cannot turn it into a legacy log bookmark.
+export const checkinRouteSearchSchema = z.object({
   view: z.enum(['accounts', 'logs']).optional().catch(undefined),
-  focus: z.enum(['attention', 'confirmed']).optional().catch(undefined),
-  page: z.coerce.number().int().min(1).catch(1).default(1),
-  pageSize: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(200)
-    .catch(DEFAULT_CHECKIN_PAGE_SIZE)
-    .default(DEFAULT_CHECKIN_PAGE_SIZE),
+  focus: z.enum(['attention', 'confirmed', 'due']).optional().catch(undefined),
+  page: z.coerce.number().int().min(1).optional().catch(undefined),
+  pageSize: z.coerce.number().int().min(1).max(200).optional().catch(undefined),
   accountId: z.coerce.number().int().positive().optional().catch(undefined),
   // Comma-separated multi-select filter values (status / reason category /
   // site name). Tolerant of router-parsed primitives (null literals,
@@ -46,6 +31,12 @@ export const checkinSearchSchema = z.object({
   from: stringSearchParam,
   to: stringSearchParam,
   q: stringSearchParam,
+})
+export const checkinSearchSchema = checkinRouteSearchSchema.extend({
+  page: checkinRouteSearchSchema.shape.page.transform((value) => value ?? 1),
+  pageSize: checkinRouteSearchSchema.shape.pageSize.transform(
+    (value) => value ?? DEFAULT_CHECKIN_PAGE_SIZE
+  ),
 })
 export type CheckinSearch = z.infer<typeof checkinSearchSchema>
 
@@ -61,13 +52,29 @@ export function getCheckinSearchDefaultValues(): CheckinSearch {
  * validation failure so callers always boot into a known state.
  */
 export function parseCheckinSearch(searchStr: string): CheckinSearch {
-  const entries = Object.fromEntries(
-    new URLSearchParams(
-      searchStr.startsWith('?') ? searchStr.slice(1) : searchStr
-    ).entries()
-  )
+  const params = new URLSearchParams(searchStr)
+  const entries = Object.fromEntries(params)
   const parsed = checkinSearchSchema.safeParse(entries)
-  return parsed.success ? parsed.data : getCheckinSearchDefaultValues()
+  const search = parsed.success ? parsed.data : getCheckinSearchDefaultValues()
+  // Legacy log bookmarks can even specify page=1 or pageSize=20. Check
+  // presence before defaults erase the difference from a bare /checkin.
+  if (
+    !search.view &&
+    [
+      'accountId',
+      'page',
+      'pageSize',
+      'status',
+      'reason',
+      'site',
+      'from',
+      'to',
+      'q',
+    ].some((key) => params.has(key))
+  ) {
+    search.view = 'logs'
+  }
+  return search
 }
 
 /**
@@ -104,6 +111,6 @@ export function buildInitialCheckinLogsQuery(
     site: siteValues,
     from: localDatetimeInputToUtcRfc3339(asStringParam(search.from), false),
     to: localDatetimeInputToUtcRfc3339(asStringParam(search.to), true),
-    search: asStringParam(search.q) || undefined,
+    search: asStringParam(search.q)?.trim() || undefined,
   }
 }

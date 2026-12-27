@@ -3,7 +3,7 @@
 // i18n: all user-visible strings migrated to t() calls.
 
 import type { ColumnDef } from '@tanstack/react-table'
-import { Eye, MoreHorizontal, Play } from 'lucide-react'
+import { Eye, MoreHorizontal, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -17,7 +17,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Spinner } from '@/components/ui/spinner'
 import { toBcp47 } from '@/i18n/languages'
 
 import { formatCheckinLogTime } from '../lib/checkin-time'
@@ -80,11 +79,9 @@ export function CheckinStatusBadge({
 function CheckinRowActions({
   row,
   actions,
-  isTriggerPending,
 }: {
   row: CheckinLogRow
   actions: CheckinRowActions
-  isTriggerPending: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -107,12 +104,9 @@ function CheckinRowActions({
           <Eye />
           {t('checkin.columns.viewDetails')}
         </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={isTriggerPending}
-          onClick={() => actions.onTriggerAccount(row)}
-        >
-          {isTriggerPending ? <Spinner /> : <Play />}
-          {t('checkin.columns.triggerCheckin')}
+        <DropdownMenuItem onClick={() => actions.onTriggerAccount(row)}>
+          <UserRound />
+          {t('checkin.overview.accounts')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -120,8 +114,7 @@ function CheckinRowActions({
 }
 
 export function useCheckinColumns(
-  actions: CheckinRowActions,
-  pendingAccountId: number | null = null
+  actions: CheckinRowActions
 ): ColumnDef<CheckinLogRow>[] {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
@@ -261,16 +254,7 @@ export function useCheckinColumns(
       header: () => <span className='sr-only'>{t('common.actions')}</span>,
       cell: ({ row }) => {
         const log = checkinLogRowSchema.parse(row.original)
-        return (
-          <CheckinRowActions
-            row={log}
-            actions={actions}
-            isTriggerPending={
-              pendingAccountId !== null &&
-              pendingAccountId === log.checkin_logs.accountId
-            }
-          />
-        )
+        return <CheckinRowActions row={log} actions={actions} />
       },
       meta: { pinned: 'right' },
     },

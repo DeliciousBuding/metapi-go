@@ -1,39 +1,36 @@
-import { useNavigate } from '@tanstack/react-router'
 import type { Table } from '@tanstack/react-table'
-import { CalendarCheck, Users, Zap } from 'lucide-react'
+import { CalendarCheck, Users } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTablePage } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
-import { useSites } from '@/features/sites'
+import { useAccounts } from '@/features/accounts'
 
 import type { useCheckinLogs } from '../api'
 import type { CheckinLogRow } from '../types'
 
 export function CheckinLogTable({
   query,
-  accountsEmpty,
-  onManualCheckin,
+  onViewAccounts,
   table,
   handleResetFilters,
 }: {
   query: ReturnType<typeof useCheckinLogs>
-  accountsEmpty: boolean
-  onManualCheckin: () => void
+  onViewAccounts: () => void
   table: Table<CheckinLogRow>
   handleResetFilters: () => void
 }) {
   const { isLoading, isFetching, error, refetch } = query
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const { data: sitesData } = useSites()
+  // The account selector already fetches the snapshot, including all sites.
+  const { data } = useAccounts({ enabled: !error })
+  const sitesData = data?.sites
   const siteOptions = useMemo(
     () =>
-      (sitesData ?? []).map((site) => ({
-        value: site.name,
-        label: site.name,
-      })),
+      (sitesData ?? []).flatMap(({ name }) =>
+        name ? [{ value: name, label: name }] : []
+      ),
     [sitesData]
   )
   return (
@@ -49,26 +46,10 @@ export function CheckinLogTable({
       emptyTitle={t('checkin.page.emptyTitle')}
       emptyDescription={t('checkin.page.emptyDescription')}
       emptyAction={
-        // With accounts present the CTA reuses the header's manual
-        // check-in flow (same dialog, same mutation) to generate logs;
-        // only a LOADED-AND-EMPTY account library points to the accounts
-        // page instead — while the snapshot is still fetching the CTA
-        // stays manual check-in and picks up the accounts as they land
-        // (otherwise it flashed "Manage accounts" then back).
-        accountsEmpty ? (
-          <Button
-            variant='outline'
-            onClick={() => void navigate({ to: '/accounts' })}
-          >
-            <Users className='size-4' />
-            {t('checkin.page.manageAccounts')}
-          </Button>
-        ) : (
-          <Button onClick={onManualCheckin}>
-            <Zap className='size-4' />
-            {t('checkin.page.manualCheckin')}
-          </Button>
-        )
+        <Button variant='outline' onClick={onViewAccounts}>
+          <Users />
+          {t('checkin.overview.accounts')}
+        </Button>
       }
       skeletonKeyPrefix='checkin-skeleton'
       toolbarProps={{

@@ -35,6 +35,11 @@ AnyRouter 及使用控制台 PAT 的 New API 账号先通过 `GET /api/user/self
 时间戳使用 Unix 秒，0 表示未知。`nextRun` 是估计值，优先显示 `nextRetry`。
 关闭自动签到会暂停计划和重试，仍可手动操作。
 
+每个账号的 `day` 按站点换日，`dayTimeZone` 标明当前 UTC 偏移（如 `UTC` 或
+`UTC+08:00`）。管理页的执行时间使用浏览器时区。待处理账号可带
+`lastFailureCode`，取最近一次执行日志的失败分类，不包含上游原文。没有分类、
+旧格式无法解析或凭据换绑后不返回该字段。可按 `accountId` 查询日志详情。
+
 | `status` | 建议操作 |
 | --- | --- |
 | `confirmed`、`running` | 今日已确认或正在执行，等待即可。 |
