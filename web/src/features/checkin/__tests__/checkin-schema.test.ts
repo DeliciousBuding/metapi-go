@@ -133,6 +133,20 @@ describe('parseFilterValues', () => {
 
 describe('parseCheckinSearch', () => {
   it.each([
+    'accountId=7',
+    'status=failed',
+    'reason=auth',
+    'site=demo',
+    'from=2026',
+    'to=2027',
+    'page=1',
+    'pageSize=20',
+    'q=demo',
+  ])('recognizes the legacy log filter %s', (entry) => {
+    expect(parseCheckinSearch(entry).view).toBe('logs')
+    expect(parseCheckinSearch('view=accounts&' + entry).view).toBe('accounts')
+  })
+  it.each([
     [
       'a query string with a leading question mark',
       '?page=3&status=ok,fail',

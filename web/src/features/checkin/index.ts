@@ -21,6 +21,6 @@ export { notifyCheckinResult } from './lib/notify-checkin-result'
 // --- URL search schema + helpers ---
 export {
   buildInitialCheckinLogsQuery,
-  checkinSearchSchema,
+  checkinRouteSearchSchema,
   parseCheckinSearch,
 } from './lib/checkin-schema'

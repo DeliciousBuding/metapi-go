@@ -128,12 +128,34 @@ export const triggerCheckinAllResultSchema = z
     status: z.string().catch('completed'),
     message: z.string().catch(''),
     summary: checkinSummarySchema.nullish(),
+    // CheckinAllResult is Go-cased. Only retain the fields needed to
+    // locate failed accounts, not the upstream messages.
+    results: z
+      .array(
+        z.object({
+          AccountID: count.positive(),
+          Result: z.object({
+            Status: z.enum(['success', 'failed', 'skipped']),
+          }),
+        })
+      )
+      .optional(),
   })
   .refine(
     ({ success, summary: s }) =>
       !s ||
       (success === (s.failed === 0) &&
         s.total === s.success + s.failed + s.skipped)
+  )
+  .refine(
+    ({ summary, results }) =>
+      !summary ||
+      !results ||
+      (results.length === summary.total &&
+        results.filter((row) => row.Result.Status === 'failed').length ===
+          summary.failed &&
+        results.filter((row) => row.Result.Status === 'skipped').length ===
+          summary.skipped)
   )
 
 export const triggerCheckinResultSchema = z.object({

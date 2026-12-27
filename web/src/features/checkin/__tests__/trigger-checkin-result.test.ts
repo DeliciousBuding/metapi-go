@@ -35,6 +35,16 @@ describe('parseTriggerCheckinAllResult', () => {
     expect(result.summary).toMatchObject({ total: 3, success: 1, failed: 2 })
   })
 
+  it('rejects a success summary that hides a failed account', () => {
+    expect(() =>
+      parseTriggerCheckinAllResult({
+        success: true,
+        summary: { total: 1, success: 1, failed: 0, skipped: 0 },
+        results: [{ AccountID: 42, Result: { Status: 'failed' } }],
+      })
+    ).toThrow()
+  })
+
   it('throws on an envelope failure that carries no summary', () => {
     expect(() =>
       parseTriggerCheckinAllResult({

@@ -6,7 +6,7 @@ import '@/i18n/config'
 
 import { CheckinStatusBadge } from '../checkin-columns'
 import { CheckinDetailSheet } from '../checkin-detail-sheet'
-import { CheckinPage } from '../checkin-page'
+import { CheckinPageHeader } from '../checkin-page-header'
 import { FailureReasonBadge } from '../failure-reason-badge'
 
 const testState = vi.hoisted(() => ({
@@ -18,62 +18,6 @@ const testState = vi.hoisted(() => ({
     error: null as Error | null,
     refetch: vi.fn(),
   },
-}))
-
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
-}))
-
-vi.mock('@/components/data-table', () => ({
-  DataTablePage: () => <div data-testid='checkin-table' />,
-  useDataTable: () => ({ table: {} }),
-  useUrlTableState: () => ({
-    globalFilter: '',
-    onGlobalFilterChange: vi.fn(),
-    pagination: { pageIndex: 0, pageSize: 20 },
-    onPaginationChange: vi.fn(),
-    columnFilters: [],
-    onColumnFiltersChange: vi.fn(),
-    filters: {
-      status: '',
-      reason: '',
-      site: '',
-      accountId: '',
-      from: '',
-      to: '',
-    },
-    updateUrlState: vi.fn(),
-  }),
-}))
-
-vi.mock('@/features/accounts', () => ({
-  useAccounts: () => ({
-    data: { generatedAt: '', accounts: [{ id: 1, username: 'alice' }] },
-    isLoading: false,
-  }),
-}))
-
-vi.mock('@/features/sites', () => ({
-  useSites: () => ({ data: [] }),
-  isValidEndpointUrl: (url: string) => /^https?:\/\//i.test(url),
-}))
-
-vi.mock('@/lib/toast', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}))
-
-vi.mock('../../api', () => ({
-  useCheckinLogs: () => testState.logsQuery,
-  useManualCheckin: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCheckinAccount: () => ({
-    mutateAsync: vi.fn(),
-    isPending: false,
-    variables: null,
-  }),
-}))
-
-vi.mock('../manual-checkin-dialog', () => ({
-  ManualCheckinDialog: () => null,
 }))
 
 beforeEach(() => {
@@ -185,7 +129,7 @@ describe('checkin dual-channel badges & quiet refresh', () => {
     testState.logsQuery.isFetching = true
     testState.logsQuery.dataUpdatedAt = Date.now()
 
-    render(<CheckinPage />)
+    render(<CheckinPageHeader query={testState.logsQuery} />)
 
     expect(screen.getByTestId('quiet-refresh-status')).toBeInTheDocument()
     const refreshButton = screen.getByRole('button', { name: 'Refresh' })
@@ -199,7 +143,7 @@ describe('checkin dual-channel badges & quiet refresh', () => {
   })
 
   it('CheckinPage header refresh button triggers refetch when idle', () => {
-    render(<CheckinPage />)
+    render(<CheckinPageHeader query={testState.logsQuery} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(testState.logsQuery.refetch).toHaveBeenCalledTimes(1)
