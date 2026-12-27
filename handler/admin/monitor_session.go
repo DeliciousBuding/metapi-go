@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/deliciousbuding/metapi-go/auth"
 	"github.com/deliciousbuding/metapi-go/config"
-	"github.com/deliciousbuding/metapi-go/internal/trustedproxy"
 )
 
 const monitorAuthCookie = "meta_monitor_auth"
@@ -33,15 +33,13 @@ const monitorSessionPurpose = "metapi-monitor-session-v1"
 // must not yield a usable admin Bearer credential for /api/*.
 func (h *monitorHandler) createSession(w http.ResponseWriter, r *http.Request) {
 	session := deriveMonitorSessionToken(config.Runtime().AuthToken)
-	http.SetCookie(w, newMonitorAuthCookie(session, monitorSessionMaxAge, isMonitorHTTPS(r)))
+	http.SetCookie(w, newMonitorAuthCookie(session, monitorSessionMaxAge, auth.CookieSecure(r, "auto")))
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 // DELETE /api/monitor/session
 // Clears the HttpOnly meta_monitor_auth cookie with Path matching createSession.
-// Admin logout must call this while the Bearer is still valid: after frontend
-// clears localStorage, the opaque cookie would otherwise remain usable for
-// /monitor-proxy/* until Max-Age (AuthToken is unchanged on logout).
+// Admin logout also clears both paths in the revocation response.
 func (h *monitorHandler) clearSession(w http.ResponseWriter, r *http.Request) {
 	clearMonitorAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -68,7 +66,7 @@ func newMonitorAuthCookie(value string, maxAge int, secure bool) *http.Cookie {
 //
 // net/http serializes MaxAge < 0 as Max-Age=0 (immediate expiry).
 func clearMonitorAuthCookies(w http.ResponseWriter, r *http.Request) {
-	secure := isMonitorHTTPS(r)
+	secure := auth.CookieSecure(r, "auto")
 	http.SetCookie(w, newMonitorAuthCookie("", -1, secure))
 	// Legacy Path=/ known limitation from createSession.
 	http.SetCookie(w, &http.Cookie{
@@ -115,16 +113,6 @@ func deriveMonitorSessionToken(authToken string) string {
 	mac := hmac.New(sha256.New, []byte(authToken))
 	_, _ = mac.Write([]byte(monitorSessionPurpose))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-}
-
-// isMonitorHTTPS reports whether the browser-facing request used HTTPS:
-// direct TLS, or X-Forwarded-Proto: https from a peer inside
-// TRUSTED_PROXY_CIDRS. Direct clients cannot spoof the header to force (or
-// weaken) the Secure flag (audit L26). Cookie.Secure is set when true;
-// deployments that terminate TLS at a proxy must list that proxy in
-// TRUSTED_PROXY_CIDRS and forward the header.
-func isMonitorHTTPS(r *http.Request) bool {
-	return trustedproxy.IsHTTPS(r)
 }
 
 func parseCookieHeader(raw string) map[string]string {

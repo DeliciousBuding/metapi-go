@@ -132,6 +132,8 @@ docker run -d --name metapi \
 
 默认仅本机可访问。需要从其他设备访问时，经反向代理配置 TLS，或明确调整端口绑定。示例生成的管理令牌与加密密钥应保存到自己的密码管理器；也可先生成并设置为环境变量，再传给容器。
 
+使用 HTTPS 反代时，请按[反向代理指南](docs/deployment.md#nginx-reverse-proxy)核对容器看到的代理地址和登录请求。宿主机绑定 `127.0.0.1` 时，容器看到的来源仍可能是网桥网关。
+
 命名卷首次挂载继承镜像内属主；改用 bind mount（`./data:/app/data`）需先在宿主机 `chown -R 1001:1001 ./data`。使用仓库 Compose（Docker Compose >= 2.24）：
 
 ```bash

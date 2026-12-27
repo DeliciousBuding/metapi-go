@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -33,14 +32,6 @@ func (db *DB) PoolStats() (sql.DBStats, bool) {
 		return pool.Stats(), true
 	}
 	return sql.DBStats{}, false
-}
-
-// Conn reserves a connection from the pool. The caller must close it after use.
-func (db *DB) Conn(ctx context.Context) (*sql.Conn, error) {
-	if pool := db.pool(); pool != nil {
-		return pool.Conn(ctx)
-	}
-	return nil, errors.New("database connection pool is unavailable")
 }
 
 func (db *DB) queries() boundQueries[*sqlx.DB] { return boundQueries[*sqlx.DB]{db.DB} }

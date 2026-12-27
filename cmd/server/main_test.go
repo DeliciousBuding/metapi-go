@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,72 @@ import (
 	"github.com/deliciousbuding/metapi-go/internal/admintoken"
 	"github.com/deliciousbuding/metapi-go/store"
 )
+
+func TestHealthcheckRejectsRedirectsAndRedactsFailures(t *testing.T) {
+	const secret = "private-fixture"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, "/login", 302)
+		case "/login":
+			w.WriteHeader(200)
+		default:
+			http.Error(w, secret, 503)
+		}
+	}))
+	defer ts.Close()
+	for _, target := range []string{ts.URL + "/redirect", ts.URL + "/error?key=" + secret, "http://[::1/" + secret} {
+		t.Setenv("METAPI_HEALTHCHECK_URL", target)
+		var out bytes.Buffer
+		if code := runHealthcheck(&out); code != 1 || out.Len() == 0 || strings.Contains(out.String(), secret) {
+			t.Errorf("unexpected probe result code=%d, output=%q", code, out.String())
+		}
+	}
+}
+
+func TestHealthcheckUsesIPv6Listener(t *testing.T) {
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 unavailable: %v", err)
+	}
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ready" {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","database":"ok"}`))
+	}))
+	ts.Listener.Close()
+	ts.Listener = l
+	ts.Start()
+	defer ts.Close()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	t.Setenv("METAPI_HEALTHCHECK_URL", "")
+	t.Setenv("METAPI_HEALTHCHECK_PATH", "")
+	t.Setenv("PORT", port)
+	for _, host := range []string{"::1", "[::1]", "::"} {
+		t.Setenv("HOST", host)
+		var out bytes.Buffer
+		if runHealthcheck(&out) != 0 {
+			t.Errorf("healthcheck HOST=%s: %s", host, out.String())
+		}
+	}
+}
+
+func TestDefaultHealthcheckRequiresReadyPayload(t *testing.T) {
+	for _, body := range []string{"<html>login</html>", `{"status":"ok"}`, `{"status":"ok","database":"error"}`, `{"status":"ok","database":"ok"} trailing`} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) }))
+		t.Cleanup(ts.Close)
+		host, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
+		t.Setenv("HOST", host)
+		t.Setenv("PORT", port)
+		t.Setenv("METAPI_HEALTHCHECK_URL", "")
+		t.Setenv("METAPI_HEALTHCHECK_PATH", "")
+		if runHealthcheck(io.Discard) == 0 {
+			t.Fatalf("accepted non-ready body %q", body)
+		}
+	}
+}
 
 func TestRunHealthcheckUsesConfiguredURL(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

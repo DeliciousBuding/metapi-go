@@ -9,8 +9,14 @@ import { useMutation } from '@tanstack/react-query'
 import axios from 'axios'
 
 import { sessionApi } from '@/lib/api/session'
-import { establishAuthentication } from '@/lib/auth-session'
-import { resolveResponseErrorCode } from '@/lib/http-client'
+import {
+  confirmedSessionExpiry,
+  establishAuthentication,
+} from '@/lib/auth-session'
+import {
+  resolveAuthErrorCode,
+  resolveErrorCodeKey,
+} from '@/lib/http-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import type { LoginError, LoginPayload } from './types'
@@ -23,24 +29,19 @@ import type { LoginError, LoginPayload } from './types'
  */
 export function resolveLoginErrorMessageKey(
   status: number,
-  reason: string,
-  errorCode?: string
+  data: unknown
 ): string {
-  const normalized = (reason || '').trim().toLowerCase()
-  if (status === 0) {
-    return 'errors.login.serverUnreachable'
-  }
-  if (status === 403 && errorCode === 'authCrossSiteRejected') {
-    return 'errors.auth.crossSiteRejected'
-  }
-  if (status === 403 && normalized.includes('ip not allowed')) {
-    return 'errors.login.ipNotAllowed'
-  }
-  if (
-    status === 401 ||
-    (status === 403 && normalized.includes('invalid token'))
-  ) {
-    return 'errors.login.invalidToken'
+  if (status === 0) return 'errors.login.serverUnreachable'
+  if (status === 401) return 'errors.login.invalidToken'
+  if (status === 403) {
+    switch (resolveAuthErrorCode(data)) {
+      case 'authInvalidToken':
+        return 'errors.login.invalidToken'
+      case 'authIpBlocked':
+        return 'errors.login.ipNotAllowed'
+      case 'authCrossSiteRejected':
+        return resolveErrorCodeKey(data) ?? 'errors.auth.crossSiteRejected'
+    }
   }
   if (status >= 500) {
     return 'errors.login.serverError'
@@ -61,14 +62,14 @@ export function useLogin() {
     mutationFn: async ({ token }) => {
       try {
         const response = await sessionApi.login(token.trim())
-        const expiresAtMs = Date.parse(response.expiresAt)
-        if (!response.authenticated || !Number.isFinite(expiresAtMs)) {
+        const expiresAtMs = confirmedSessionExpiry(response)
+        if (expiresAtMs === null) {
           throw {
             messageKey: 'errors.login.failed',
             status: 0,
           } as LoginError
         }
-        establishAuthentication(expiresAtMs, localStorage)
+        establishAuthentication(expiresAtMs)
         setSession(expiresAtMs)
         return expiresAtMs
       } catch (error: unknown) {
@@ -77,20 +78,10 @@ export function useLogin() {
         }
         if (axios.isAxiosError(error)) {
           const status = error.response?.status ?? 0
-          const data = error.response?.data
-          const reason =
-            typeof data === 'object' && data !== null
-              ? String(
-                  (data as { message?: unknown; error?: unknown }).message ??
-                    (data as { error?: unknown }).error ??
-                    ''
-                )
-              : ''
           throw {
             messageKey: resolveLoginErrorMessageKey(
               status,
-              reason,
-              resolveResponseErrorCode(data)
+              error.response?.data
             ),
             status,
           } as LoginError

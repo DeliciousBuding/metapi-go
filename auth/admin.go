@@ -44,6 +44,9 @@ import (
 func AdminAuth(sessions *SessionManager) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/auth/") {
+				noStore(w)
+			}
 			// ---- 1. IP allowlist (before every public bypass) ----
 			// The allowlist is the operator's network ACL for the admin
 			// surface; it must also cover the public lifecycle routes
@@ -67,7 +70,13 @@ func AdminAuth(sessions *SessionManager) func(http.Handler) http.Handler {
 			// ---- 3. Session track: HttpOnly cookie → admin_sessions row ----
 			cookieToken := SessionCookieFromRequest(r)
 			if cookieToken != "" {
-				if sess := sessions.Validate(r.Context(), cookieToken); sess != nil {
+				sess, err := sessions.Validate(r.Context(), cookieToken)
+				if err != nil && r.Header.Get("Authorization") == "" {
+					noStore(w)
+					writeJSON(w, http.StatusServiceUnavailable, jsonError("session store unavailable"))
+					return
+				}
+				if sess != nil {
 					ctx := WithAdminAuth(r.Context())
 					// Session hash prefix = stable, non-reversible audit actor.
 					ctx = WithAdminSessionID(ctx, sess.TokenHash[:8])
@@ -148,7 +157,7 @@ func containsDotDotSegment(urlPath string) bool {
 // Machine-readable errorCode values on auth-middleware rejections. Same
 // convention as handler/admin/error_codes.go: stable camelCase, optional and
 // additive — the human-readable "error" stays the display fallback, and the
-// frontend keeps its load-bearing substring match ("invalid token") working.
+// frontend only uses exact legacy messages when there is no code.
 // Registered in docs/api.md "errorCode convention and registry".
 const (
 	// ErrorCodeAuthSessionExpired: a cookie session was presented but is
@@ -157,7 +166,9 @@ const (
 	// ErrorCodeAuthMissingCredential: no Authorization header and no session
 	// cookie (401).
 	ErrorCodeAuthMissingCredential = "authMissingCredential"
-	// ErrorCodeAuthInvalidToken: Bearer master-token mismatch (403).
+	// ErrorCodeAuthCrossSiteRejected: browser write failed origin checks (403).
+	ErrorCodeAuthCrossSiteRejected = "authCrossSiteRejected"
+	// ErrorCodeAuthInvalidToken: login or Bearer master-token mismatch (403).
 	ErrorCodeAuthInvalidToken = "authInvalidToken"
 	// ErrorCodeAuthIPBlocked: client IP not on the admin allowlist (403).
 	ErrorCodeAuthIPBlocked = "authIpBlocked"

@@ -10,10 +10,6 @@ export const systemApi = {
 
   // Monitor embed
   getMonitorHealth: () => request('/api/monitor/health'),
-  // Clears the HttpOnly `meta_monitor_auth` cookie (Path=/monitor-proxy/);
-  // must be called while Bearer auth is still valid.
-  clearMonitorSession: () =>
-    request('/api/monitor/session', { method: 'DELETE' }),
 
   // Models marketplace
   getModelsMarketplace: (options?: {

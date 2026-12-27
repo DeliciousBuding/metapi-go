@@ -298,8 +298,9 @@ func (h *tokenRoutesHandler) routeDecisionRefresh(w http.ResponseWriter, r *http
 	var body struct {
 		RefreshPricingCatalog bool `json:"refreshPricingCatalog"`
 	}
-	// Empty body is allowed; ignore decode errors for {}.
-	_ = decodeJSONRequest(r, &body)
+	if !optionalBodyOK(w, r, &body) {
+		return
+	}
 
 	if h.decisions == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{

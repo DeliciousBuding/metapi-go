@@ -8,7 +8,7 @@ import {
   parseCredentialExport,
   type CredentialExportProfileId,
 } from './credential-export'
-import { request } from './transport'
+import { confirmHeader, request } from './transport'
 import type {
   BackupWebdavExportType,
   BackupWebdavResponse,
@@ -40,17 +40,6 @@ function backupImportBody(data: unknown, magpiePassphrase?: string) {
     return JSON.stringify({ data, passphrase: magpiePassphrase })
   }
   return JSON.stringify(isExternalBackupPayload(data) ? data : { data })
-}
-
-/**
- * Master-token re-confirmation header (#1034). Sensitive endpoints answer
- * `403 reauthRequired` until this header carries the current admin token; the
- * caller collects it from the ReauthDialog and replays the request once.
- */
-function confirmHeader(
-  confirmToken?: string
-): Record<string, string> | undefined {
-  return confirmToken ? { 'X-Admin-Confirm-Token': confirmToken } : undefined
 }
 
 export const settingsApi = {
@@ -178,7 +167,6 @@ export const settingsApi = {
       await request(`/api/downstream-keys/${id}/export?${query}`, {
         headers: confirmHeader(confirmToken),
         skipErrorHandler: true,
-        disableDuplicate: true,
         signal,
       })
     )

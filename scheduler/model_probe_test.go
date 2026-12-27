@@ -246,3 +246,16 @@ func TestRecoveryProbeRecordsMeasuredMember(t *testing.T) {
 		t.Fatalf("status=%s recorded=%+v", status, rec.successCalls)
 	}
 }
+
+func TestModelProbePassCancellationDoesNotCoolDownChannel(t *testing.T) {
+	s := NewModelProbeScheduler(nil, testConfig())
+	rec := &fakeRecorder{}
+	s.SetProbeExecutor(timeoutProbe{})
+	s.SetHealthRecorder(rec)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	got := s.probeOneContext(ctx, ProbeTarget{ChannelID: 42, ModelName: "model"}, 5000)
+	if got != "skipped" || len(rec.failureCalls) != 0 || len(rec.successCalls) != 0 {
+		t.Fatalf("cancelled probe status=%s success=%d failures=%d", got, len(rec.successCalls), len(rec.failureCalls))
+	}
+}

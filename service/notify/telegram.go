@@ -77,34 +77,19 @@ func (c *TelegramChannel) Send(cfg *config.RuntimeSettings, title, message, leve
 
 	req, err := http.NewRequest(http.MethodPost, reqURL, strings.NewReader(string(body)))
 	if err != nil {
-		return fmt.Errorf("telegram request failed: %w", err)
+		return fmt.Errorf("telegram request build failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("telegram request failed: %w", err)
+		if resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return fmt.Errorf("telegram request failed: redirect rejected (cross-origin or invalid target)")
+		}
+		return fmt.Errorf("telegram request failed: %w", notifyTransportError(err))
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("telegram response status %d", resp.StatusCode)
-	}
-
-	respBody, err := readNotifyResponseBody(resp.Body)
-	if err != nil {
-		return fmt.Errorf("telegram response read failed: %w", err)
-	}
-	var payload struct {
-		OK bool `json:"ok"`
-	}
-	if err := json.Unmarshal(respBody, &payload); err == nil && !payload.OK {
-		// Never echo the upstream body: a repointed API base could reflect
-		// arbitrary internal response content into the admin-facing error
-		// (audit M2).
-		return fmt.Errorf("telegram API rejected the message")
-	}
-
-	return nil
+	return checkBotResponse(resp, "telegram")
 }
 
 func buildTelegramText(title, message, level, timeFootnote string) string {

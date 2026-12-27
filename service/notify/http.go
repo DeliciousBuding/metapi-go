@@ -1,6 +1,9 @@
 package notify
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,12 +25,9 @@ func newNotifyHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:   notifyHTTPTimeout,
 		Transport: newNotifyHTTPTransport(),
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("stopped after %d notification redirects", len(via))
-			}
-			return validateNotifyRequestURL(req.URL)
-		},
+		// A redirect can silently turn POST into GET or replay a message
+		// to another recipient. Require the configured destination itself.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
@@ -52,16 +52,67 @@ func doNotifyRequest(req *http.Request) (*http.Response, error) {
 	}
 	resp, err := notifyHTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, notifyTransportError(err)
 	}
 	return resp, nil
+}
+
+// URL errors contain private webhook paths, signatures and query strings.
+// Do not propagate provider-supplied error text to dispatch logs or the UI.
+func notifyTransportError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	return errors.New("notification transport failed")
+}
+
+// Dedicated channels and auto-detected webhooks use the same acknowledgement.
+func checkBotResponse(resp *http.Response, provider string) error {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("%s response status %d", provider, resp.StatusCode)
+	}
+	data, err := readNotifyResponseBody(resp.Body)
+	if err != nil {
+		return fmt.Errorf("%s response read failed: %w", provider, err)
+	}
+	if provider == "webhook" {
+		return nil // Generic webhooks have no response schema.
+	}
+	var ack struct {
+		Code    *int  `json:"code"`
+		ErrCode *int  `json:"errcode"`
+		OK      *bool `json:"ok"`
+	}
+	if err := json.Unmarshal(data, &ack); err != nil {
+		return fmt.Errorf("%s returned invalid JSON", provider)
+	}
+	if provider == "telegram" {
+		if ack.OK == nil || !*ack.OK {
+			return errors.New("telegram API rejected the message")
+		}
+		return nil
+	}
+	code := ack.ErrCode
+	if provider == "feishu" {
+		code = ack.Code
+	}
+	if code == nil {
+		return fmt.Errorf("%s acknowledgement missing status code", provider)
+	}
+	if *code != 0 {
+		return fmt.Errorf("%s webhook error %d", provider, *code)
+	}
+	return nil
 }
 
 func readNotifyResponseBody(body io.Reader) ([]byte, error) {
 	limited := io.LimitReader(body, notifyMaxResponseBodySize+1)
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("incomplete response body")
 	}
 	if len(data) > notifyMaxResponseBodySize {
 		return nil, fmt.Errorf("notification response body exceeds %d bytes", notifyMaxResponseBodySize)

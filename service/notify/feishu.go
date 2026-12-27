@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -46,7 +45,7 @@ func (c *FeishuChannel) Send(cfg *config.RuntimeSettings, title, message, level,
 	}
 	req, err := http.NewRequest(http.MethodPost, cfg.FeishuWebhook, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("feishu request build failed: %w", err)
+		return fmt.Errorf("feishu request build failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := doNotifyRequest(req)
@@ -54,21 +53,7 @@ func (c *FeishuChannel) Send(cfg *config.RuntimeSettings, title, message, level,
 		return fmt.Errorf("feishu request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("feishu response status %d", resp.StatusCode)
-	}
-	var result struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return fmt.Errorf("feishu webhook returned invalid JSON")
-	}
-	if result.Code != 0 {
-		return fmt.Errorf("feishu webhook error %d: %s", result.Code, result.Msg)
-	}
-	return nil
+	return checkBotResponse(resp, "feishu")
 }
 
 // feishuSign computes the Feishu bot signature per the documented custom-bot

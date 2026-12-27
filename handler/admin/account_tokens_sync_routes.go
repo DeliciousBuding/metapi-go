@@ -2,6 +2,8 @@ package admin
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,8 +22,12 @@ func (h *accountTokensHandler) syncAccount(w http.ResponseWriter, r *http.Reques
 	}
 
 	row, err := service.GetAccountWithSiteByID(h.db, accountID)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		writeErrorCode(w, http.StatusNotFound, ErrorCodeAccountNotFound, "account not found")
+		return
+	}
+	if err != nil {
+		writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to load account")
 		return
 	}
 
@@ -38,9 +44,8 @@ func (h *accountTokensHandler) syncAccount(w http.ResponseWriter, r *http.Reques
 
 func (h *accountTokensHandler) syncAll(w http.ResponseWriter, r *http.Request) {
 	var body payloads.AccountTokenSyncAllPayload
-	if err := decodeJSONRequest(r, &body); err != nil {
-		// Empty body is allowed for background mode.
-		body = payloads.AccountTokenSyncAllPayload{}
+	if !optionalBodyOK(w, r, &body) {
+		return
 	}
 
 	wait := body.Wait != nil && *body.Wait
@@ -48,7 +53,11 @@ func (h *accountTokensHandler) syncAll(w http.ResponseWriter, r *http.Request) {
 	cfg := h.cfg
 
 	if wait {
-		summary, results := executeSyncAllAccountTokens(context.Background(), db, cfg)
+		summary, results, err := executeSyncAllAccountTokens(r.Context(), db, cfg)
+		if err != nil {
+			writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "failed to sync accounts")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"summary": summary,
@@ -62,7 +71,10 @@ func (h *accountTokensHandler) syncAll(w http.ResponseWriter, r *http.Request) {
 		Title:     "Sync all account tokens",
 		DedupeKey: "sync-all-account-tokens",
 	}, func() (any, error) {
-		summary, results := executeSyncAllAccountTokens(context.Background(), db, cfg)
+		summary, results, err := executeSyncAllAccountTokens(context.Background(), db, cfg)
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
 			"summary": summary,
 			"results": results,

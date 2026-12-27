@@ -355,8 +355,14 @@ jobs:
       - uses: ./.github/actions/go-toolchain
       - env:
           PGPASSWORD: test
-          PG_TEST_DSN: postgres://postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
-        run: go test -count=1 ./internal/pgtest ./store ./scheduler
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PG_TEST_DSN: postgres://metapi_test@localhost:${{ job.services.postgres.ports['5432'] }}/metapi_test?sslmode=disable
+        run: |
+          psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            -c "CREATE ROLE metapi_test LOGIN NOSUPERUSER CREATEDB PASSWORD 'test'" \
+            -c "CREATE DATABASE metapi_test OWNER metapi_test"
+          go test -race -count=1 ./internal/pgtest ./store ./scheduler
 
   build:
     if: ${{ needs.scope.outputs.backend == 'true' }}

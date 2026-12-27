@@ -139,7 +139,8 @@ sites; this table is the registry and grows deliberately. Constants live in
 | `sameMigrationTarget`   | 400    | `POST /api/settings/database/migrate`          | target resolves to the currently-running database (rejected)   |
 | `authSessionExpired`    | 401    | all admin routes (auth middleware)             | session cookie presented but unknown/expired                   |
 | `authMissingCredential` | 401    | all admin routes (auth middleware)             | no Authorization header and no session cookie                  |
-| `authInvalidToken`      | 403    | all admin routes (auth middleware)             | Bearer master-token mismatch                                   |
+| `authInvalidToken`      | 403    | all admin routes (auth middleware)             | login or Bearer master-token mismatch                          |
+| `authCrossSiteRejected` | 403    | admin and user writes                         | origin check failed. Optional `reason: httpsProxySchemeMismatch` identifies an HTTPS Origin seen by an HTTP backend |
 | `authIpBlocked`         | 403    | all admin routes (auth middleware)             | client IP not on the admin allowlist                           |
 | `authReauthRequired`    | 403    | sensitive admin routes (reauth gate)           | sensitive op needs master-token confirmation (`reauthRequired`) |
 | `invalidSettingsValue` | 400    | `PUT /api/settings/runtime` (apply validation funnel) | settings body carries an invalid field value |
@@ -246,9 +247,24 @@ never echoed back into admin-visible errors. SMTP ports are restricted to
 Site upstreams remain on the operator policy above: private addresses are
 allowed because self-hosted gateways are a supported deployment shape.
 
+## Optional request bodies
+
+Admin actions that accept an omitted JSON body also accept an empty body or
+JSON whitespace. A supplied body must be a single valid non-null value of the
+expected type. Malformed, truncated or duplicate-key input returns 400 before
+work starts. Oversized optional bodies return 413. For account token sync,
+a failure to list accounts returns 500 with `resourceLoadFailed` in wait mode
+or fails the queued task. An empty account list remains a successful result.
+
 ## Browser CORS
 
 Admin routes under `/api/*` are same-origin by default. Set `ADMIN_CORS_ALLOWED_ORIGINS` to a comma-separated list of exact trusted `http(s)` browser origins only when the admin UI is hosted separately. Wildcards, paths, query strings, and fragments are rejected. Proxy routes and health/metrics endpoints retain wildcard CORS.
+
+For browser writes, an HTTPS Origin matching the exact request host and port
+plus `Sec-Fetch-Site: same-origin` can establish a same-origin request even
+when the reverse proxy terminates TLS. A trusted forwarded protocol still
+takes precedence. A same-site or cross-site request requires an explicit
+admin origin exception. User routes never use those exceptions.
 
 ## Trusted Client IPs
 

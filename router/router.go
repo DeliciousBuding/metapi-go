@@ -97,6 +97,16 @@ func New(db *store.DB, cfg *config.Config, webFS embed.FS) chi.Router {
 		// Sensitive operations (backup/key export, token rotation) require the
 		// master token re-presented in X-Admin-Confirm-Token (#1034).
 		r.Use(auth.RequireReauth())
+		// Only validated cookie reads and writes extend the browser session.
+		// Public lifecycle routes, rejected writes and Bearer auth have no actor ID.
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if auth.GetAdminSessionID(r.Context()) != "" {
+					auth.RenewSessionCookie(w, r, sessions.TTL(), cfg.AdminSessionCookieSecure)
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
 		// B1: audit admin write operations.
 		if db != nil {
 			r.Use(admin.AuditMiddleware(db))

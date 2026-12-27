@@ -1,4 +1,5 @@
 import { Info } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { InterfaceControls } from '@/components/layout/components/interface-controls'
@@ -9,6 +10,7 @@ import {
   CardDescription,
   CardHeader,
 } from '@/components/ui/card'
+import { wasSessionCheckUnavailable } from '@/lib/auth-session'
 
 import { LoginForm } from './login-form'
 
@@ -35,7 +37,10 @@ type SignInPageProps = {
 
 export function SignInPage({ redirectTo, noticeReason }: SignInPageProps) {
   const { t } = useTranslation()
-  const noticeReasonKey = NOTICE_REASON_KEY_MAP[noticeReason ?? ''] ?? null
+  const [attempted, setAttempted] = useState(false)
+  const noticeReasonKey = wasSessionCheckUnavailable()
+    ? 'auth.login.sessionCheckUnavailable'
+    : NOTICE_REASON_KEY_MAP[noticeReason ?? '']
 
   return (
     <div className='bg-background relative flex min-h-svh items-center justify-center px-4 pt-16 pb-4'>
@@ -47,7 +52,7 @@ export function SignInPage({ redirectTo, noticeReason }: SignInPageProps) {
           <CardDescription>{t('auth.login.brandTagline')}</CardDescription>
         </CardHeader>
         <CardContent className='grid gap-4'>
-          {noticeReasonKey && (
+          {!attempted && noticeReasonKey && (
             <div
               role='status'
               className='bg-muted/60 text-foreground flex items-start gap-2 rounded-md px-3 py-2.5 text-sm'
@@ -56,7 +61,10 @@ export function SignInPage({ redirectTo, noticeReason }: SignInPageProps) {
               <span>{t(noticeReasonKey)}</span>
             </div>
           )}
-          <LoginForm redirectTo={redirectTo} />
+          <LoginForm
+            redirectTo={redirectTo}
+            onAttempt={() => setAttempted(true)}
+          />
         </CardContent>
       </Card>
       <InterfaceControls className='absolute top-3 right-3 sm:top-4 sm:right-4' />

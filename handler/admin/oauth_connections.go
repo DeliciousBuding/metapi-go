@@ -92,18 +92,8 @@ func (h *oauthHandler) updateProxy(w http.ResponseWriter, r *http.Request) {
 		ProxyURL       *string `json:"proxyUrl"`
 		UseSystemProxy *bool   `json:"useSystemProxy"`
 	}
-	if r.Body != nil && r.Body != http.NoBody {
-		if err := decodeJSONRequest(r, &body); err != nil {
-			if isEmptyJSONBodyError(err) {
-				body = struct {
-					ProxyURL       *string `json:"proxyUrl"`
-					UseSystemProxy *bool   `json:"useSystemProxy"`
-				}{}
-			} else {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"message": "invalid request body"})
-				return
-			}
-		}
+	if !optionalOAuthBodyOK(w, r, &body) {
+		return
 	}
 
 	proxyURL, ok := gateOAuthProxyURL(w, r, body.ProxyURL)
@@ -164,17 +154,8 @@ func (h *oauthHandler) refreshQuotaBatch(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		AccountIDs []int64 `json:"accountIds"`
 	}
-	if r.Body != nil && r.Body != http.NoBody {
-		if err := decodeJSONRequest(r, &body); err != nil {
-			if isEmptyJSONBodyError(err) {
-				body = struct {
-					AccountIDs []int64 `json:"accountIds"`
-				}{}
-			} else {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"message": "invalid request body"})
-				return
-			}
-		}
+	if !optionalOAuthBodyOK(w, r, &body) {
+		return
 	}
 
 	result := oauth.RefreshOauthConnectionQuotaBatch(h.db, body.AccountIDs)

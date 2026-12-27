@@ -3,7 +3,13 @@
 // sign-out side effects (session storage cleared + navigate to /sign-in).
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import {
   afterAll,
@@ -18,22 +24,21 @@ import {
 
 import i18n from '@/i18n/config'
 import { ABOUT_INFO } from '@/lib/about-info'
+import {
+  establishAuthentication,
+  hasValidAuthSession,
+  clearAuthentication,
+} from '@/lib/auth-session'
 
 import { UserMenu } from '../components/user-menu'
 
-const { navigateMock, clearMonitorSessionMock, logoutMock } = vi.hoisted(
-  () => ({
-    navigateMock: vi.fn(),
-    clearMonitorSessionMock: vi.fn().mockResolvedValue(undefined),
-    logoutMock: vi.fn().mockResolvedValue(undefined),
-  })
-)
-
-// user-menu consumes the session logout (#1034) and the monitor-session
-// clearer from the api barrel.
-vi.mock('@/lib/api', () => ({
-  api: { logout: logoutMock, clearMonitorSession: clearMonitorSessionMock },
+const { navigateMock, logoutMock, toastError } = vi.hoisted(() => ({
+  navigateMock: vi.fn(),
+  logoutMock: vi.fn(),
+  toastError: vi.fn(),
 }))
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError } }))
+vi.mock('@/lib/api', () => ({ api: { logout: logoutMock } }))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
@@ -87,8 +92,9 @@ afterAll(() => {
 
 beforeEach(async () => {
   navigateMock.mockReset()
-  clearMonitorSessionMock.mockClear()
-  logoutMock.mockClear()
+  toastError.mockReset()
+  logoutMock.mockReset()
+  clearAuthentication()
   localStorage.clear()
   await i18n.changeLanguage('en')
 })
@@ -125,29 +131,43 @@ describe('user menu', () => {
     expect(docsItem).toHaveAttribute('target', '_blank')
   })
 
-  it('clears the persisted session and navigates to sign-in on sign-out', async () => {
-    localStorage.setItem('auth_token', 'test-token')
-    localStorage.setItem('auth_token_expires_at', String(Date.now() + 60_000))
-
+  it('waits for revocation and clears both in-memory and stored state', async () => {
+    establishAuthentication(Date.now() + 60_000)
+    let finish!: (result: { success: boolean }) => void
+    logoutMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
     await openMenu()
     fireEvent.click(screen.getByRole('menuitem', { name: /Sign out/ }))
-
-    // The HttpOnly monitor cookie is cleared server-side while the Bearer
-    // token is still valid; local storage is cleared afterwards.
-    expect(clearMonitorSessionMock).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem('auth_token')).toBeNull()
-    expect(localStorage.getItem('auth_token_expires_at')).toBeNull()
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/sign-in' })
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(hasValidAuthSession()).toBe(true)
+    finish({ success: true })
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: '/sign-in',
+        replace: true,
+      })
+    )
+    expect(hasValidAuthSession()).toBe(false)
+    expect(localStorage.getItem('metapi_session_meta')).toBeNull()
   })
 
-  it('still signs out when the monitor session cleanup fails', async () => {
-    clearMonitorSessionMock.mockRejectedValueOnce(new Error('network down'))
-    localStorage.setItem('auth_token', 'test-token')
-
-    await openMenu()
-    fireEvent.click(screen.getByRole('menuitem', { name: /Sign out/ }))
-
-    expect(localStorage.getItem('auth_token')).toBeNull()
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/sign-in' })
-  })
+  it.each(['network', 'invalid'])(
+    'keeps sign-out retryable on %s failure',
+    async (kind) => {
+      establishAuthentication(Date.now() + 60_000)
+      if (kind === 'network')
+        logoutMock.mockRejectedValueOnce(new Error('network down'))
+      else logoutMock.mockResolvedValueOnce({ success: 'false' })
+      await openMenu()
+      fireEvent.click(screen.getByRole('menuitem', { name: /Sign out/ }))
+      await waitFor(() => expect(toastError).toHaveBeenCalledOnce())
+      expect(navigateMock).not.toHaveBeenCalled()
+      expect(hasValidAuthSession()).toBe(true)
+      expect(localStorage.getItem('metapi_session_meta')).not.toBeNull()
+    }
+  )
 })

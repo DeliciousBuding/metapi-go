@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/deliciousbuding/metapi-go/config"
@@ -34,7 +33,7 @@ func (c *WecomChannel) Send(cfg *config.RuntimeSettings, title, message, level, 
 	}
 	req, err := http.NewRequest(http.MethodPost, cfg.WecomWebhook, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("wecom request build failed: %w", err)
+		return fmt.Errorf("wecom request build failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := doNotifyRequest(req)
@@ -42,19 +41,5 @@ func (c *WecomChannel) Send(cfg *config.RuntimeSettings, title, message, level, 
 		return fmt.Errorf("wecom request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("wecom response status %d", resp.StatusCode)
-	}
-	var result struct {
-		ErrCode int    `json:"errcode"`
-		ErrMsg  string `json:"errmsg"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return fmt.Errorf("wecom webhook returned invalid JSON")
-	}
-	if result.ErrCode != 0 {
-		return fmt.Errorf("wecom webhook error %d: %s", result.ErrCode, result.ErrMsg)
-	}
-	return nil
+	return checkBotResponse(resp, "wecom")
 }

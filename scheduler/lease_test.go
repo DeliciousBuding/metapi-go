@@ -113,63 +113,43 @@ func TestSchedulerLeasePostgresAdvisoryLock(t *testing.T) {
 	third.Release(context.Background())
 }
 
-func TestSideEffectSchedulersUseClusterLease(t *testing.T) {
-	files := []string{
-		"backup_webdav.go",
-		"balance.go",
-		"channel_recovery.go",
-		"checkin.go",
-		"daily_summary.go",
-		"retention.go", // shared implementation of the retention trio
-		"log_cleanup.go",
-		"model_probe.go",
-		"oauth_refresh.go",
-		"site_announcement.go",
-		"sub2api_refresh.go",
+func TestSchedulerLeasePressureNeverFallsBackToLocal(t *testing.T) {
+	ResetLeasePressureForTest()
+	t.Cleanup(ResetLeasePressureForTest)
+	db := &store.DB{Dialect: store.DialectPostgres}
+	for i := 0; i < 3; i++ {
+		noteLeaseAcquireFailure(errors.New("SQLSTATE 53300"))
 	}
-
-	for _, file := range files {
-		t.Run(file, func(t *testing.T) {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatalf("read %s: %v", file, err)
-			}
-			if !strings.Contains(string(data), "runWithSchedulerLease(") {
-				t.Fatalf("%s does not use runWithSchedulerLease", file)
-			}
-		})
+	if lease, acquired, err := tryAcquireSchedulerLease(t.Context(), db, "pressure"); err == nil || acquired || lease != nil || !strings.Contains(err.Error(), "pressure") {
+		if lease != nil {
+			lease.Release(t.Context())
+		}
+		t.Fatalf("expected deferred acquisition, got acquired=%v err=%v", acquired, err)
+	}
+	leasePressure.mu.Lock()
+	leasePressure.until = time.Now().Add(-time.Second)
+	leasePressure.mu.Unlock()
+	if lease, acquired, err := tryAcquireSchedulerLease(t.Context(), db, "pressure"); err == nil || acquired || lease != nil || !strings.Contains(err.Error(), "advisory lock") {
+		t.Fatalf("expected PostgreSQL retry after backoff, got acquired=%v err=%v", acquired, err)
 	}
 }
 
-func TestSchedulerLeaseTinyPoolUsesLocal(t *testing.T) {
-	ResetLeasePressureForTest()
-	t.Cleanup(ResetLeasePressureForTest)
-
-	// Simulate a postgres dialect DB with MaxOpen=2 using sqlite driver underneath
-	// (pool settings still apply to sql.DB).
-	raw, err := store.Open(store.DialectSQLite, ":memory:", false)
-	if err != nil {
-		t.Fatalf("open: %v", err)
+func TestSchedulerLeasePostgresTinyPoolKeepsClusterExclusion(t *testing.T) {
+	db := openLeaseTestPostgres(t, "tiny-app", 1)
+	other := openLeaseTestPostgres(t, "tiny-observer", 1)
+	lease, acquired, err := tryAcquireSchedulerLease(t.Context(), db, t.Name())
+	if err != nil || !acquired {
+		t.Fatalf("acquire: %v %v", acquired, err)
 	}
-	t.Cleanup(func() { raw.Close() })
-	// Re-label as postgres for lease path; keep MaxOpen=1 (sqlite default).
-	raw.Dialect = store.DialectPostgres
-	raw.DB.DB.SetMaxOpenConns(2)
-	raw.DB.DB.SetMaxIdleConns(1)
-
-	if !shouldUseLocalLease(raw) {
-		t.Fatal("shouldUseLocalLease = false for MaxOpen=2")
+	defer lease.Release(t.Context())
+	if lease.local || advisoryLockFree(t, other, lease.key) {
+		t.Fatal("missing cross-instance exclusion")
 	}
-
-	name := "tiny-pool-" + t.Name()
-	lease, acquired, err := tryAcquireSchedulerLease(context.Background(), raw, name)
-	if err != nil {
-		t.Fatalf("acquire: %v", err)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
 	}
-	if !acquired || lease == nil || !lease.local {
-		t.Fatalf("expected local lease, got acquired=%v local=%v err=%v", acquired, lease != nil && lease.local, err)
-	}
-	lease.Release(context.Background())
 }
 
 func TestIsConnectionBudgetError(t *testing.T) {

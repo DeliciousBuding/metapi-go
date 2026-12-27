@@ -59,10 +59,10 @@ container environment.
 | Variable | Default | Description |
 |:---------|:--------|:------------|
 | `PORT` | `4000` | HTTP listen port. |
-| `HOST` | platform-dependent | Empty = `127.0.0.1` on Windows dev builds (avoids firewall prompts), `0.0.0.0` on server platforms; explicit values always win; the shipped container configs set `0.0.0.0`. |
+| `HOST` | platform-dependent | Empty = `127.0.0.1` on Windows dev builds (avoids firewall prompts), `0.0.0.0` on server platforms; IPv6 addresses with or without brackets are supported. An explicit value takes precedence; the shipped container configs set `0.0.0.0`. |
 | `DATA_DIR` | `./data` | SQLite database and upload storage directory. |
 | `LOG_LEVEL` | `info` | slog threshold: `debug` / `info` / `warn` / `error`. |
-| `METAPI_HEALTHCHECK_URL` / `METAPI_HEALTHCHECK_PATH` | — / `/ready` | Override the container healthcheck target. |
+| `METAPI_HEALTHCHECK_URL` / `METAPI_HEALTHCHECK_PATH` | — / `/ready` | Override the container healthcheck target. The default `/ready` probe checks both status and database. An explicit URL or a different path accepts a direct 2xx response. Redirects are never followed. |
 | `SYSTEM_NAME`, `LOGO`, `FOOTER`, `ABOUT` | brand defaults | Optional site branding; runtime settings in the admin UI override these. |
 | `SERVER_ADDRESS` | empty | Public base URL used when the server has to build an absolute link back to itself (OAuth callbacks, exported key/backup URLs). Empty = derived from the request's `Host`; the scheme is direct TLS, or `X-Forwarded-Proto` when the request arrived from a `TRUSTED_PROXY_CIDRS` peer. `X-Forwarded-Host` is only a fallback (trusted proxy, empty `Host`) — direct clients cannot steer the exported URL. |
 
@@ -123,6 +123,12 @@ through admin settings, so they are pinned to public addresses at dial time:
 loopback, RFC1918, ULA/metadata and `0.0.0.0/8` are refused. `SMTP_PORT` is
 restricted to 25, 465 and 587; set `SMTP_ALLOW_CUSTOM_PORT=true` only when the
 target is trusted and the escape hatch is genuinely needed.
+
+
+With an SMTP username, delivery requires implicit TLS or STARTTLS. Use the
+final webhook URL directly. Webhook redirects are rejected. Telegram,
+Feishu, DingTalk and WeCom must acknowledge delivery in a valid response
+of at most 64 KiB. An HTTP success status alone is insufficient.
 
 ## Proxy behavior
 
@@ -254,9 +260,9 @@ upstream request; …`), since it describes a static misconfiguration.
 | `ADMIN_RATE_LIMIT_RPS` / `ADMIN_RATE_LIMIT_BURST` | `100` / `200` | Admin per-IP token bucket. |
 | `AUTH_RATE_LIMIT_RPS` / `AUTH_RATE_LIMIT_BURST` | `10` / `20` | Stricter per-IP token bucket applied only to `/api/auth/*`, which is the only surface accepting the master token. Values ≤ 0 fall back to the defaults at mount time. |
 | `ADMIN_SESSION_TTL_MINUTES` | `720` | Sliding TTL of the server-side admin UI session minted by `POST /api/auth/login`; floored at 1 minute. |
-| `ADMIN_SESSION_COOKIE_SECURE` | `auto` | `Secure` flag of the `metapi_session` cookie. Accepted values: `true`/`1`/`yes` → always secure, `false`/`0`/`no` → never secure, anything else (including `auto`) → `auto`, which follows the request protocol. |
+| `ADMIN_SESSION_COOKIE_SECURE` | `auto` | `Secure` flag of the `metapi_session` cookie. Accepted values: `true`/`1`/`yes` → always secure, `false`/`0`/`no` → never secure, anything else (including `auto`) → `auto`. Direct TLS, trusted forwarded HTTPS or an accepted HTTPS Origin matching the request host and port sets Secure. The same mode applies to user sessions. |
 | `OAUTH_RATE_LIMIT_RPS` / `OAUTH_RATE_LIMIT_BURST` | `10` / `20` | OAuth per-IP token bucket. |
-| `TRUSTED_PROXY_CIDRS` | empty | Reverse-proxy CIDRs allowed to supply `X-Forwarded-For` / `X-Real-IP`; empty ignores forwarded headers. When the peer is trusted the chain is walked right-to-left and trusted hops are skipped, so a client-supplied left-most value cannot forge identity. The same trusted-peer gate controls whether `X-Forwarded-Proto` may set the `Secure` cookie flag / export scheme and whether `X-Forwarded-Host` may be used as an export-base fallback; direct clients cannot spoof them. List every proxy layer; a layer missing here becomes the resolved client for the traffic behind it and its forwarding headers are ignored. |
+| `TRUSTED_PROXY_CIDRS` | empty | Reverse-proxy CIDRs allowed to supply `X-Forwarded-For` / `X-Real-IP`; empty ignores forwarded headers. When the peer is trusted the chain is walked right-to-left and trusted hops are skipped, so a client-supplied left-most value cannot forge identity. The same trusted-peer gate controls whether `X-Forwarded-Proto` may set the `Secure` cookie flag / export scheme and whether `X-Forwarded-Host` may be used as an export-base fallback; direct clients cannot spoof them. Use the peer seen by the application (often a bridge gateway with Docker). List every controlled proxy layer. A layer missing here becomes the resolved client for the traffic behind it and its forwarding headers are ignored. |
 | `ADMIN_CORS_ALLOWED_ORIGINS` | empty | Exact `http(s)` origins allowed for `/api/*`; empty = same-origin admin UI only (`*` rejected). |
 | `PROMPT_FILTER_ENABLED` | empty | Opt-in pattern filter blocking jailbreak/exfiltration prompts before shared OAuth upstreams; `PROMPT_FILTER_DENY_PATTERNS` extends the seed list. |
 

@@ -1,14 +1,10 @@
 // metapi-go/layout — header user menu.
 //
-// Right-most header control: a ghost icon button (matching the header's
-// language/theme controls) opening a dropdown with the product version,
-// About + documentation links, and sign-out. Sign-out clears the persisted
-// session (localStorage token + monitor cookie) and the in-memory auth
-// store, then lands on the sign-in page. Kept as an independent component
-// so the header chrome and the auth flow never import each other.
+// Clear local state only after the server confirms cookie revocation.
 
 import { Link, useNavigate } from '@tanstack/react-router'
 import { BookOpen, CircleUserRound, Info, LogOut } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -23,23 +19,29 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { ABOUT_INFO } from '@/lib/about-info'
 import { api } from '@/lib/api'
-import { clearAuthSession } from '@/lib/auth-session'
+import { clearAuthentication } from '@/lib/auth-session'
+import { toast } from '@/lib/toast'
 import { useAuthStore } from '@/stores/auth-store'
 
 export function UserMenu() {
   const { t } = useTranslation()
   const navigate = useNavigate()
 
-  const handleSignOut = () => {
-    // Clear the HttpOnly cookies server-side — JS cannot touch them.
-    // logout() revokes the admin session row behind the metapi_session
-    // cookie (#1034); the monitor cleanup keeps the embed honest. Both are
-    // fire-and-forget: a failed cleanup must not block sign-out.
-    void api.logout().catch(() => {})
-    void api.clearMonitorSession().catch(() => {})
-    clearAuthSession()
+  const [signingOut, setSigningOut] = useState(false)
+  async function handleSignOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      const result = await api.logout()
+      if (result?.success !== true) throw new Error('Unconfirmed logout')
+    } catch {
+      setSigningOut(false)
+      toast.error(t('userMenu.signOutFailed'))
+      return
+    }
+    clearAuthentication()
     useAuthStore.getState().auth.reset()
-    navigate({ to: '/sign-in' })
+    await navigate({ to: '/sign-in', replace: true })
   }
 
   return (
@@ -85,7 +87,11 @@ export function UserMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem variant='destructive' onSelect={handleSignOut}>
+          <DropdownMenuItem
+            variant='destructive'
+            disabled={signingOut}
+            onSelect={() => void handleSignOut()}
+          >
             <LogOut />
             {t('userMenu.signOut')}
           </DropdownMenuItem>

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
-func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announcement platform.SiteAnnouncement, seenAt string, result *SiteAnnouncementSyncResult) {
+func persistSiteAnnouncement(ctx context.Context, db *store.DB, site announcementSyncSite, announcement platform.SiteAnnouncement, seenAt string, result *SiteAnnouncementSyncResult) {
 	sourceKey := strings.TrimSpace(announcement.SourceKey)
 	if sourceKey == "" {
 		return
@@ -24,13 +25,13 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 		rawPayload = string(announcement.RawPayload)
 	}
 
-	tx, beginErr := db.Beginx()
+	tx, beginErr := db.BeginTxx(ctx, nil)
 	if beginErr != nil {
 		recordSiteAnnouncementFailure(result, site.ID, site.Name, "begin transaction", beginErr)
 		return
 	}
 	var announcementID int64
-	insertErr := tx.QueryRowx(`
+	insertErr := tx.QueryRowxContext(ctx, `
 				INSERT INTO site_announcements (
 					site_id, platform, source_key, title, content, level, source_url,
 					starts_at, ends_at, upstream_created_at, upstream_updated_at,
@@ -67,7 +68,7 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 		if db.Dialect == store.DialectPostgres {
 			query += " FOR UPDATE"
 		}
-		if err := tx.Get(&previous, query, site.ID, sourceKey); err != nil {
+		if err := tx.GetContext(ctx, &previous, query, site.ID, sourceKey); err != nil {
 			_ = tx.Rollback()
 			recordSiteAnnouncementFailure(result, site.ID, site.Name, "load previous version", err)
 			return
@@ -82,7 +83,7 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 			}
 			firstSeenAt, readAt, dismissedAt = seenAt, nil, nil
 		}
-		updateResult, updateErr := tx.Exec(`
+		updateResult, updateErr := tx.ExecContext(ctx, `
 					UPDATE site_announcements
 					SET platform = ?, title = ?, content = ?, level = ?, source_url = ?,
 					    starts_at = ?, ends_at = ?, upstream_created_at = ?, upstream_updated_at = ?,
@@ -131,7 +132,7 @@ func persistSiteAnnouncement(db *store.DB, site announcementSyncSite, announceme
 
 	title := "Site announcement: " + site.Name
 	message := buildAnnouncementMessage(announcement)
-	if _, eventErr := tx.Exec(`
+	if _, eventErr := tx.ExecContext(ctx, `
 				INSERT INTO events (type, title, message, level, related_id, related_type, created_at, read)
 				VALUES ('site_notice', ?, ?, ?, ?, 'site_announcement', ?, ?)
 			`, title, message, defaultLevel(announcement.Level), announcementID, seenAt, false); eventErr != nil {

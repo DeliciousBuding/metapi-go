@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,13 +45,18 @@ func main() {
 		}
 	}
 
+	// A missing local file is normal in containers. A present but unreadable
+	// or malformed file must not silently select defaults. Parser errors may
+	// quote the original line, so keep the diagnostic free of values.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Error("cannot read or parse .env; check permissions and syntax")
+		os.Exit(1)
+	}
+
 	// ---- Healthcheck subcommand (for Docker HEALTHCHECK without curl) ----
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(runHealthcheck(os.Stderr))
 	}
-
-	// ---- 0. Load.env file (silently skip if not found) ----
-	_ = godotenv.Load()
 
 	// Build env map from os.Environ()
 	env := environMap()
@@ -248,37 +252,54 @@ const healthcheckTimeout = 3 * time.Second
 // code. Every failure writes its reason to out for the container health log.
 func runHealthcheck(out io.Writer) int {
 	target := os.Getenv("METAPI_HEALTHCHECK_URL")
+	checkReady := false
 	if target == "" {
-		port := os.Getenv("PORT")
-		if port == "" {
-			port = "4000"
-		}
 		path := os.Getenv("METAPI_HEALTHCHECK_PATH")
 		if path == "" {
 			path = "/ready"
 		}
-		target = "http://127.0.0.1:" + port + path
+		if !strings.HasPrefix(path, "/") {
+			fmt.Fprintln(out, "healthcheck: path must begin with /")
+			return 1
+		}
+		target = "http://" + config.HealthcheckAddress(environMap()) + path
+		checkReady = path == "/ready"
 	}
 
-	client := http.Client{Timeout: healthcheckTimeout, Transport: httpclient.SharedTransport()}
+	client := http.Client{
+		Timeout:       healthcheckTimeout,
+		Transport:     httpclient.SharedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	resp, err := client.Get(target)
 	if err != nil {
-		// Report the cause without the URL: a custom METAPI_HEALTHCHECK_URL
-		// may carry credentials that must not reach the health log.
-		cause := err
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			cause = urlErr.Err
+		reason := "request failed"
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "request deadline exceeded"
 		}
-		fmt.Fprintf(out, "healthcheck: request failed: %v\n", cause)
+		fmt.Fprintf(out, "healthcheck: %s\n", reason)
 		return 1
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if success && !checkReady {
 		return 0
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	fmt.Fprintf(out, "healthcheck: unexpected status %s: %s\n", resp.Status, bytes.TrimSpace(body))
+	// Only report the known readiness fields. Custom targets may return
+	// credentials in their body, status text, redirect location or URL.
+	var state app.HealthStatus
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 513))
+	if err == nil && len(body) <= 512 && json.Unmarshal(body, &state) == nil {
+		if success && state.Status == "ok" && state.Database == "ok" {
+			return 0
+		}
+		if (state.Status == "degraded" || state.Status == "draining") && (state.Database == "ok" || state.Database == "error") {
+			detail, _ := json.Marshal(state)
+			fmt.Fprintf(out, "healthcheck: HTTP %d: %s\n", resp.StatusCode, detail)
+			return 1
+		}
+	}
+	fmt.Fprintf(out, "healthcheck: unexpected response (HTTP %d)\n", resp.StatusCode)
 	return 1
 }
 

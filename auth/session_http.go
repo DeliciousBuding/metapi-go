@@ -10,26 +10,23 @@ import (
 )
 
 // SessionCookieName is the admin session cookie. HttpOnly + SameSite=Strict
-// are always set; Secure follows cookieSecure().
+// are always set; Secure follows CookieSecure().
 const SessionCookieName = "metapi_session"
 
-// cookieSecure resolves the Secure flag for the request. mode: "true" always,
+// CookieSecure resolves the Secure flag for the request. mode: "true" always,
 // "false" never, anything else (default "auto") follows the request protocol
 // so local plain-HTTP dev keeps working while HTTPS stays protected.
 //
-// X-Forwarded-Proto is honored only when router.TrustedRealIP marked the
-// request as arriving through a configured trusted proxy. A direct client can
-// send the header itself, and believing it would both force Secure cookies
-// over plain HTTP and let a spoofed "http" weaken an HTTPS deployment
-// (audit L26).
-func cookieSecure(r *http.Request, mode string) bool {
+// An admitted same-host HTTPS Origin can only strengthen the cookie.
+// It never changes client IP, proxy trust or URLs derived from the request.
+func CookieSecure(r *http.Request, mode string) bool {
 	switch mode {
 	case "true":
 		return true
 	case "false":
 		return false
 	default: // "auto"
-		return trustedproxy.IsHTTPS(r)
+		return trustedproxy.IsHTTPS(r) || isHTTPSOrigin(r.Header.Get("Origin"), r)
 	}
 }
 
@@ -44,9 +41,26 @@ func SetSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string, t
 		MaxAge:   int(ttl.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   cookieSecure(r, secureMode),
+		Secure:   CookieSecure(r, secureMode),
 	}
 	http.SetCookie(w, cookie)
+}
+
+// RenewSessionCookie mirrors a server-confirmed slide. GET often has no
+// Origin behind TLS termination. Never downgrade an existing Secure cookie
+// when the public scheme cannot be determined. A plain HTTP browser may
+// ignore that renewal; the original cookie remains valid until its deadline.
+func RenewSessionCookie(w http.ResponseWriter, r *http.Request, ttl time.Duration, secureMode string) {
+	raw := SessionCookieFromRequest(r)
+	if raw == "" || ttl <= 0 {
+		return
+	}
+	if secureMode != "false" && !CookieSecure(r, secureMode) &&
+		trustedproxy.ForwardedProto(r) == "" && r.Header.Get("Origin") == "" {
+		secureMode = "true"
+	}
+	noStore(w)
+	SetSessionCookie(w, r, raw, ttl, secureMode)
 }
 
 // ClearSessionCookie expires the session cookie. Same Path/SameSite/Secure
@@ -59,7 +73,7 @@ func ClearSessionCookie(w http.ResponseWriter, r *http.Request, secureMode strin
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   cookieSecure(r, secureMode),
+		Secure:   CookieSecure(r, secureMode),
 	}
 	http.SetCookie(w, cookie)
 }
