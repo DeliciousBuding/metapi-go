@@ -100,62 +100,21 @@ func TestAnyRouterAdapter_InheritsNewApiMethods(t *testing.T) {
 			t.Errorf("GetUserGroups should return ['default'], got %v", groups)
 		}
 	}
-
-	assertAnyRouterTokenManagementUnsupported(t, a)
 }
 
-func TestAnyRouterAdapter_TokenManagementDoesNotCallNewApiEndpoints(t *testing.T) {
-	a := &AnyRouterAdapter{
-		NewApiAdapter: &NewApiAdapter{BaseAdapter: NewBaseAdapter("anyrouter")},
-	}
-
-	calls := 0
+func TestAnyRouterAdapterListsNewAPIKeys(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		http.Error(w, "unexpected upstream call", http.StatusInternalServerError)
+		if r.URL.Path != "/api/token/" || r.Header.Get("Authorization") != "Bearer nap_fixture" {
+			t.Errorf("unexpected key lookup %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"total":1,"items":[{"id":7,"status":1,"key":"sk-fixture"}]}}`))
 	}))
 	defer server.Close()
-
-	assertAnyRouterTokenManagementUnsupported(t, a, server.URL)
-	if calls != 0 {
-		t.Fatalf("upstream calls = %d, want 0", calls)
-	}
-}
-
-func assertAnyRouterTokenManagementUnsupported(t *testing.T, a *AnyRouterAdapter, urls ...string) {
-	t.Helper()
-	ctx := context.Background()
-	baseURL := unreachableBaseURL(t)
-	if len(urls) > 0 {
-		baseURL = urls[0]
-	}
-
-	token, err := a.GetAPIToken(ctx, baseURL, "token", nil, nil)
-	if err != nil {
-		t.Fatalf("GetAPIToken error: %v", err)
-	}
-	if token != nil {
-		t.Fatalf("GetAPIToken = %v, want nil", *token)
-	}
-
-	tokens, err := a.GetAPITokens(ctx, baseURL, "token", nil, nil)
-	if err != nil {
-		t.Fatalf("GetAPITokens error: %v", err)
-	}
-	if len(tokens) != 0 {
-		t.Fatalf("GetAPITokens = %#v, want empty", tokens)
-	}
-
-	created, err := a.CreateAPIToken(ctx, baseURL, "token", nil, nil, nil)
-	if err != nil {
-		t.Fatalf("CreateAPIToken error: %v", err)
-	}
-	if created {
-		t.Fatal("CreateAPIToken = true, want false")
-	}
-
-	if err := a.DeleteAPIToken(ctx, baseURL, "token", "test-key", nil, nil); err != nil {
-		t.Fatalf("DeleteAPIToken error: %v", err)
+	key, err := GetAdapter("anyrouter").GetAPIToken(t.Context(), server.URL, "nap_fixture", nil, nil)
+	if err != nil || key == nil || *key != "sk-fixture" {
+		t.Fatalf("missing New API key, err=%v", err)
 	}
 }
 

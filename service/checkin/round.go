@@ -32,52 +32,21 @@ func CheckinAll(cfg *config.Config, db *store.DB, accountIDs []int64, scheduleMo
 	return CheckinAllContext(context.Background(), cfg, db, accountIDs, scheduleMode)
 }
 
-// CheckinAllContext is CheckinAll with a caller-supplied context. The same-site
-// pacing wait between two accounts of one site is the only place a round blocks
-// without an upstream in flight, so it is where a cancellation has to land: a
-// finished ctx stops the round there instead of paying the pacing delay plus the
-// next upstream call for every remaining account. CheckinAll keeps its signature
-// (and its context.Background() behaviour) for the callers that have no ctx to
-// hand yet.
-//
-// A per-account checkin still derives its own budget inside CheckinAccount,
-// which has no ctx-taking variant: cancelling the round therefore stops the next
-// account, while the in-flight one finishes inside its own checkinTimeout.
+// CheckinAllContext returns nil on a failed account query and an empty slice
+// when the query succeeds with no eligible accounts. Cancellation stops both
+// same-site pacing and upstream requests already in flight.
 func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, accountIDs []int64, scheduleMode string) []CheckinAllResult {
-	query := `SELECT a.id AS "accounts.id", a.site_id AS "accounts.site_id", a.username AS "accounts.username",
-		a.access_token AS "accounts.access_token", a.balance AS "accounts.balance",
-		a.balance_used AS "accounts.balance_used", a.quota AS "accounts.quota",
-		a.status AS "accounts.status", a.checkin_enabled AS "accounts.checkin_enabled",
-		a.last_checkin_at AS "accounts.last_checkin_at", a.extra_config AS "accounts.extra_config",
-		s.id AS "sites.id", s.name AS "sites.name", s.url AS "sites.url",
-		s.platform AS "sites.platform", s.status AS "sites.status"
+	query := `SELECT a.id, a.site_id, a.username, s.name AS site_name
 		FROM accounts a INNER JOIN sites s ON a.site_id = s.id
-		WHERE a.checkin_enabled = TRUE AND a.status = 'active'`
-
+		WHERE a.checkin_enabled = TRUE AND a.status = 'active'
+		ORDER BY a.site_id, a.id`
 	var rows []struct {
-		Accounts struct {
-			ID             int64   `db:"id"`
-			SiteID         int64   `db:"site_id"`
-			Username       *string `db:"username"`
-			AccessToken    string  `db:"access_token"`
-			Balance        float64 `db:"balance"`
-			BalanceUsed    float64 `db:"balance_used"`
-			Quota          float64 `db:"quota"`
-			Status         string  `db:"status"`
-			CheckinEnabled bool    `db:"checkin_enabled"`
-			LastCheckinAt  *string `db:"last_checkin_at"`
-			ExtraConfig    *string `db:"extra_config"`
-		} `db:"accounts"`
-		Sites struct {
-			ID       int64  `db:"id"`
-			Name     string `db:"name"`
-			URL      string `db:"url"`
-			Platform string `db:"platform"`
-			Status   string `db:"status"`
-		} `db:"sites"`
+		ID       int64   `db:"id"`
+		SiteID   int64   `db:"site_id"`
+		Username *string `db:"username"`
+		SiteName string  `db:"site_name"`
 	}
-
-	if err := db.Select(&rows, query); err != nil {
+	if err := db.SelectContext(ctx, &rows, query); err != nil {
 		slog.Error("CheckinAll: failed to query accounts", "error", err)
 		return nil
 	}
@@ -93,14 +62,14 @@ func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, ac
 	// Group by siteId
 	grouped := make(map[int64][]int)
 	for i, row := range rows {
-		if len(scopedIDs) > 0 && !scopedIDs[row.Accounts.ID] {
+		if len(scopedIDs) > 0 && !scopedIDs[row.ID] {
 			continue
 		}
-		siteID := row.Sites.ID
+		siteID := row.SiteID
 		grouped[siteID] = append(grouped[siteID], i)
 	}
 
-	var results []CheckinAllResult
+	results := make([]CheckinAllResult, 0, len(rows))
 	var mu sync.Mutex
 
 	// Different sites: parallel. Same site: serial.
@@ -124,22 +93,28 @@ func CheckinAllContext(ctx context.Context, cfg *config.Config, db *store.DB, ac
 					}
 				}
 				row := rows[idx]
-				result := CheckinAccount(cfg, db, row.Accounts.ID, &CheckinOptions{
+				if ctx.Err() != nil {
+					return
+				}
+				result := CheckinAccountContext(ctx, cfg, db, row.ID, &CheckinOptions{
 					SkipEvent:        true,
 					SkipNotification: true,
 					ScheduleMode:     scheduleMode,
 				})
 
+				if ctx.Err() != nil && !result.Success {
+					return
+				}
 				username := ""
-				if row.Accounts.Username != nil {
-					username = *row.Accounts.Username
+				if row.Username != nil {
+					username = *row.Username
 				}
 
 				mu.Lock()
 				results = append(results, CheckinAllResult{
-					AccountID: row.Accounts.ID,
+					AccountID: row.ID,
 					Username:  username,
-					Site:      row.Sites.Name,
+					Site:      row.SiteName,
 					Result:    result,
 				})
 				mu.Unlock()

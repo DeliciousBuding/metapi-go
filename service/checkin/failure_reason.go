@@ -23,6 +23,7 @@ const (
 type FailureReasonCode string
 
 const (
+	CodeCheckinUnconfirmed      FailureReasonCode = "checkin_unconfirmed"
 	CodeSiteDisabled            FailureReasonCode = "site_disabled"
 	CodeCheckinNotSupported     FailureReasonCode = "checkin_not_supported"
 	CodeManualTurnstileRequired FailureReasonCode = "manual_turnstile_required"
@@ -58,6 +59,14 @@ func ClassifyFailureReason(input ClassifyFailureInput) FailureReason {
 	text := strings.ToLower(rawMessage)
 	status := strings.ToLower(input.Status)
 	httpStatus := input.HTTPStatus
+
+	if strings.HasPrefix(text, platform.CheckinUnconfirmed) {
+		return FailureReason{
+			Code: CodeCheckinUnconfirmed, Category: CategoryState,
+			Title: "Check-in not confirmed", ActionHint: "Check today's record before retrying",
+			DetailHint: "The request was sent but the site did not confirm today's check-in. Automatic resubmission stopped.",
+		}
+	}
 
 	// Priority 1: Site disabled
 	if status == "skipped" && includesAny(text, []string{"site disabled"}) {

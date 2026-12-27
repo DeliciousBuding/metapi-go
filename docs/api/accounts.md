@@ -80,6 +80,11 @@ not mint another token on every login. If the exchange cannot complete, binding
 fails rather than storing a session that will soon expire. A relay API key is a
 separate credential.
 
+AnyRouter uses this same exchange. Its login and password verification use
+the site's advertised password encryption key when required. Interactive
+verification requires manual PAT import. A successful login enables scheduled
+check-in and records the upstream user ID when supplied.
+
 **Body**: `{ "siteId": 3, "username": "me@example.com", "password": "..." }` — `siteId`/`username`/`password` are required; unsupported platforms are 400, failed logins are 401 with the platform message.
 **Response** (200, current New API example): `{ "success": true, "account": { "id": 12, "siteId": 3, "username": "me@example.com", "accessToken": "nap_...", "apiToken": null, "balance": 9.5, "status": "active", "isPinned": false, "sortOrder": 1, "checkinEnabled": true, "extraConfig": "{}", "createdAt": "...", "updatedAt": "..." }, "apiTokenFound": false, "tokenCount": 1, "reusedAccount": false }`
 
@@ -87,7 +92,14 @@ separate credential.
 
 Verify an access token against the site (token type, models, user info, balance) without saving it.
 
-**Body**: `{ "siteId": 3, "accessToken": "sk-...", "platformUserId": 123, "credentialMode": "session" }` — `accessToken` is required.
+For New API and AnyRouter, paste a dashboard personal access token
+(`nap_…`) in session mode. Verification uses `profile:read` and checks a
+supplied user ID against the profile. Daily check-in additionally needs
+`wallet:read` and `wallet:write`. Relay key inventory and reveal are
+separate permissions checked by token sync after binding. For these PATs,
+`apiTokenFound: false` during verification does not describe the key inventory.
+
+**Body**: `{ "siteId": 3, "accessToken": "nap_...", "platformUserId": 123, "credentialMode": "session" }` — `accessToken` is required.
 **Response**: `{ success, tokenType, modelCount, models, userInfo, balance, apiToken, apiTokenFound }` — 400 `token verification failed` when the token type is unknown.
 
 ### POST /api/accounts/batch, POST /api/accounts/health/refresh

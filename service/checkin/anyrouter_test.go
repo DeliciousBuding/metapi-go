@@ -30,6 +30,10 @@ func TestCheckinAccount_AnyRouterUsesPlatformAdapter(t *testing.T) {
 				},
 			})
 		case "/api/user/checkin":
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"stats": map[string]bool{"checked_in_today": checkinCalls > 0}}})
+				return
+			}
 			checkinCalls++
 			if got := r.Header.Get("New-API-User"); got != "42" {
 				t.Fatalf("New-API-User header = %q, want discovered user id 42", got)
@@ -114,6 +118,10 @@ func TestCheckinAccount_UsesSiteCustomHeaders(t *testing.T) {
 				},
 			})
 		case "/api/user/checkin":
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"stats": map[string]bool{"checked_in_today": checkinHeaderSeen}}})
+				return
+			}
 			if r.Header.Get("X-Metapi-Site") == "site-header" {
 				checkinHeaderSeen = true
 			}
@@ -346,4 +354,40 @@ func insertAnyRouterAccount(t *testing.T, db *store.DB, siteID int64, now string
 		t.Fatalf("account LastInsertId: %v", err)
 	}
 	return id
+}
+
+func TestCheckinUnconfirmedDoesNotReplayOrAdvanceAccount(t *testing.T) {
+	db := openCheckinEdgeTestDB(t)
+	posts, gets := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/user/self":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":42,"username":"demo"}}`))
+		case "GET /api/user/checkin":
+			gets++
+			_, _ = w.Write([]byte(`{"success":true,"data":{"stats":{"checked_in_today":false}}}`))
+		case "POST /api/user/checkin":
+			posts++
+			http.Error(w, `{"success":false,"message":"already checked in"}`, http.StatusBadGateway)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	site := insertEdgeSite(t, db, srv.URL, "anyrouter")
+	id := insertEdgeAccount(t, db, site, "nap_demo", buildEdgeExtraConfig(t, 42, "", ""))
+	result := CheckinAccount(&config.Config{}, db, id, &CheckinOptions{ScheduleMode: "cron", SkipNotification: true, SkipEvent: true})
+	if result.Success || result.Status != CheckinFailed || posts != 1 || gets != 2 || result.Reward != "" {
+		t.Fatalf("result=%+v requests=%d/%d", result, gets, posts)
+	}
+	var last *string
+	var reason string
+	if err := db.QueryRow("SELECT a.last_checkin_at,l.failure_reason FROM accounts a JOIN checkin_logs l ON l.account_id=a.id WHERE a.id=?", id).Scan(&last, &reason); err != nil {
+		t.Fatal(err)
+	}
+	var stored FailureReason
+	if err := json.Unmarshal([]byte(reason), &stored); err != nil || stored.Code != CodeCheckinUnconfirmed || last != nil {
+		t.Fatalf("stored=%+v last=%v err=%v", stored, last, err)
+	}
 }

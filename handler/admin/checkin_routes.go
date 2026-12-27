@@ -38,6 +38,10 @@ type checkinHandler struct {
 // result rather than a half-written one.
 func (h *checkinHandler) triggerAll(w http.ResponseWriter, r *http.Request) {
 	results := checkinservice.CheckinAllContext(r.Context(), h.cfg, h.db, nil, "manual")
+	if results == nil {
+		writeErrorWithRequest(w, r, http.StatusInternalServerError, "failed to load check-in accounts")
+		return
+	}
 	summary := summarizeCheckinResults(results)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": summary.Failed == 0,
@@ -56,7 +60,7 @@ func (h *checkinHandler) triggerOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := checkinservice.CheckinAccount(h.cfg, h.db, id, &checkinservice.CheckinOptions{
+	result := checkinservice.CheckinAccountContext(r.Context(), h.cfg, h.db, id, &checkinservice.CheckinOptions{
 		ScheduleMode: "manual",
 	})
 	if result.Message == "account not found" {

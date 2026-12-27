@@ -17,15 +17,22 @@ func (n *NewApiAdapter) Login(ctx context.Context, baseURL, username, password s
 // The fresh browser login must succeed first; the upstream token listing then
 // proves ownership, validity and sufficient grant before the PAT is reused.
 func (n *NewApiAdapter) LoginWithExistingCredential(ctx context.Context, baseURL, username, password string, platformUserId *int, proxy *ProxyConfig, existing string) (*LoginResult, error) {
-	answer, err := fetchLoginResponse(ctx, baseURL, username, password, proxy)
+	answer, err := n.passwordLogin(ctx, baseURL, username, password, proxy)
 	if err != nil {
 		return &LoginResult{Success: false, Message: err.Error()}, nil
+	}
+	if code, _ := getString(answer.Parsed, "code"); answer.Status == http.StatusConflict && code == "AUTH_SESSION_LIMIT" {
+		return &LoginResult{Message: "New API session limit reached; sign out of unused sessions or import a dashboard PAT"}, nil
 	}
 	data, _ := getMap(answer.Parsed, "data")
 	if required, _ := getBool(data, "require_verification"); required {
 		return &LoginResult{Success: false, Message: "New API login requires MFA/interactive verification; " + newAPIManualPATImport}, nil
 	}
 	result, bodyToken := answer.sessionLoginResult(username, data)
+	if result.Success {
+		user, _ := getMap(data, "user")
+		result.PlatformUserID = getIntPtr(user, "id")
+	}
 
 	// v1 omits top-level success and returns a dashboard session JWT that expires
 	// after minutes. Persisting it makes account binding look successful, then
@@ -45,46 +52,12 @@ func (n *NewApiAdapter) LoginWithExistingCredential(ctx context.Context, baseURL
 			result.AccessToken = durableToken
 		}
 	}
-	if !result.Success && newAPIV1InvalidParametersMessage(result.Message) {
-		if encrypted, probeErr := newAPIV1PasswordEncryptionRequired(ctx, baseURL, proxy); probeErr == nil && encrypted {
+	if !result.Success && n.PlatformName() != "anyrouter" && newAPIV1InvalidParametersMessage(result.Message) {
+		if key, probeErr := newAPIPasswordKey(ctx, baseURL, proxy); probeErr == nil && key != nil {
 			return &LoginResult{Success: false, Message: "New API login requires encrypted-password verification; " + newAPIManualPATImport}, nil
 		}
 	}
 	return result, nil
-}
-
-// newAPIV1PasswordEncryptionRequired distinguishes New API's browser-only
-// encrypted-password login from a plaintext-capable legacy server. It is only
-// consulted after an "invalid parameters" login response, so healthy logins do
-// not pay an extra request. When the upstream advertises encryption, Login
-// reports the unsupported variant and directs the operator to the durable PAT
-// path instead of presenting a generic parameter error. A missing endpoint or
-// malformed policy keeps the original failure message.
-func newAPIV1PasswordEncryptionRequired(ctx context.Context, baseURL string, proxy *ProxyConfig) (bool, error) {
-	headers := map[string]string{
-		"X-Requested-With": "XMLHttpRequest",
-		"User-Agent":       DefaultBrowserUserAgent,
-	}
-	answer, err := fetchLoginSessionResponse(ctx, baseURL+"/api/user/login/encryption-key", http.MethodGet, nil, headers, proxy)
-	if err != nil {
-		return false, err
-	}
-	if answer.Status == http.StatusNotFound || answer.Status == http.StatusMethodNotAllowed || answer.Parsed == nil {
-		return false, nil
-	}
-	if answer.Status < 200 || answer.Status >= 300 {
-		return false, nil
-	}
-	success, _ := getBool(answer.Parsed, "success")
-	if !success {
-		return false, nil
-	}
-	data, _ := getMap(answer.Parsed, "data")
-	enabled, ok := getBool(data, "enabled")
-	if !ok {
-		return false, nil
-	}
-	return enabled, nil
 }
 
 func newAPIV1InvalidParametersMessage(message string) bool {

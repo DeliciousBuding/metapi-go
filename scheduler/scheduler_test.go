@@ -656,6 +656,7 @@ func TestCountResults(t *testing.T) {
 			},
 			wantSuccess: 2, wantFailed: 1,
 		},
+		{name: "skipped", results: []checkin.CheckinAllResult{{Result: checkin.CheckinResult{Success: true, Status: checkin.CheckinSkipped, Skipped: true}}}, wantSuccess: 0, wantFailed: 0},
 		{name: "empty", results: nil, wantSuccess: 0, wantFailed: 0},
 	}
 	for _, tc := range tests {

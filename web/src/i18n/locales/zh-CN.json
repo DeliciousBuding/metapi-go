@@ -3128,8 +3128,8 @@
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
-        "accessTokenPlaceholder": "粘贴站点的 Session Token 或 Cookie",
-        "accessTokenHint": "留空（编辑时）表示保持原有凭证",
+        "accessTokenPlaceholder": "粘贴面板访问令牌或 Cookie",
+        "accessTokenHint": "New API 和 AnyRouter 可填个人访问令牌（nap_…）。编辑时留空可保留原凭证。",
         "platformUserId": "用户 ID（可选）",
         "platformUserIdPlaceholder": "部分站点需要",
         "refreshToken": "Refresh Token（Sub2API 可选）",
@@ -3834,6 +3834,11 @@
             "title": "今日已签到",
             "action": "无需操作",
             "detail": "该账号今日已签到，重复请求会被拒绝或跳过。"
+          },
+          "checkin_unconfirmed": {
+            "title": "签到待确认",
+            "action": "先核对站点今日签到记录",
+            "detail": "已发出签到请求，站点尚未确认今日签到。本轮已停止自动重试。"
           },
           "network_timeout": {
             "title": "请求超时",

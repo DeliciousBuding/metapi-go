@@ -3128,8 +3128,8 @@
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
-        "accessTokenPlaceholder": "Paste the site's Session Token or Cookie",
-        "accessTokenHint": "Leave empty (on edit) to keep the existing credential",
+        "accessTokenPlaceholder": "Paste a dashboard access token or cookie",
+        "accessTokenHint": "For New API and AnyRouter, use a personal access token (nap_…). Leave blank when editing to keep the existing credential.",
         "platformUserId": "User ID (optional)",
         "platformUserIdPlaceholder": "Required by some sites",
         "refreshToken": "Refresh Token (Sub2API optional)",
@@ -3834,6 +3834,11 @@
             "title": "Already checked in today",
             "action": "Nothing to do",
             "detail": "This account already checked in today; repeated requests are rejected or skipped."
+          },
+          "checkin_unconfirmed": {
+            "title": "Check-in not confirmed",
+            "action": "Check today's record before retrying",
+            "detail": "The request was sent but the site did not confirm today's check-in. Automatic retries stopped for this run."
           },
           "network_timeout": {
             "title": "Request timed out",

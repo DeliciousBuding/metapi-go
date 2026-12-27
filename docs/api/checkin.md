@@ -6,11 +6,20 @@
 
 ### POST /api/checkin/trigger
 
-Trigger manual checkin for all accounts.
+Trigger manual check-in for enabled, active accounts. A failed account query returns HTTP 500. An empty result means the query succeeded with no eligible accounts.
 
 ### POST /api/checkin/trigger/{id}
 
-Trigger manual checkin for a single account.
+Trigger manual check-in for a single account.
+
+AnyRouter and New API accounts with a scoped dashboard PAT use
+`GET /api/user/self` to verify the account, then `GET /api/user/checkin` to
+read the site's `data.stats.checked_in_today` flag. An existing record skips
+the POST. Only an explicit false permits a submission. Metapi checks the
+status again even if the POST response was lost. Login alone never confirms
+a check-in. A failed confirmation is recorded as `failed` with reason
+`checkin_unconfirmed`. Check today's record at the site before retrying.
+Relay API keys cannot check in.
 
 ### GET /api/checkin/logs
 

@@ -98,10 +98,11 @@ type BalanceInfo struct {
 
 // LoginResult is the outcome of a login attempt.
 type LoginResult struct {
-	Success     bool
-	AccessToken string
-	Username    string
-	Message     string
+	PlatformUserID *int
+	Success        bool
+	AccessToken    string
+	Username       string
+	Message        string
 }
 
 // UserInfo holds the authenticated user's profile.
@@ -114,11 +115,12 @@ type UserInfo struct {
 
 // TokenVerifyResult reports the result of token verification.
 type TokenVerifyResult struct {
-	TokenType string // "session", "apikey", "unknown"
-	UserInfo  *UserInfo
-	Balance   *BalanceInfo
-	APIToken  string // first discovered API key (optional)
-	Models    []string
+	PlatformUserID *int
+	TokenType      string // "session", "apikey", "unknown"
+	UserInfo       *UserInfo
+	Balance        *BalanceInfo
+	APIToken       string // first discovered API key (optional)
+	Models         []string
 }
 
 // UpstreamTokenListPageLimit is the per-endpoint page size every adapter uses

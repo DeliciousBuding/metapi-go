@@ -92,10 +92,11 @@ func ExplainRefreshFailure(err error) string {
 // RefreshBalance refreshes the balance for a single account.
 // Mirrors TS refreshBalance().
 func RefreshBalance(cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
-	return refreshBalance(context.Background(), cfg, db, accountID)
+	return RefreshBalanceContext(context.Background(), cfg, db, accountID)
 }
 
-func refreshBalance(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
+// RefreshBalanceContext lets scheduled jobs cancel upstream balance calls.
+func RefreshBalanceContext(ctx context.Context, cfg *config.Config, db *store.DB, accountID int64) (*BalanceResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -279,7 +280,7 @@ func RefreshAllBalancesContext(ctx context.Context, cfg *config.Config, db *stor
 	for range min(8, len(ids)) {
 		wg.Go(func() {
 			for i := range jobs {
-				result, err := refreshBalance(ctx, cfg, db, ids[i])
+				result, err := RefreshBalanceContext(ctx, cfg, db, ids[i])
 				if err == nil && result != nil {
 					value := result.Balance
 					results[i].Balance = &value

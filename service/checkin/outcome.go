@@ -1,6 +1,7 @@
 package checkin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -60,7 +61,7 @@ func skipIneligibleAccount(db *store.DB, aws *service.AccountWithSite, options *
 	return &CheckinResult{Success: true, Status: CheckinSkipped, Skipped: true, Reason: reason, Message: message}
 }
 
-func recordCheckinResult(cfg *config.Config, db *store.DB, aws *service.AccountWithSite, options *CheckinOptions, result *platform.CheckinResult, guessedPlatformUserID int64) CheckinResult {
+func recordCheckinResult(ctx context.Context, cfg *config.Config, db *store.DB, aws *service.AccountWithSite, options *CheckinOptions, result *platform.CheckinResult, guessedPlatformUserID int64) CheckinResult {
 	account, site := &aws.Account, &aws.Site
 	accountID := account.ID
 	isCloudflare := alert.IsCloudflareChallenge(result.Message)
@@ -150,7 +151,7 @@ func recordCheckinResult(cfg *config.Config, db *store.DB, aws *service.AccountW
 
 		// Refresh balance if needed
 		if shouldRefreshBalance {
-			balanceResult, balErr := balance.RefreshBalance(cfg, db, accountID)
+			balanceResult, balErr := balance.RefreshBalanceContext(ctx, cfg, db, accountID)
 			if balErr == nil && balanceResult != nil {
 				refreshedBalanceInfo = balanceResult.BalanceInfo
 			}

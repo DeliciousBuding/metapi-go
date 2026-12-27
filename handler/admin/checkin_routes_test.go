@@ -317,8 +317,12 @@ func newCheckinAnyRouterServer(t *testing.T) (*httptest.Server, *int) {
 		switch r.URL.Path {
 		case "/api/user/self":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"success":true,"data":{"username":"anyrouter-user"}}`))
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":42,"username":"anyrouter-user"}}`))
 		case "/api/user/checkin":
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"stats": map[string]bool{"checked_in_today": checkinCalls > 0}}})
+				return
+			}
 			checkinCalls++
 			if r.Header.Get("Authorization") != "Bearer session-token" {
 				http.Error(w, `{"success":false,"message":"bad token"}`, http.StatusUnauthorized)
@@ -366,4 +370,26 @@ func insertCheckinRouteAccount(t *testing.T, db *store.DB, siteID int64, checkin
 		t.Fatalf("account id: %v", err)
 	}
 	return accountID
+}
+
+func TestCheckinTriggerDistinguishesEmptyFromQueryFailure(t *testing.T) {
+	db, r, _ := setupCheckinRoutesTest(t)
+	empty := doPostJSON(t, r, "/api/checkin/trigger", nil)
+	if empty.Code != http.StatusOK {
+		t.Fatal(empty.Code)
+	}
+	var response struct {
+		Success bool
+		Results []any
+	}
+	if err := json.Unmarshal(empty.Body.Bytes(), &response); err != nil || !response.Success || response.Results == nil || len(response.Results) != 0 {
+		t.Fatalf("empty response: %s", empty.Body.String())
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	failed := doPostJSON(t, r, "/api/checkin/trigger", nil)
+	if failed.Code != http.StatusInternalServerError {
+		t.Fatalf("failed query: %d %s", failed.Code, failed.Body.String())
+	}
 }

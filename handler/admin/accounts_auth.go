@@ -98,6 +98,9 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	if uid := loginResult.PlatformUserID; uid != nil && *uid > 0 {
+		extraConfig["platformUserId"] = *uid
+	}
 	extraConfigStr := service.MarshalExtraConfig(extraConfig)
 
 	if reused {
