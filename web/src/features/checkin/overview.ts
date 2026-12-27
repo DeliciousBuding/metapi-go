@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { api } from '@/lib/api'
 
-import { checkinQueryKeys } from './api'
+import { checkinQueryKeys, useRefreshCheckinData } from './api'
+import { triggerCheckinAllResultSchema } from './types'
 
 const count = z.number().int().nonnegative()
 const access = z.enum(['allowed', 'denied', 'unknown'])
@@ -57,26 +58,13 @@ export function useOverview() {
 }
 
 export function useOverviewAction() {
-  const client = useQueryClient()
   return useMutation({
     mutationFn: async (id: number | null) => {
       if (id === null) {
-        const result = z
-          .object({
-            success: z.boolean(),
-            summary: z.object({
-              total: count,
-              failed: count,
-              skipped: count,
-              success: count,
-            }),
-          })
-          .refine(
-            ({ success, summary: s }) =>
-              success === (s.failed === 0) &&
-              s.total === s.success + s.failed + s.skipped
-          )
-          .parse(await api.retryFailedCheckins())
+        const result = triggerCheckinAllResultSchema.parse(
+          await api.retryFailedCheckins()
+        )
+        if (!result.summary) throw new Error('Missing check-in summary')
         return {
           kind: 'retry' as const,
           summary: result.summary,
@@ -87,9 +75,6 @@ export function useOverviewAction() {
         .parse(await api.reconcileCheckin(id))
       return { kind: 'verify' as const, status: result.status }
     },
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: checkinQueryKeys.all })
-      void client.invalidateQueries({ queryKey: ['accounts'] })
-    },
+    onSettled: useRefreshCheckinData(),
   })
 }

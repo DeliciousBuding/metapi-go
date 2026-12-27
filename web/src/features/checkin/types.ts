@@ -45,11 +45,12 @@ const checkinSiteInnerSchema = z.object({
   url: z.string().nullish().default(''),
 })
 
+const count = z.number().int().nonnegative()
 const checkinSummarySchema = z.object({
-  total: z.coerce.number().default(0),
-  success: z.coerce.number().default(0),
-  failed: z.coerce.number().default(0),
-  skipped: z.coerce.number().default(0),
+  total: count,
+  success: count,
+  failed: count,
+  skipped: count,
 })
 
 const failureReasonSchema = z
@@ -120,13 +121,20 @@ export type CheckinLogRow = z.infer<typeof checkinLogRowSchema>
 // Trigger-all response — POST /api/checkin/trigger
 // ---------------------------------------------------------------------------
 
-export const triggerCheckinAllResultSchema = z.object({
-  success: z.coerce.boolean().default(false),
-  queued: z.coerce.boolean().default(false),
-  status: z.string().catch('completed'),
-  message: z.string().catch(''),
-  summary: checkinSummarySchema.nullish(),
-})
+export const triggerCheckinAllResultSchema = z
+  .object({
+    success: z.boolean(),
+    queued: z.boolean().default(false),
+    status: z.string().catch('completed'),
+    message: z.string().catch(''),
+    summary: checkinSummarySchema.nullish(),
+  })
+  .refine(
+    ({ success, summary: s }) =>
+      !s ||
+      (success === (s.failed === 0) &&
+        s.total === s.success + s.failed + s.skipped)
+  )
 
 export const triggerCheckinResultSchema = z.object({
   success: z.coerce.boolean().default(false),

@@ -48,4 +48,15 @@ describe('parseTriggerCheckinAllResult', () => {
   it('throws with the i18n fallback when the failure has no message either', () => {
     expect(() => parseTriggerCheckinAllResult({ success: false })).toThrow()
   })
+
+  it.each([
+    {},
+    { total: 1, success: 1, failed: 1, skipped: 0 },
+    { total: 1, success: 0, failed: 1, skipped: 0 },
+    { total: 1, success: 2, failed: 0, skipped: -1 },
+  ])('rejects malformed or contradictory totals %j', (summary) => {
+    expect(() =>
+      parseTriggerCheckinAllResult({ success: true, summary })
+    ).toThrow()
+  })
 })

@@ -97,15 +97,7 @@ export type TriggerCheckinAllResult = z.infer<
   typeof triggerCheckinAllResultSchema
 >
 
-/**
- * Parse the POST /api/checkin/trigger envelope. The backend answers 200 with
- * `success: (failed == 0)` plus a real per-account summary. A partial
- * completion is a genuine outcome the caller must present (some succeeded,
- * some failed), so it is returned — not thrown — and only an envelope failure
- * that carries no summary at all counts as a hard error. Throwing on every
- * `success:false` here used to swallow the breakdown before any UI could
- * show it.
- */
+// A completed round may include failed accounts. Keep its breakdown visible.
 export function parseTriggerCheckinAllResult(
   raw: unknown
 ): TriggerCheckinAllResult {
@@ -116,24 +108,23 @@ export function parseTriggerCheckinAllResult(
   return parsed
 }
 
+export function useRefreshCheckinData() {
+  const client = useQueryClient()
+  return () => {
+    void client.invalidateQueries({ queryKey: checkinQueryKeys.all })
+    void client.invalidateQueries({ queryKey: ['accounts'] })
+  }
+}
+
 export function useManualCheckin() {
-  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () => {
-      const result = await api.triggerCheckinAll()
-      return parseTriggerCheckinAllResult(result)
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: checkinQueryKeys.all })
-      // Check-in rewrites account balance / last-check-in time; refresh the
-      // accounts snapshot so the account page does not keep stale totals.
-      void queryClient.invalidateQueries({ queryKey: ['accounts'] })
-    },
+    mutationFn: async () =>
+      parseTriggerCheckinAllResult(await api.triggerCheckinAll()),
+    onSettled: useRefreshCheckinData(),
   })
 }
 
 export function useCheckinAccount() {
-  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (accountId: number) => {
       const result = await api.triggerCheckin(accountId)
@@ -141,11 +132,6 @@ export function useCheckinAccount() {
         assertBusinessOk(result, 'checkin.toast.triggerFailed')
       )
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: checkinQueryKeys.all })
-      // Check-in rewrites account balance / last-check-in time; refresh the
-      // accounts snapshot so the account page does not keep stale totals.
-      void queryClient.invalidateQueries({ queryKey: ['accounts'] })
-    },
+    onSettled: useRefreshCheckinData(),
   })
 }
