@@ -789,6 +789,16 @@
       }
     },
     "models": {
+      "calls": {
+        "title": "Recent calls",
+        "logs": "Search usage logs",
+        "modelScope": "Gateway records for this model across keys and endpoints.",
+        "keyScope": "Gateway records for this model and key #{{id}} across endpoints.",
+        "latest": "Latest",
+        "issue": "Last failure or rejection",
+        "error": "Call history unavailable.",
+        "none": "No exact model match in the latest {{limit}} search results. Availability is unknown."
+      },
       "supply": {
         "title": "Supply sources",
         "description": "Stored supply and route bindings. Dispatch also depends on protocol, runtime state, and downstream key permissions.",
@@ -804,6 +814,8 @@
         "configured": "Configured supply; not an inference verification result.",
         "availability": "Availability record; may come from discovery or manual configuration.",
         "observed": "Historical requests: {{success}} succeeded · {{failure}} failed",
+        "openAccount": "Account #{{id}}",
+        "openUpstream": "Upstream #{{id}}",
         "routeBinding": "Configured route binding",
         "routeDisabled": "Route disabled",
         "groupDisabled": "Group disabled",
@@ -845,7 +857,7 @@
         "outputPrice": "out ${{price}}/M",
         "unknownUser": "Unknown user",
         "availableAccounts": "Available accounts",
-        "openTester": "Open tester",
+        "openTester": "Channel diagnostics",
         "copyName": "Copy model name"
       },
       "columns": {
@@ -900,6 +912,13 @@
       }
     },
     "modelTester": {
+      "followUp": {
+        "unlisted": "{{model}} is missing from the catalog. Choose the upstream model before sending.",
+        "alias": "The probe sends {{model}} directly. Usage logs and route checks use the client name {{publicModel}}.",
+        "output": "A channel returned output. Check the downstream key and confirm the result in your client.",
+        "inconclusive": "No usable response. Check channel details and the requested model before retrying.",
+        "inspect": "Check routing and key access"
+      },
       "form": {
         "model": "Model",
         "modelLoading": "Loading models…",
@@ -3449,6 +3468,14 @@
         "noKey": "Skip key check",
         "clientIp": "Client IP (optional)",
         "check": "Check call path",
+        "verify": "Verify in client",
+        "draft": "Inputs changed. Check again to see results for this configuration.",
+        "keysError": "Unable to load downstream keys. Key permissions are unknown without a key check.",
+        "invalidKey": "Invalid key ID. Select a key again.",
+        "ipUnchecked": "This key has IP rules. Enter the client IP and check again.",
+        "denied": "Resolve the admission blockers first. Candidates are shown for diagnosis only.",
+        "mapped": "Key policy maps {{model}} to {{mapped}} before routing.",
+        "noKeyMatch": "No match under this key. Check allowed models and routes as well as the route configuration.",
         "adminBoundary": "No downstream key selected: administrator route preview only; request admission is not evaluated.",
         "keyBoundary": "Downstream key selected: read-only admission and candidate evaluation under that key's policy; no upstream request is sent.",
         "error": "Call-path check failed. Please retry.",
@@ -3591,6 +3618,9 @@
         "matchedRoute": "Matched route",
         "noMatch": "No enabled route matched",
         "strategy": "Configured strategy",
+        "withKey": "Check with downstream key",
+        "openChannel": "Channel #{{id}}",
+        "untested": "Upstream availability and request length limits are checked only on a real call.",
         "noSelection": "No candidate was selected; selection probability was not calculated.",
         "protocolUnknown": "Protocol was not specified: candidate eligibility is not fully evaluated.",
         "conversion": "Generation protocol conversion is allowed only within the candidate's configured endpoints and grants.",

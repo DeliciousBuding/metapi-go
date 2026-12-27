@@ -115,6 +115,9 @@ describe('model tester selection', () => {
     window.localStorage.setItem(savedKey, 'model-b')
     showForm('retired-model')
     expect(
+      screen.getByText(/retired-model is missing from the catalog/)
+    ).toBeVisible()
+    expect(
       screen.getByRole('combobox', { name: 'Model' })
     ).not.toHaveTextContent('model-b')
   })

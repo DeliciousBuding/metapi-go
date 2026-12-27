@@ -56,10 +56,12 @@ export function readTokenRoutesSearch(
       routeId: search?.routeId === undefined ? '' : String(search.routeId),
       workspaceModel: asStringParam(search?.workspaceModel) ?? '',
       workspaceEndpoint: asStringParam(search?.workspaceEndpoint) ?? '',
+      // An invalid key link must never silently switch to administrator mode.
+      // Retain only a sentinel, never arbitrary (possibly secret) input.
       workspaceKeyId:
-        search?.workspaceKeyId === undefined
-          ? ''
-          : String(search.workspaceKeyId),
+        entries.workspaceKeyId && !search?.workspaceKeyId
+          ? 'invalid'
+          : String(search?.workspaceKeyId ?? ''),
       workspaceClientIp: asStringParam(search?.workspaceClientIp) ?? '',
     },
   }
@@ -96,10 +98,16 @@ export function buildTokenRoutesHref(
   if (merged.filters.workspaceEndpoint) {
     params.set('workspaceEndpoint', merged.filters.workspaceEndpoint)
   }
-  if (Number(merged.filters.workspaceKeyId) > 0) {
+  if (
+    Number(merged.filters.workspaceKeyId) > 0 ||
+    merged.filters.workspaceKeyId === 'invalid'
+  ) {
     params.set('workspaceKeyId', merged.filters.workspaceKeyId)
   }
-  if (merged.filters.workspaceClientIp) {
+  if (
+    Number(merged.filters.workspaceKeyId) > 0 &&
+    merged.filters.workspaceClientIp
+  ) {
     params.set('workspaceClientIp', merged.filters.workspaceClientIp)
   }
   // Preserve the one-shot `edit` deep-link param across table-state

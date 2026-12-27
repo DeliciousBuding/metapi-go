@@ -1,17 +1,12 @@
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import i18n from '@/i18n/config'
 
 import type { ModelRow } from '../../types'
 import { ModelDetailSheet } from '../model-detail-sheet'
+import { render } from './diagnostic-render'
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -19,7 +14,13 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
   writeText: vi.fn(),
 }))
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }))
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => mocks.navigate,
+}))
+vi.mock('@/lib/api', () => ({
+  api: { getGatewayRequests: async () => ({ items: [] }) },
+}))
 vi.mock('@/lib/toast', () => ({
   toast: { success: mocks.success, error: mocks.error },
 }))
@@ -81,7 +82,7 @@ it('opens at the model identity instead of focusing the tester action at the bot
     name: 'example-long-model-name',
   })
   await waitFor(() => expect(heading).toHaveFocus())
-  expect(screen.getByRole('button', { name: '打开测试器' })).not.toHaveFocus()
+  expect(screen.getByRole('button', { name: '渠道诊断' })).not.toHaveFocus()
 })
 
 it('puts copy and tester actions in the header and copies the exact model name', async () => {
@@ -90,7 +91,7 @@ it('puts copy and tester actions in the header and copies the exact model name',
   expect(copy.closest('[data-slot=sheet-header]')).not.toBeNull()
   expect(
     screen
-      .getByRole('button', { name: '打开测试器' })
+      .getByRole('button', { name: '渠道诊断' })
       .closest('[data-slot=sheet-header]')
   ).not.toBeNull()
   fireEvent.click(copy)
@@ -126,11 +127,10 @@ it.each(['denied', 'unavailable'])(
 it('opens the tester with the selected model name intact', async () => {
   const onOpenChange = vi.fn()
   render(<ModelDetailSheet open model={model} onOpenChange={onOpenChange} />)
-  fireEvent.click(await screen.findByRole('button', { name: '打开测试器' }))
+  fireEvent.click(await screen.findByRole('button', { name: '渠道诊断' }))
   expect(onOpenChange).toHaveBeenCalledWith(false)
   expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
     href: `/model-tester?${new URLSearchParams({ model: model.name })}`,
-    replace: true,
   })
 })
 

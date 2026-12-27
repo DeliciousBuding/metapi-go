@@ -139,6 +139,7 @@ export function useChannelComparison() {
     total: comparisonTotal,
     isComparing,
     requestedModel: lastComparisonRef.current?.values.model,
+    targetFormat: lastComparisonRef.current?.values.targetFormat,
     rerunningChannelIds,
     hasReruns: () => rerunControllersRef.current.size > 0,
     compare,

@@ -60,6 +60,8 @@ describe('BatchResults', () => {
     render(
       <BatchResults
         channels={channels}
+        targetFormat='responses'
+        requestedModel='public/a'
         isRunning={false}
         results={[
           {
@@ -76,6 +78,13 @@ describe('BatchResults', () => {
     expect(screen.getByText('Primary channel')).toBeInTheDocument()
     expect(screen.getByText('Primary site')).toBeInTheDocument()
     expect(screen.getByText('upstream unavailable')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Check routing and key access' })
+    ).toHaveAttribute(
+      'href',
+      '/token-routes?workspaceModel=public%2Fa&workspaceEndpoint=%2Fv1%2Fresponses'
+    )
+    expect(screen.getByText(/No usable response/)).toBeVisible()
     // The failed row's channel identity deep-links into the channels page
     // detail sheet instead of ending as plain text.
     expect(
@@ -83,6 +92,23 @@ describe('BatchResults', () => {
     ).toHaveAttribute('href', '/channels?channelId=1')
   })
 
+  it('does not claim a channel returned output on empty HTTP success', () => {
+    render(
+      <BatchResults
+        channels={channels}
+        targetFormat='openai'
+        requestedModel='test'
+        isRunning={false}
+        results={[
+          { channelId: 1, status: 'success', statusCode: 200, content: '' },
+        ]}
+      />
+    )
+    expect(screen.getByText(/No usable response/)).toBeVisible()
+    expect(
+      screen.queryByText(/A channel returned output/)
+    ).not.toBeInTheDocument()
+  })
   it('announces a pending comparison before rows settle', () => {
     render(<BatchResults channels={channels} isRunning results={[]} />)
 

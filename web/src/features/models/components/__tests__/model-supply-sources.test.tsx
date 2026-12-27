@@ -1,17 +1,20 @@
+import { cleanup, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+
+import type { ModelSupplySource } from '../../types'
 
 import '@/i18n/config'
 
-import type { ModelSupplySource } from '../../types'
 import { ModelSupplySources } from '../model-supply-sources'
+import { render } from './diagnostic-render'
 
 afterEach(cleanup)
 
 const source: ModelSupplySource = {
   kind: 'direct',
   id: 3,
+  channelId: 14,
   name: 'Primary Key',
   connectionName: 'Coding connection',
   upstreamModel: 'qwen-coder',
@@ -35,6 +38,16 @@ const source: ModelSupplySource = {
 describe('model supply sources', () => {
   it('explains public bindings, disabled configuration and zero observed requests without claiming availability', () => {
     render(<ModelSupplySources sources={[source]} />)
+    expect(screen.getByRole('link', { name: 'Upstream #14' })).toHaveAttribute(
+      'href',
+      '/channels?upstreamId=14'
+    )
+    expect(
+      screen.getByRole('link', { name: /Configured route binding #2/ })
+    ).toHaveAttribute('href', '/token-routes?routeId=2&workspaceModel=coding')
+    expect(
+      screen.queryByRole('link', { name: /Account/ })
+    ).not.toBeInTheDocument()
     expect(screen.getByText('Coding connection')).toBeInTheDocument()
     expect(screen.getByText('coding → qwen-coder')).toBeInTheDocument()
     expect(screen.getByText('Configuration disabled')).toBeInTheDocument()
@@ -66,6 +79,13 @@ describe('model supply sources', () => {
         ]}
       />
     )
+    expect(screen.getByRole('link', { name: 'Account #3' })).toHaveAttribute(
+      'href',
+      '/accounts?accountId=3'
+    )
+    expect(
+      screen.queryByRole('link', { name: /Upstream/ })
+    ).not.toBeInTheDocument()
     expect(screen.getByText('OAuth account')).toBeInTheDocument()
     expect(screen.getByText('Recorded model')).toBeInTheDocument()
     expect(screen.queryByText('Upstream model')).not.toBeInTheDocument()

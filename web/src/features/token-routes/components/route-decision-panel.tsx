@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ModelCallEvidence } from '@/features/models'
 
 import { useRouteDecision } from '../api'
 import { routeCheckEndpoints } from '../lib/route-check-endpoints'
@@ -34,6 +35,7 @@ type CheckInput = { model: string; endpoint: string }
 export function RouteDecisionPanel(props: {
   route: RouteSummaryRow
   snapshot: RouteDecision | null
+  onInspect?: (input: CheckInput) => void
   onEditRoute?: (id: number) => void
 }) {
   const { t } = useTranslation()
@@ -132,11 +134,26 @@ export function RouteDecisionPanel(props: {
                 </FormItem>
               )}
             />
-            <Button type='submit' variant='outline' disabled={query.isFetching}>
-              {query.isFetching
-                ? t('tokenRoutes.preview.checking')
-                : t('tokenRoutes.preview.check')}
-            </Button>
+            <div className='flex flex-wrap gap-2'>
+              <Button
+                type='submit'
+                variant='outline'
+                disabled={query.isFetching}
+              >
+                {query.isFetching
+                  ? t('tokenRoutes.preview.checking')
+                  : t('tokenRoutes.preview.check')}
+              </Button>
+              {props.onInspect && (
+                <Button
+                  type='button'
+                  onClick={form.handleSubmit(props.onInspect)}
+                  disabled={query.isFetching}
+                >
+                  {t('tokenRoutes.preview.withKey')}
+                </Button>
+              )}
+            </div>
           </form>
         </Form>
         {query.isError && (
@@ -144,7 +161,7 @@ export function RouteDecisionPanel(props: {
             {t('tokenRoutes.preview.failed')}
           </p>
         )}
-        {query.data && !query.isError && submitted && (
+        {query.data && !query.isError && !query.isFetching && submitted && (
           <div
             aria-live='polite'
             aria-busy={query.isFetching}
@@ -153,18 +170,20 @@ export function RouteDecisionPanel(props: {
             <p className='text-muted-foreground text-xs break-words'>
               {t('tokenRoutes.preview.checkedInput', submitted)}
             </p>
-            {query.data.routeId != null &&
-              query.data.routeId !== props.route.id && (
+            {query.data.decision.routeId != null &&
+              query.data.decision.routeId !== props.route.id && (
                 <p className='text-xs'>
                   {t('tokenRoutes.preview.otherRoute', {
-                    id: query.data.routeId,
+                    id: query.data.decision.routeId,
                   })}
                 </p>
               )}
             <RouteDecisionResult
-              decision={query.data}
+              decision={query.data.decision}
+              endpoint={submitted.endpoint}
               onEditRoute={props.onEditRoute}
             />
+            <ModelCallEvidence model={submitted.model} />
           </div>
         )}
       </section>

@@ -27,6 +27,9 @@ export type ChatMessage = {
   response?: TestResponse
   error?: string
   model?: string
+  publicModel?: string
+  channelId?: number
+  targetFormat?: TestTargetFormat
 }
 
 /**

@@ -41,6 +41,8 @@ interface RouteDetailSheetProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onEdit?: (route: RouteSummaryRow) => void
+  finalFocus?: () => boolean | HTMLElement | null
+  onInspect?: (input: { model: string; endpoint: string }) => void
   onEditRoute?: (id: number) => void
 }
 
@@ -55,6 +57,8 @@ export function RouteDetailSheet({
   onOpenChange,
   onEdit,
   onEditRoute,
+  onInspect,
+  finalFocus,
 }: RouteDetailSheetProps) {
   const { t, i18n } = useTranslation()
   const locale = toBcp47(i18n.language || 'en')
@@ -110,6 +114,7 @@ export function RouteDetailSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side='right'
+        finalFocus={finalFocus}
         className='flex w-full flex-col gap-0 sm:max-w-xl'
       >
         <SheetHeader>
@@ -210,6 +215,7 @@ export function RouteDetailSheet({
             key={route.id}
             route={route}
             snapshot={decision}
+            onInspect={onInspect}
             onEditRoute={onEditRoute}
           />
         </div>

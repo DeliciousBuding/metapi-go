@@ -27,11 +27,12 @@ export function ModelTesterPage() {
   // The `/model-tester` route validates `?model=` via validateSearch, so the
   // deep-link param comes from `useSearch()` (typed) rather than a raw
   // `window.location.search` read.
-  const { model, targetFormat, channelId } = useSearch({
+  const { model, publicModel, targetFormat, channelId } = useSearch({
     from: '/_authenticated/model-tester',
   })
   const modelParam = asStringParam(model)
   const defaultModel = modelParam?.trim() ? modelParam : undefined
+  const clientModel = asStringParam(publicModel)?.trim()
   const defaultTargetFormat = targetFormat
   const defaultChannelId =
     typeof channelId === 'number' &&
@@ -78,7 +79,11 @@ export function ModelTesterPage() {
         return
       }
       batch.hide()
-      return await conversation.submit(values, controller)
+      const originalModel =
+        values.model === defaultModel && values.channelId === defaultChannelId
+          ? clientModel
+          : undefined
+      return await conversation.submit(values, controller, originalModel)
     } finally {
       abortControllerRef.current = null
     }
@@ -116,6 +121,7 @@ export function ModelTesterPage() {
         }
         isRunning={isRunning}
         defaultModel={defaultModel}
+        publicModel={clientModel}
         defaultTargetFormat={defaultTargetFormat}
         defaultChannelId={defaultChannelId}
         onSubmit={handleSubmit}
@@ -128,6 +134,7 @@ export function ModelTesterPage() {
             channels={channelsQuery.data ?? []}
             isRunning={isComparing}
             requestedModel={batch.requestedModel}
+            targetFormat={batch.targetFormat}
             totalCount={batch.total}
             rerunningChannelIds={rerunningChannelIds}
             onRerunRow={batch.rerun}

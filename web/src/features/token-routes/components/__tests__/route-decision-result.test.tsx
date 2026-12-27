@@ -1,18 +1,14 @@
-import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from '@testing-library/react'
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { RouteDecision } from '../../types'
 
 import '@/i18n/config'
 
-import type { RouteDecision } from '../../types'
 import { RouteDecisionResult } from '../route-decision-result'
+import { render } from './diagnostic-render'
 
 const candidates: NonNullable<RouteDecision['candidates']> = [
   {

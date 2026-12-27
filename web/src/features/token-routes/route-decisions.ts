@@ -19,18 +19,51 @@ import {
 } from './lib/route-rebuild-reference'
 import { routeQueryKeys } from './route-query-keys'
 
-// Explicit administrator preview; no polling or focus-triggered rechecks.
-
+// Both surfaces use the same read-only preview. A failed key check must
+// never fall back to the unrestricted administrator preview.
 export function useRouteDecision(
-  input: { model: string; endpoint: string } | null
+  input: {
+    model: string
+    endpoint: string
+    keyId?: number
+    clientIp?: string
+  } | null
 ) {
   return useQuery({
     queryKey: routeQueryKeys.decision(input),
     queryFn: async () => {
       if (!input) throw new Error('Route decision input is required')
-      const response = await api.getRouteDecision(input)
+      const { model, endpoint, keyId, clientIp } = input
+      const keyResult =
+        keyId === undefined
+          ? undefined
+          : await api.getRouteDecisionKeyContext({
+              model,
+              endpoint,
+              keyId,
+              clientIp,
+            })
+      const response =
+        keyId === undefined
+          ? await api.getRouteDecision({ model, endpoint })
+          : keyResult
       assertBusinessOk(response, 'tokenRoutes.preview.failed')
-      return response.decision
+      const context = keyResult?.keyContext
+      // A key's access policy may map the public name before route lookup.
+      if (
+        response?.success !== true ||
+        typeof response.decision?.requestedModel !== 'string' ||
+        !response.decision.requestedModel.trim() ||
+        (keyId === undefined && response.decision.requestedModel !== model) ||
+        !Array.isArray(response.decision.candidates) ||
+        (keyId !== undefined &&
+          (context?.keyId !== keyId ||
+            !['allow', 'deny'].includes(context.admission?.verdict) ||
+            !Array.isArray(context.admission.blockers)))
+      ) {
+        throw new Error('Invalid route preview')
+      }
+      return { decision: response.decision, keyResult }
     },
     enabled: input !== null,
     retry: false,

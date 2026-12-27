@@ -1,25 +1,26 @@
-import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import '@testing-library/jest-dom/vitest'
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import '@/i18n/config'
 import { api } from '@/lib/api'
+import '@/i18n/config'
 import { importedUpstreamsApi } from '@/lib/api/imported-upstreams'
 
 import type { RouteDecision, RouteSummaryRow } from '../../types'
 import { RouteDecisionPanel } from '../route-decision-panel'
+import { render } from './diagnostic-render'
 
 vi.mock('@/lib/api', () => ({
   api: {
     getRouteDecision: vi.fn(),
+    getGatewayRequests: vi.fn(async () => ({ items: [] })),
     clearChannelCooldown: vi.fn(),
     clearOAuthMemberCooldown: vi.fn(),
   },
@@ -87,7 +88,8 @@ function decision(overrides: Partial<RouteDecision> = {}): RouteDecision {
 
 function renderPanel(
   snapshot: RouteDecision | null = null,
-  modelPattern = 'coding'
+  modelPattern = 'coding',
+  onInspect?: (input: { model: string; endpoint: string }) => void
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -97,6 +99,7 @@ function renderPanel(
       <RouteDecisionPanel
         route={{ ...route, modelPattern }}
         snapshot={snapshot}
+        onInspect={onInspect}
       />
     </QueryClientProvider>
   )
@@ -126,13 +129,35 @@ afterEach(() => {
 })
 
 describe('current routing preview', () => {
+  it('hands a validated client model and endpoint to the key workspace without a separate admin preview', async () => {
+    const inspect = vi.fn()
+    renderPanel(null, 'gpt-*', inspect)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Check with downstream key' })
+    )
+    expect(await screen.findByText('Enter a client model.')).toBeVisible()
+    expect(inspect).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Client model' }), {
+      target: { value: ' gpt-x ' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Check with downstream key' })
+    )
+    await waitFor(() =>
+      expect(inspect).toHaveBeenCalledExactlyOnceWith(
+        { model: 'gpt-x', endpoint: '/v1/chat/completions' },
+        expect.anything()
+      )
+    )
+    expect(getDecision).not.toHaveBeenCalled()
+  })
   it('expands OAuth members and clears only the cooled member, then refreshes its state', async () => {
     const pool = decision({
       candidates: [
         {
           channelId: 42,
           label: 'Team pool',
-          candidateRef: { kind: 'oauth_unit', id: 7 },
+          candidateRef: { kind: 'oauth_unit', id: 7, channelId: 42 },
           eligibility: 'eligible',
           oauthMembers: [
             {
@@ -177,6 +202,18 @@ describe('current routing preview', () => {
     fireEvent.click(expand)
     expect(await screen.findByText('Codex · Alice')).toBeInTheDocument()
     expect(screen.getByText('Codex · Bob')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Channel #42' })).toHaveAttribute(
+      'href',
+      '/channels?channelId=42'
+    )
+    expect(screen.getByRole('link', { name: 'Account #1' })).toHaveAttribute(
+      'href',
+      '/accounts?accountId=1'
+    )
+    expect(screen.getByRole('link', { name: 'Account #2' })).toHaveAttribute(
+      'href',
+      '/accounts?accountId=2'
+    )
     expect(
       screen.getAllByRole('button', { name: /Clear cooldown for/ })
     ).toHaveLength(1)
@@ -248,6 +285,15 @@ describe('current routing preview', () => {
       model: 'coding',
       endpoint: '/v1/chat/completions',
     })
+    expect(screen.getByRole('link', { name: 'Upstream #11' })).toHaveAttribute(
+      'href',
+      '/channels?upstreamId=11'
+    )
+    expect(
+      screen.queryByRole('link', {
+        name: /Channel #|Channel diagnostics|Account #/,
+      })
+    ).not.toBeInTheDocument()
     expect(screen.getByText('Direct group member · #31')).toBeInTheDocument()
     expect(
       screen.getByText(/Upstream model: provider-model/)
