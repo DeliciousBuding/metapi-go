@@ -3069,7 +3069,7 @@
     "accounts": {
       "page": {
         "title": "账号管理",
-        "description": "管理站点连接：Session 账号用于签到/余额，API Key 账号用于代理转发。",
+        "description": "接入站点账号，核对凭据，管理模型访问。",
         "addButton": "添加账号",
         "addDisabledHint": "请先添加站点，再创建账号",
         "loadError": "加载账号失败：{{message}}",
@@ -3084,7 +3084,9 @@
         "deleteTitle": "删除账号",
         "deleteDescription": "确定删除账号「{{name}}」？该操作不可撤销，相关令牌将一并清除。",
         "emptyImport": "导入站点",
-        "toolbarImport": "导入站点"
+        "toolbarImport": "导入站点",
+        "missing": "未找到这个账号，请检查链接或重试。",
+        "lookupError": "无法读取这个账号。请重试后检查凭据。"
       },
       "bulk": {
         "entityName": "账号",
@@ -3105,14 +3107,14 @@
         "editTitle": "编辑账号",
         "addTitle": "添加账号",
         "editDescription": "更新账号凭证与配置。留空的凭证字段将保持不变。",
-        "addDescription": "连接一个站点账号：Session / 密码登录模式用于签到与余额，API Key 模式用于代理转发。",
+        "addDescription": "选择站点后，按用途填写凭据。",
         "site": "站点",
         "sitePlaceholder": "选择站点",
         "siteEmpty": "暂无站点，请先添加站点",
         "credentialMode": "凭证模式",
         "modeSession": "Session",
         "modeApiKey": "API Key",
-        "modePassword": "Password",
+        "modePassword": "密码登录",
         "connectionName": "连接名称（可选）",
         "connectionNamePlaceholder": "留空则使用站点用户名",
         "status": "状态",
@@ -3120,37 +3122,46 @@
         "statusDisabled": "停用",
         "statusExpired": "已过期",
         "checkinEnabled": "启用签到",
-        "checkinEnabledHint": "每日自动签到维护余额",
+        "checkinEnabledHint": "将此账号加入定时签到。保存时只读取签到状态。",
         "unitCost": "单位成本（可选）",
         "proxyUrl": "代理地址（可选）",
         "tags": "标签（可选）",
         "tagsHint": "逗号分隔多个标签",
         "save": "保存修改",
-        "create": "添加账号"
+        "create": "添加账号",
+        "modePersonal": "个人令牌",
+        "loginRetry": "请确认站点、用户名和密码后重试。若站点要求交互验证，可改用个人令牌。",
+        "saveRetry": "请核对站点和凭据类型，可以先验证凭据或重新保存。",
+        "unconfirmed": "未收到账号 ID，请先检查账号列表，再决定是否重试。"
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
         "accessTokenPlaceholder": "粘贴面板访问令牌或 Cookie",
-        "accessTokenHint": "New API 和 AnyRouter 可填个人访问令牌（nap_…）。编辑时留空可保留原凭证。",
+        "accessTokenHint": "填写站点控制台的会话凭据。",
         "platformUserId": "用户 ID（可选）",
         "platformUserIdPlaceholder": "部分站点需要",
         "refreshToken": "Refresh Token（Sub2API 可选）",
         "refreshTokenPlaceholder": "留空将保持原有 refresh token",
         "tokenExpiresAt": "Token 过期时间戳（ms，可选）",
-        "tokenExpiresAtPlaceholder": "毫秒时间戳"
+        "tokenExpiresAtPlaceholder": "毫秒时间戳",
+        "personalToken": "个人访问令牌",
+        "personalPlaceholder": "粘贴控制台个人令牌（nap_…）",
+        "personalHint": "控制台个人令牌（nap_…）需要 profile:read 核对身份、wallet:read 读取签到状态、wallet:write 提交签到。"
       },
       "formApiKey": {
         "apiKey": "API Key",
         "apiKeyPlaceholder": "粘贴站点的 API Key（sk-...）",
         "skipModelFetch": "跳过模型获取",
-        "skipModelFetchHint": "不验证 Key 的可用模型（快速添加）"
+        "skipModelFetchHint": "不验证 Key 的可用模型（快速添加）",
+        "hint": "用于转发模型请求。API Key 无法登录控制台或签到。"
       },
       "formPassword": {
         "username": "用户名",
         "usernamePlaceholder": "站点登录用户名",
         "password": "密码",
         "passwordPlaceholder": "站点登录密码",
-        "hint": "使用用户名和密码登录站点，系统会自动获取并绑定会话 Token。"
+        "hint": "登录后绑定账号，加密保存密码用于重新登录，并开启定时签到。",
+        "anyRouterHint": "用 AnyRouter 用户名和密码获取个人令牌，密码加密保存以便重新登录，并开启定时签到。若需交互验证，请改用「个人令牌」。"
       },
       "columns": {
         "healthHealthy": "健康",
@@ -3207,20 +3218,45 @@
         "lastCheckin": "最近签到",
         "healthReason": "健康详情",
         "refreshBalance": "刷新余额",
-        "configureRoutes": "下一步：配置路由"
+        "configureRoutes": "下一步：配置路由",
+        "editCredentials": "修复凭据"
       },
       "created": {
         "title": "账号已添加",
-        "description": "下一步：为这个账号配置路由，让它真正可用。",
         "action": "配置路由"
       },
-      "tokenSync": {
-        "syncedDescription_one": "已从上游同步 {{count}} 个令牌。下一步：为这个账号配置路由，让它真正可用。",
-        "syncedDescription_other": "已从上游同步 {{count}} 个令牌。下一步：为这个账号配置路由，让它真正可用。",
-        "emptyDescription": "暂未发现该账号的上游令牌。下一步：为这个账号配置路由，让它真正可用。",
-        "partialTitle": "账号已添加，但令牌同步失败",
-        "loginPartialTitle": "账号已绑定，但令牌同步失败",
-        "partialDescription": "{{message}} 账号已保存，可在其令牌面板重试同步。"
+      "setup": {
+        "description": "以下是接入时的检查结果。本次未提交签到，也未发起模型调用。",
+        "identity": "站点身份",
+        "verified": "已核验",
+        "apiKey": "仅保存模型密钥",
+        "read": "签到状态读取",
+        "write": "签到提交权限",
+        "unverified": "尚未核验",
+        "confirmed": "已读取，今天已签到。",
+        "due": "已读取，今天尚未签到。",
+        "pending": "上次提交待确认，请先核对状态再重试。",
+        "auth": "读取受限，请检查登录凭据和 wallet:read 权限。",
+        "failed": "上次签到失败，请查看签到详情。",
+        "manual": "需前往站点手动验证。",
+        "running": "处理中，请稍后查看。",
+        "disabled": "账号或站点已停用",
+        "unsupported": "不支持",
+        "legacy": "此站点不提供独立的状态读取。",
+        "unknown": "未知",
+        "sync": "API Key 同步",
+        "synced_one": "已同步 {{count}} 个密钥",
+        "synced_other": "已同步 {{count}} 个密钥",
+        "empty": "未发现上游密钥，可到账号详情添加。",
+        "syncFailed": "同步失败，请检查密钥权限并在账号详情重试。",
+        "skipped": "已跳过",
+        "inventory": "模型列表",
+        "listed_one": "发现 {{count}} 个模型",
+        "listed_other": "发现 {{count}} 个模型",
+        "discoveryFailed": "刷新失败，可到账号详情重试。",
+        "call": "模型调用",
+        "viewCheckin": "查看签到状态",
+        "manage": "管理账号和密钥"
       },
       "toast": {
         "updated": "账号已更新",
@@ -3249,14 +3285,20 @@
         "accessTokenRequired": "请填写 Access Token / Cookie",
         "apiKeyRequired": "请填写 API Key",
         "usernameRequired": "请填写站点用户名",
-        "passwordRequired": "请填写站点密码"
+        "passwordRequired": "请填写站点密码",
+        "positiveInteger": "请输入正整数"
       },
       "verify": {
         "button": "验证",
-        "verified": "验证通过 — {{tokenType}}（{{modelCount}} 个模型）",
+        "verified": "已核验站点账号身份，签到权限尚未核验。",
         "failed": "验证失败",
         "siteRequired": "请先选择站点",
-        "tokenRequired": "请先输入凭证"
+        "tokenRequired": "请先输入凭证",
+        "keyVerified": "已核验 API Key，尚未测试模型调用。",
+        "retry": "重新验证",
+        "retryHint": "请核对站点、凭据及权限后重试。",
+        "switchKey": "检测到模型密钥，请切换到 API Key。",
+        "switchSession": "请在会话或个人令牌模式下使用此凭据。"
       },
       "tokens": {
         "title": "访问令牌",

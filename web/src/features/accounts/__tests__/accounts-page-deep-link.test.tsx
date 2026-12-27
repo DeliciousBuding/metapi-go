@@ -1,5 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
@@ -41,6 +47,9 @@ const testState = vi.hoisted(() => ({
     ],
   },
   navigate: vi.fn(),
+  lookup: vi.fn(),
+  isFetching: false,
+  error: null as Error | null,
   formOpenCount: 0,
   formSiteIds: [] as Array<number | undefined>,
   previousFormOpen: undefined as boolean | undefined,
@@ -89,11 +98,12 @@ vi.mock('@/features/import', () => ({
 }))
 
 vi.mock('../api', () => ({
+  useAccounts: testState.lookup,
   useAccountsPage: () => ({
     data: testState.snapshot,
     isLoading: false,
-    isFetching: false,
-    error: null,
+    isFetching: testState.isFetching,
+    error: testState.error,
   }),
   useBatchUpdateAccounts: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteAccount: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -135,6 +145,9 @@ beforeEach(() => {
     sites: [...DEFAULT_SNAPSHOT.sites],
   }
   testState.navigate.mockReset()
+  testState.lookup.mockReset()
+  testState.isFetching = false
+  testState.error = null
   testState.formOpenCount = 0
   testState.formSiteIds.length = 0
   testState.previousFormOpen = undefined
@@ -142,6 +155,43 @@ beforeEach(() => {
 })
 
 describe('AccountsPage site create deep link', () => {
+  it('opens a blank form once when a general create link has sites', async () => {
+    testState.search = { create: true, q: 'alice' }
+    const { rerender } = render(<AccountsPage />)
+    rerender(<AccountsPage />)
+    await waitFor(() => expect(testState.formSiteIds).toEqual([undefined]))
+    expect(testState.navigate).toHaveBeenCalledTimes(1)
+    expect(testState.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/accounts',
+        replace: true,
+        search: expect.objectContaining({ q: 'alice', create: undefined }),
+      })
+    )
+  })
+
+  it('waits for a successful site list before sending empty installations to site creation', async () => {
+    testState.search = { create: true }
+    testState.snapshot.sites = []
+    testState.isFetching = true
+    const { rerender } = render(<AccountsPage />)
+    expect(testState.navigate).not.toHaveBeenCalled()
+    testState.isFetching = false
+    testState.error = new Error('fixture failed')
+    rerender(<AccountsPage />)
+    expect(testState.navigate).not.toHaveBeenCalled()
+    testState.error = null
+    rerender(<AccountsPage />)
+    await waitFor(() =>
+      expect(testState.navigate).toHaveBeenCalledWith({
+        to: '/sites',
+        search: { create: true },
+        replace: true,
+      })
+    )
+    expect(testState.formOpenCount).toBe(0)
+  })
+
   it('opens once with the referenced site and clears transient parameters', async () => {
     const { rerender } = render(<AccountsPage />)
 
@@ -207,17 +257,57 @@ describe('AccountsPage account attention deep link', () => {
     )
   })
 
-  it('clears a stale account id silently without opening the sheet', async () => {
+  it('shows a missing account and clears the link on dismissal', async () => {
     testState.search = { page: 1, pageSize: 20, accountId: 99 }
     testState.snapshot.accounts = [makeAccount(3)]
+    testState.lookup.mockReturnValue({
+      data: testState.snapshot,
+      error: null,
+      isFetching: false,
+    })
 
     render(<AccountsPage />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'could not be found'
+    )
+    expect(testState.navigate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     await waitFor(() => {
       expect(testState.navigate).toHaveBeenCalled()
     })
     expect(testState.detailSheetProps?.open).toBe(false)
     expect(testState.detailSheetProps?.account).toBeNull()
+  })
+
+  it('retries a failed lookup without showing stale data or losing filters', async () => {
+    testState.search = { page: 3, q: 'different', accountId: 77 }
+    const refetch = vi.fn()
+    testState.lookup.mockReturnValue({
+      data: { accounts: [makeAccount(77)] },
+      error: new Error('lookup failed'),
+      isFetching: false,
+      refetch,
+    })
+    const { rerender } = render(<AccountsPage />)
+    expect(testState.detailSheetProps?.open).toBe(false)
+    expect(testState.navigate).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(refetch).toHaveBeenCalledTimes(1)
+    testState.lookup.mockReturnValue({
+      data: { accounts: [makeAccount(77)] },
+      isFetching: false,
+      error: null,
+    })
+    rerender(<AccountsPage />)
+    await waitFor(() =>
+      expect(testState.detailSheetProps?.account?.id).toBe(77)
+    )
+    expect(testState.navigate).toHaveBeenCalledWith({
+      to: '/accounts',
+      search: { page: 3, q: 'different', accountId: undefined },
+      replace: true,
+    })
   })
 
   it('does not navigate when no account deep link is present', async () => {

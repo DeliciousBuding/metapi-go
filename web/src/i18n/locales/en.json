@@ -3069,7 +3069,7 @@
     "accounts": {
       "page": {
         "title": "Account management",
-        "description": "Manage site connections: Session accounts for check-in/balance, API Key accounts for proxy forwarding.",
+        "description": "Connect a site, check its credentials and manage model access.",
         "addButton": "Add account",
         "addDisabledHint": "Add a site first, then create an account",
         "loadError": "Failed to load accounts: {{message}}",
@@ -3084,7 +3084,9 @@
         "deleteTitle": "Delete account",
         "deleteDescription": "Delete account \"{{name}}\"? This action cannot be undone, and associated tokens will be removed.",
         "emptyImport": "Import sites",
-        "toolbarImport": "Import sites"
+        "toolbarImport": "Import sites",
+        "missing": "This account could not be found. Check the link or retry.",
+        "lookupError": "Could not load this account. Retry to check its credentials."
       },
       "bulk": {
         "entityName": "account",
@@ -3105,7 +3107,7 @@
         "editTitle": "Edit account",
         "addTitle": "Add account",
         "editDescription": "Update account credentials and configuration. Empty credential fields will remain unchanged.",
-        "addDescription": "Connect a site account: Session / Password modes for check-in and balance, API Key mode for proxy forwarding.",
+        "addDescription": "Select a site to see which credentials to use.",
         "site": "Site",
         "sitePlaceholder": "Select a site",
         "siteEmpty": "No sites available, please add a site first",
@@ -3120,37 +3122,46 @@
         "statusDisabled": "Disabled",
         "statusExpired": "Expired",
         "checkinEnabled": "Enable check-in",
-        "checkinEnabledHint": "Daily automatic check-in to maintain balance",
+        "checkinEnabledHint": "Include this account in scheduled check-ins. Saving only reads the status.",
         "unitCost": "Unit cost (optional)",
         "proxyUrl": "Proxy URL (optional)",
         "tags": "Tags (optional)",
         "tagsHint": "Separate multiple tags with commas",
         "save": "Save changes",
-        "create": "Add account"
+        "create": "Add account",
+        "modePersonal": "Personal token",
+        "loginRetry": "Check the site, username and password, then retry. If the site requires an interactive challenge, use a personal token.",
+        "saveRetry": "Check the selected site and credential type. Verify the credential or retry saving.",
+        "unconfirmed": "No account ID was returned. Check the account list before trying again."
       },
       "formSession": {
         "accessToken": "Access Token / Cookie",
         "accessTokenPlaceholder": "Paste a dashboard access token or cookie",
-        "accessTokenHint": "For New API and AnyRouter, use a personal access token (nap_…). Leave blank when editing to keep the existing credential.",
+        "accessTokenHint": "Use the session credential from the site dashboard.",
         "platformUserId": "User ID (optional)",
         "platformUserIdPlaceholder": "Required by some sites",
         "refreshToken": "Refresh Token (Sub2API optional)",
         "refreshTokenPlaceholder": "Leave empty to keep the existing refresh token",
         "tokenExpiresAt": "Token expiry timestamp (ms, optional)",
-        "tokenExpiresAtPlaceholder": "Millisecond timestamp"
+        "tokenExpiresAtPlaceholder": "Millisecond timestamp",
+        "personalToken": "Personal access token",
+        "personalPlaceholder": "Paste a dashboard token (nap_…)",
+        "personalHint": "Use a dashboard token (nap_…) with profile:read for identity, wallet:read for status and wallet:write to check in."
       },
       "formApiKey": {
         "apiKey": "API Key",
         "apiKeyPlaceholder": "Paste the site's API Key (sk-...)",
         "skipModelFetch": "Skip model fetch",
-        "skipModelFetchHint": "Do not verify the Key's available models (quick add)"
+        "skipModelFetchHint": "Do not verify the Key's available models (quick add)",
+        "hint": "For model requests only. An API key cannot sign in or check in."
       },
       "formPassword": {
         "username": "Username",
         "usernamePlaceholder": "Site login username",
         "password": "Password",
         "passwordPlaceholder": "Site login password",
-        "hint": "Sign in with username and password; the session token is fetched and bound automatically."
+        "hint": "Sign in to bind the account. Metapi stores the encrypted password for future sign-ins and enables scheduled check-ins.",
+        "anyRouterHint": "Metapi uses your AnyRouter login to obtain a personal token, stores the password encrypted and enables scheduled check-ins. If prompted for a challenge, choose Personal token instead."
       },
       "columns": {
         "healthHealthy": "Healthy",
@@ -3207,20 +3218,45 @@
         "lastCheckin": "Last check-in",
         "healthReason": "Health detail",
         "refreshBalance": "Refresh balance",
-        "configureRoutes": "Next: configure routes"
+        "configureRoutes": "Next: configure routes",
+        "editCredentials": "Edit credentials"
       },
       "created": {
         "title": "Account added",
-        "description": "Next step: configure routes for this account to make it usable.",
         "action": "Configure routes"
       },
-      "tokenSync": {
-        "syncedDescription_one": "{{count}} upstream token synced. Next step: configure routes for this account to make it usable.",
-        "syncedDescription_other": "{{count}} upstream tokens synced. Next step: configure routes for this account to make it usable.",
-        "emptyDescription": "No upstream tokens were found for this account yet. Next step: configure routes for this account to make it usable.",
-        "partialTitle": "Account added, but token sync failed",
-        "loginPartialTitle": "Account bound, but token sync failed",
-        "partialDescription": "{{message}} The account is saved; you can retry the sync from its token panel."
+      "setup": {
+        "description": "Results at setup. No check-in or model request was submitted.",
+        "identity": "Site identity",
+        "verified": "Verified",
+        "apiKey": "API key only",
+        "read": "Check-in status",
+        "write": "Check-in submission",
+        "unverified": "Not verified",
+        "confirmed": "Read successfully. Already checked in today.",
+        "due": "Read successfully. Not checked in today.",
+        "pending": "An earlier submission awaits confirmation. Check its status before retrying.",
+        "auth": "Access denied. Check the login and wallet:read permission.",
+        "failed": "Previous check-in failed. Review the check-in details.",
+        "manual": "Manual verification required on the site.",
+        "running": "In progress. Check the status later.",
+        "disabled": "Account or site disabled",
+        "unsupported": "Not supported",
+        "legacy": "This site has no status check.",
+        "unknown": "Unknown",
+        "sync": "API key sync",
+        "synced_one": "Synced {{count}} key",
+        "synced_other": "Synced {{count}} keys",
+        "empty": "No upstream keys found. Add a key in account details.",
+        "syncFailed": "Sync failed. Check key permissions and retry in account details.",
+        "skipped": "Skipped",
+        "inventory": "Model list",
+        "listed_one": "Found {{count}} model",
+        "listed_other": "Found {{count}} models",
+        "discoveryFailed": "Refresh failed. Retry in account details.",
+        "call": "Model calls",
+        "viewCheckin": "View check-in status",
+        "manage": "Manage account and keys"
       },
       "toast": {
         "updated": "Account updated",
@@ -3249,14 +3285,20 @@
         "accessTokenRequired": "Please enter the Access Token / Cookie",
         "apiKeyRequired": "Please enter the API Key",
         "usernameRequired": "Please enter the site username",
-        "passwordRequired": "Please enter the site password"
+        "passwordRequired": "Please enter the site password",
+        "positiveInteger": "Enter a positive whole number"
       },
       "verify": {
         "button": "Verify",
-        "verified": "Verified — {{tokenType}} ({{modelCount}} models)",
+        "verified": "Verified the site account identity. Check-in access is still unknown.",
         "failed": "Verification failed",
         "siteRequired": "Select a site first",
-        "tokenRequired": "Enter a credential to verify"
+        "tokenRequired": "Enter a credential to verify",
+        "keyVerified": "Verified the API key. Model calls remain untested.",
+        "retry": "Retry verification",
+        "retryHint": "Check the site, credential and permissions, then retry.",
+        "switchKey": "This is a model API key. Select API Key.",
+        "switchSession": "Use the session or personal token tab for this credential."
       },
       "tokens": {
         "title": "Access tokens",

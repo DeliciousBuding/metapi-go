@@ -32,8 +32,6 @@ const presetState = vi.hoisted(() => ({
   data: [] as SiteInitializationPreset[],
   isSuccess: true,
 }))
-const showAccountCreatedToast = vi.hoisted(() => vi.fn())
-const showAccountLoginToast = vi.hoisted(() => vi.fn())
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
@@ -54,11 +52,6 @@ vi.mock('../api', () => ({
   useLoginAccount: () => mutations.login,
   useUpdateAccount: () => mutations.update,
   useVerifyAccountToken: () => mutations.verify,
-}))
-
-vi.mock('./account-created-toast', () => ({
-  showAccountCreatedToast,
-  showAccountLoginToast,
 }))
 
 const sites = [
@@ -106,8 +99,6 @@ beforeEach(async () => {
   mutations.login.mutateAsync.mockReset()
   mutations.update.mutateAsync.mockReset()
   mutations.verify.mutateAsync.mockReset()
-  showAccountCreatedToast.mockReset()
-  showAccountLoginToast.mockReset()
   toastMocks.success.mockReset()
   toastMocks.warning.mockReset()
   toastMocks.error.mockReset()
@@ -249,7 +240,7 @@ describe('AccountFormDialog deep-link credential mode hint', () => {
 })
 
 describe('AccountFormDialog submission contracts', () => {
-  it('hands the top-level created account id to the guided route toast', async () => {
+  it('uses the top-level id for the saved account', async () => {
     mutations.create.mutateAsync.mockResolvedValue({ id: 42 })
     renderAccountForm()
 
@@ -258,13 +249,12 @@ describe('AccountFormDialog submission contracts', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
 
-    await waitFor(() => {
-      expect(showAccountCreatedToast).toHaveBeenCalledWith(42, 7, {
-        tokenCount: undefined,
-        tokenSyncStatus: undefined,
-        tokenSyncMessage: undefined,
-      })
-    })
+    expect(
+      await screen.findByRole('heading', { name: 'Account added #42' })
+    ).toBeVisible()
+    expect(
+      screen.queryByLabelText('Access Token / Cookie')
+    ).not.toBeInTheDocument()
   })
 
   it('updates non-secret fields without replacing a redacted credential', async () => {
@@ -306,7 +296,7 @@ describe('AccountFormDialog submission contracts', () => {
 })
 
 describe('AccountFormDialog token sync truthfulness', () => {
-  it('forwards the create sync report to the guided route toast', async () => {
+  it('shows the reported key count after creation', async () => {
     mutations.create.mutateAsync.mockResolvedValue({
       id: 42,
       tokenCount: 3,
@@ -320,13 +310,7 @@ describe('AccountFormDialog token sync truthfulness', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
 
-    await waitFor(() => {
-      expect(showAccountCreatedToast).toHaveBeenCalledWith(42, 7, {
-        tokenCount: 3,
-        tokenSyncStatus: 'synced',
-        tokenSyncMessage: 'synced 3 tokens',
-      })
-    })
+    expect(await screen.findByText('Synced 3 keys')).toBeVisible()
   })
 
   it('downgrades a failed login sync to a partial-initialization warning', async () => {
@@ -349,18 +333,14 @@ describe('AccountFormDialog token sync truthfulness', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
 
-    await waitFor(() => {
-      expect(showAccountLoginToast).toHaveBeenCalledWith(9, 7, undefined, {
-        tokenCount: 0,
-        tokenSyncStatus: 'failed',
-        tokenSyncMessage:
-          'partial initialization: token sync failed: upstream 500',
-      })
-    })
-    expect(showAccountCreatedToast).not.toHaveBeenCalled()
+    expect(await screen.findByText(/Sync failed/)).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: 'Account bound successfully #9' })
+    ).toBeVisible()
+    expect(screen.queryByText(/upstream 500/)).not.toBeInTheDocument()
   })
 
-  it('keeps the plain success toast when the login sync is healthy', async () => {
+  it('shows the sync count after binding without an extra toast', async () => {
     mutations.login.mutateAsync.mockResolvedValue({
       success: true,
       account: { id: 9 },
@@ -379,13 +359,7 @@ describe('AccountFormDialog token sync truthfulness', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
 
-    await waitFor(() => {
-      expect(showAccountLoginToast).toHaveBeenCalledWith(9, 7, undefined, {
-        tokenCount: 2,
-        tokenSyncStatus: 'synced',
-        tokenSyncMessage: 'synced 2 tokens',
-      })
-    })
+    expect(await screen.findByText('Synced 2 keys')).toBeVisible()
     expect(toastMocks.success).not.toHaveBeenCalled()
     expect(toastMocks.warning).not.toHaveBeenCalled()
   })
@@ -563,7 +537,9 @@ describe('AccountFormDialog preset onboarding', () => {
       expect(mutations.update.mutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 90,
-          payload: expect.objectContaining({ skipModelFetch: false }),
+          payload: expect.not.objectContaining({
+            skipModelFetch: expect.anything(),
+          }),
         })
       )
     )

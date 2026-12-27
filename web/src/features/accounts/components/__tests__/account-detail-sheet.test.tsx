@@ -3,7 +3,7 @@
 // em dash instead of a misleading $0.00 (issue #889). Mocks only the refresh
 // mutation and the embedded tokens panel; the real sheet renders.
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
@@ -66,6 +66,23 @@ function fieldValue(label: string): string {
 }
 
 describe('AccountDetailSheet amount rendering', () => {
+  it('opens credential repair for the exact account and closes the detail sheet', () => {
+    const account = makeAccount({ id: 41, status: 'expired' })
+    const onEdit = vi.fn()
+    const onOpenChange = vi.fn()
+    render(
+      <AccountDetailSheet
+        account={account}
+        open
+        onOpenChange={onOpenChange}
+        onEdit={onEdit}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit credentials' }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onEdit).toHaveBeenCalledWith(account)
+  })
+
   it('renders never-refreshed (null) amounts as an em dash, not $0.00', () => {
     const account = makeAccount({
       balance: null,
