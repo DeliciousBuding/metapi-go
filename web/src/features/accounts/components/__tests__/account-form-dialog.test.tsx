@@ -65,6 +65,7 @@ describe('AccountFormDialog credential modes', () => {
         mode='create'
         account={null}
         sites={sites}
+        initialSiteId={1}
       />
     )
 
@@ -91,6 +92,7 @@ describe('AccountFormDialog dirty-close guard', () => {
         mode='create'
         account={null}
         sites={sites}
+        initialSiteId={1}
       />
     )
 

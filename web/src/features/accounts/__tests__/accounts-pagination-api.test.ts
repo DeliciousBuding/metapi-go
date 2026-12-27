@@ -45,7 +45,7 @@ describe('fetchAccountsPage', () => {
   })
 
   it('degrades a missing total to the returned page length', async () => {
-    getAccountsPageMock.mockResolvedValue({ items: [{ id: 1 }] })
+    getAccountsPageMock.mockResolvedValue({ items: [{ id: 1 }], sites: [] })
 
     const page = await fetchAccountsPage({
       pageIndex: 0,
@@ -56,5 +56,18 @@ describe('fetchAccountsPage', () => {
     })
 
     expect(page.total).toBe(1)
+  })
+
+  it('does not treat an unreadable site list as an empty installation', async () => {
+    getAccountsPageMock.mockResolvedValue({ items: [], sites: null })
+    await expect(
+      fetchAccountsPage({
+        pageIndex: 0,
+        pageSize: 20,
+        q: '',
+        status: '',
+        site: '',
+      })
+    ).rejects.toThrow()
   })
 })

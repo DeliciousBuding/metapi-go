@@ -81,9 +81,11 @@ function buildAccountsHref(
   // resurrect siteId/create and reopen the dialog on the next reload).
   const guidedSiteId = currentParams.get('siteId')
   const guidedCreate = currentParams.get('create')
+  const guidedSegment = currentParams.get('segment')
   const attentionAccountId = currentParams.get('accountId')
   if (guidedSiteId) params.set('siteId', guidedSiteId)
   if (guidedCreate) params.set('create', guidedCreate)
+  if (guidedSegment) params.set('segment', guidedSegment)
   if (attentionAccountId) params.set('accountId', attentionAccountId)
   const queryString = params.toString()
   return queryString ? `/accounts?${queryString}` : '/accounts'

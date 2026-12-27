@@ -27,8 +27,6 @@ const mutations = vi.hoisted(() => ({
   update: { mutateAsync: vi.fn(), isPending: false },
   verify: { mutateAsync: vi.fn() },
 }))
-const showAccountCreatedToast = vi.hoisted(() => vi.fn())
-const showAccountLoginToast = vi.hoisted(() => vi.fn())
 
 vi.mock('@/features/sites', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/sites')>()),
@@ -41,11 +39,6 @@ vi.mock('../../api', () => ({
   useLoginAccount: () => mutations.login,
   useUpdateAccount: () => mutations.update,
   useVerifyAccountToken: () => mutations.verify,
-}))
-
-vi.mock('../account-created-toast', () => ({
-  showAccountCreatedToast,
-  showAccountLoginToast,
 }))
 
 const sites: Site[] = [
@@ -113,8 +106,6 @@ beforeEach(async () => {
   mutations.login.mutateAsync.mockReset()
   mutations.update.mutateAsync.mockReset()
   mutations.verify.mutateAsync.mockReset()
-  showAccountCreatedToast.mockReset()
-  showAccountLoginToast.mockReset()
 })
 
 afterEach(() => cleanup())
@@ -227,11 +218,9 @@ describe('AccountFormDialog searchable site selector', () => {
     })
     const payload = mutations.create.mutateAsync.mock.calls[0]?.[0]?.payload
     expect(typeof payload?.siteId).toBe('number')
-    expect(showAccountCreatedToast).toHaveBeenCalledWith(77, 102, {
-      tokenCount: undefined,
-      tokenSyncStatus: undefined,
-      tokenSyncMessage: undefined,
-    })
+    expect(
+      await screen.findByRole('heading', { name: 'Account added #77' })
+    ).toBeVisible()
   })
 
   it('preserves the initialSiteId deep-link selection', async () => {

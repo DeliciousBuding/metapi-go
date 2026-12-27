@@ -159,6 +159,7 @@ export function AccountSiteField({
                             value={getSiteSearchValue(site)}
                             data-checked={field.value === site.id}
                             onSelect={() => {
+                              if (field.value !== site.id) form.clearErrors()
                               if (
                                 inferCredentialMode &&
                                 !form.getFieldState('credentialMode').isDirty &&

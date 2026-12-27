@@ -33,12 +33,15 @@ export function ApiKeyFields({
             <FormControl>
               <Textarea
                 rows={3}
+                autoComplete='off'
+                spellCheck={false}
                 placeholder={t('accounts.formApiKey.apiKeyPlaceholder')}
                 className='font-mono text-xs'
                 {...field}
                 value={field.value ?? ''}
               />
             </FormControl>
+            <FormDescription>{t('accounts.formApiKey.hint')}</FormDescription>
             <FormMessage />
           </FormItem>
         )}

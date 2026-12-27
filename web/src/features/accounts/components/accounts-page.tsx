@@ -93,8 +93,15 @@ export function AccountsPage() {
   }, [data, urlState.pagination])
   const sites = data?.sites ?? []
 
-  const { openCreate, openImport, openEdit, openDelete, openDetail, dialogs } =
-    useAccountsPageDialogs(accounts, accountsPageQuery)
+  const {
+    openCreate,
+    openImport,
+    openEdit,
+    openDelete,
+    openDetail,
+    dialogs,
+    lookup,
+  } = useAccountsPageDialogs(accounts, accountsPageQuery)
   const {
     rowActions,
     pendingStatusId,
@@ -201,6 +208,7 @@ export function AccountsPage() {
         }
       />
 
+      {lookup}
       <div
         role='group'
         aria-label={t('accounts.page.filterStatusTitle')}

@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react'
 import type { SubmitErrorHandler, UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { useReauthReplay } from '@/components/common/reauth-provider'
+import { isReauthRequired } from '@/lib/http-client'
 import { toast } from '@/lib/toast'
 
 import {
@@ -15,10 +17,13 @@ import {
   type AccountFormValues,
 } from '../lib/accounts-schema'
 import type { Account } from '../types'
-import {
-  showAccountCreatedToast,
-  showAccountLoginToast,
-} from './account-created-toast'
+import { accountSetupResult } from './account-setup-result'
+
+const credentialField = {
+  password: 'password',
+  apikey: 'apiToken',
+  session: 'accessToken',
+} as const
 
 export function useAccountFormSubmit(
   form: UseFormReturn<AccountFormValues>,
@@ -31,7 +36,20 @@ export function useAccountFormSubmit(
   const updateMutation = useUpdateAccount()
   const handleReauth = useReauthReplay()
   const loginMutation = useLoginAccount()
+  const [setup, setSetup] = useState<ReturnType<typeof accountSetupResult>>()
   const onSubmit = async (values: AccountFormValues) => {
+    const fail = (message: string) => {
+      const field = credentialField[values.credentialMode]
+      form.setError(field, { type: 'server', message })
+    }
+    const finish = (result: ReturnType<typeof accountSetupResult>) => {
+      if (!Number.isSafeInteger(result.accountId) || result.accountId <= 0) {
+        fail('accounts.form.unconfirmed')
+        return
+      }
+      form.reset()
+      setSetup(result)
+    }
     if (values.credentialMode === 'password') {
       try {
         const result = await loginMutation.mutateAsync({
@@ -39,20 +57,16 @@ export function useAccountFormSubmit(
           username: values.username?.trim() ?? '',
           password: values.password ?? '',
         })
-        showAccountLoginToast(
-          result?.account?.id,
-          values.siteId,
-          result?.reusedAccount,
-          {
-            tokenCount: result?.tokenCount,
-            tokenSyncStatus: result?.tokenSyncStatus,
-            tokenSyncMessage: result?.tokenSyncMessage,
-          }
+        finish(
+          accountSetupResult(
+            result?.account?.id ?? 0,
+            values.siteId,
+            'password',
+            result ?? {}
+          )
         )
-        form.reset()
-        onOpenChange(false)
       } catch {
-        // http-client already toasted the business/network error.
+        fail('accounts.form.loginRetry')
       }
       return
     }
@@ -64,37 +78,51 @@ export function useAccountFormSubmit(
     }
     const save = async (confirmToken?: string) => {
       if (isEdit && account) {
+        // An omitted proxy may be redacted or absent on older snapshots.
+        // Only an explicit clear should delete a stored proxy.
+        if (!form.getFieldState('proxyUrl').isDirty) delete payload.proxyUrl
+        if (!form.getFieldState('skipModelFetch').isDirty)
+          delete payload.skipModelFetch
         await updateMutation.mutateAsync({
           id: account.id,
           payload,
           confirmToken,
         })
+        form.reset()
+        onOpenChange(false)
       } else {
         const result = await createMutation.mutateAsync({
           payload,
           confirmToken,
         })
-        showAccountCreatedToast(
-          resolveCreatedAccountId(result),
-          values.siteId,
-          {
-            tokenCount: result?.tokenCount,
-            tokenSyncStatus: result?.tokenSyncStatus,
-            tokenSyncMessage: result?.tokenSyncMessage,
-          }
+        finish(
+          accountSetupResult(
+            resolveCreatedAccountId(result) ?? 0,
+            values.siteId,
+            values.credentialMode,
+            result ?? {}
+          )
         )
       }
-      form.reset()
-      onOpenChange(false)
     }
     try {
       await save()
     } catch (error) {
       // A per-account proxy redirects the stored upstream credential; the
       // backend answers reauthRequired until the master token is re-entered.
-      handleReauth(error, t('reauth.operations.accountProxy'), (confirmToken) =>
-        save(confirmToken)
+      const handled = handleReauth(
+        error,
+        t('reauth.operations.accountProxy'),
+        async (confirmToken) => {
+          try {
+            await save(confirmToken)
+          } catch (replayError) {
+            if (!isReauthRequired(replayError)) fail('accounts.form.saveRetry')
+            throw replayError
+          }
+        }
       )
+      if (!handled) fail('accounts.form.saveRetry')
     }
   }
 
@@ -106,6 +134,19 @@ export function useAccountFormSubmit(
     createMutation.isPending ||
     updateMutation.isPending ||
     loginMutation.isPending
+  // Chromium refuses focus while the request still makes the form inert.
+  // Wait for the commit that makes the credential editable again.
+  const field = credentialField[form.watch('credentialMode')]
+  const error = form.formState.errors[field]
+  useEffect(() => {
+    if (!isSubmitting && error?.type === 'server') form.setFocus(field)
+  }, [form, field, error, isSubmitting])
 
-  return { onSubmit, onInvalid, isSubmitting }
+  return {
+    onSubmit,
+    onInvalid,
+    isSubmitting,
+    setup,
+    clearSetup: () => setSetup(undefined),
+  }
 }

@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/spinner'
 
 import { useVerifyAccountToken } from '../api'
 import {
+  activeAccountValues,
   buildAccountVerifyPayload,
   type AccountFormValues,
 } from '../lib/accounts-schema'
@@ -19,27 +20,15 @@ import type { CredentialMode } from '../types'
 type VerificationState =
   | { status: 'idle' }
   | { status: 'pending' }
-  | { status: 'verified'; tokenType: string; modelCount: number }
-  | { status: 'failed'; message: string }
-
-function resolveAxiosErrorMessage(error: unknown): string {
-  if (error && typeof error === 'object') {
-    const response = (error as { response?: { data?: unknown } }).response
-    const data = response?.data
-    if (data && typeof data === 'object') {
-      const message = (data as { error?: unknown }).error
-      if (typeof message === 'string' && message.trim()) return message
-    }
-  }
-  return ''
-}
+  | { status: 'verified'; tokenType: 'session' | 'apikey' }
+  | { status: 'failed'; messageKey: string }
 
 export function useCredentialVerification(
   form: UseFormReturn<AccountFormValues>,
   open: boolean,
-  credentialMode: CredentialMode
+  credentialMode: CredentialMode,
+  platform?: string | null
 ) {
-  const { t } = useTranslation()
   const verifyMutation = useVerifyAccountToken()
   // Inline credential verification (session / apikey only). Password mode
   // binds through the real login submit path, so it never verifies inline.
@@ -55,6 +44,9 @@ export function useCredentialVerification(
   useEffect(() => {
     verificationRequestId.current += 1
     setVerification({ status: 'idle' })
+    return () => {
+      verificationRequestId.current += 1
+    }
   }, [
     open,
     watchedSiteId,
@@ -63,39 +55,60 @@ export function useCredentialVerification(
     watchedApiToken,
     watchedPlatformUserId,
     watchedProxyUrl,
+    platform,
   ])
 
   const handleVerify = async () => {
-    const resolved = buildAccountVerifyPayload(form.getValues())
+    const credential = credentialMode === 'apikey' ? 'apiToken' : 'accessToken'
+    const fail = (messageKey: string) => {
+      setVerification({ status: 'failed', messageKey })
+      form.setFocus(credential)
+    }
+    const active = activeAccountValues(form.getValues(), platform)
+    if (
+      active.platformUserId !== undefined &&
+      (!Number.isSafeInteger(active.platformUserId) ||
+        active.platformUserId < 1)
+    ) {
+      form.setError(
+        'platformUserId',
+        { message: 'accounts.schema.positiveInteger' },
+        { shouldFocus: true }
+      )
+      return
+    }
+    form.clearErrors('platformUserId')
+    const resolved = buildAccountVerifyPayload(active)
     if (!resolved.ok) {
-      setVerification({
-        status: 'failed',
-        message: t(
-          resolved.error === 'site'
-            ? 'accounts.verify.siteRequired'
-            : 'accounts.verify.tokenRequired'
-        ),
-      })
+      fail(
+        resolved.error === 'site'
+          ? 'accounts.verify.siteRequired'
+          : 'accounts.verify.tokenRequired'
+      )
       return
     }
     const currentRequestId = verificationRequestId.current + 1
     verificationRequestId.current = currentRequestId
+    form.clearErrors(credential)
     setVerification({ status: 'pending' })
     try {
       const result = await verifyMutation.mutateAsync(resolved.payload)
       if (verificationRequestId.current !== currentRequestId) return
-      setVerification({
-        status: 'verified',
-        tokenType: result.tokenType ?? 'unknown',
-        modelCount: result.modelCount ?? 0,
-      })
-    } catch (error) {
+      if (result?.tokenType !== 'session' && result?.tokenType !== 'apikey') {
+        fail('accounts.verify.retryHint')
+      } else if (result.tokenType !== credentialMode) {
+        fail(
+          result.tokenType === 'apikey'
+            ? 'accounts.verify.switchKey'
+            : 'accounts.verify.switchSession'
+        )
+      } else {
+        setVerification({ status: 'verified', tokenType: result.tokenType })
+      }
+    } catch {
       if (verificationRequestId.current !== currentRequestId) return
-      const backendMessage = resolveAxiosErrorMessage(error)
-      setVerification({
-        status: 'failed',
-        message: backendMessage || t('accounts.verify.failed'),
-      })
+      // Upstream errors can echo the submitted secret.
+      fail('accounts.verify.retryHint')
     }
   }
   return { verification, onVerify: handleVerify }
@@ -121,26 +134,32 @@ export function VerifyCredentialFeedback({
         {verification.status === 'pending' ? (
           <Spinner className='size-3.5' />
         ) : null}
-        {t('accounts.verify.button')}
+        {t(
+          verification.status === 'failed'
+            ? 'accounts.verify.retry'
+            : 'accounts.verify.button'
+        )}
       </Button>
       {verification.status === 'verified' && (
-        <p className='text-success flex items-center gap-1.5 text-xs'>
+        <p
+          role='status'
+          className='text-success flex items-center gap-1.5 text-xs'
+        >
           <CheckCircle2 className='size-3.5' />
-          {t('accounts.verify.verified', {
-            tokenType: verification.tokenType,
-            modelCount: verification.modelCount,
-          })}
+          {t(
+            verification.tokenType === 'session'
+              ? 'accounts.verify.verified'
+              : 'accounts.verify.keyVerified'
+          )}
         </p>
       )}
       {verification.status === 'failed' && (
-        <div className='text-destructive space-y-0.5 text-xs'>
+        <div role='alert' className='text-destructive space-y-0.5 text-xs'>
           <p className='flex items-center gap-1.5'>
             <TriangleAlert className='size-3.5' />
             {t('accounts.verify.failed')}
           </p>
-          {verification.message && (
-            <p className='text-destructive/80'>{verification.message}</p>
-          )}
+          <p>{t(verification.messageKey)}</p>
         </div>
       )}
     </div>

@@ -54,11 +54,6 @@ vi.mock('../api', () => ({
   resolveCreatedAccountId: () => 1,
 }))
 
-vi.mock('../components/account-created-toast', () => ({
-  showAccountCreatedToast: vi.fn(),
-  showAccountLoginToast: vi.fn(),
-}))
-
 const probeSite = {
   id: 7,
   siteId: 0,
