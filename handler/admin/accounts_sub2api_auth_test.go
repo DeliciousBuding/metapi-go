@@ -2,15 +2,69 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/store"
 	"github.com/go-chi/chi/v5"
 )
 
 // ---- Sub2API managed auth merge (#194) ----
+
+func TestAccounts_Create_Sub2ApiManagedSession(t *testing.T) {
+	db, r, _ := setupAccountsTest(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch req.URL.Path {
+		case "/api/v1/auth/me":
+			fmt.Fprint(w, `{"code":0,"data":{"id":42,"username":"fixture","balance":1}}`)
+		case "/api/v1/keys", "/api/v1/subscriptions/summary":
+			fmt.Fprint(w, `{"code":0,"data":{"items":[],"total":0}}`)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer upstream.Close()
+	site := doPostJSON(t, r, "/api/sites", map[string]any{"name": "sub2api", "platform": "sub2api", "url": upstream.URL})
+	var saved struct{ ID int64 }
+	if site.Code != 200 || json.Unmarshal(site.Body.Bytes(), &saved) != nil || saved.ID == 0 {
+		t.Fatalf("create site, HTTP %d", site.Code)
+	}
+	for _, mode := range []string{"session", "auto", "apikey"} {
+		t.Run(mode, func(t *testing.T) {
+			resp := doPostJSON(t, r, "/api/accounts", map[string]any{
+				"siteId": saved.ID, "username": mode, "credentialMode": mode, "skipModelFetch": true,
+				"accessToken": "synthetic-session", "refreshToken": "  synthetic-refresh  ", "tokenExpiresAt": 1712345678,
+			})
+			var result struct{ ID int64 }
+			if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &result) != nil || result.ID == 0 {
+				t.Fatalf("create account, HTTP %d", resp.Code)
+			}
+			if strings.Contains(resp.Body.String(), "synthetic-refresh") || strings.Contains(resp.Body.String(), "synthetic-session") {
+				t.Error("account creation echoed a credential")
+			}
+			account, err := service.GetAccountByID(db, result.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			managed := service.GetSub2ApiAuthFromExtraConfig(account.ExtraConfig)
+			if mode == "apikey" {
+				if managed != nil || strings.Contains(*account.ExtraConfig, "synthetic-refresh") {
+					t.Error("API key acquired managed session credentials")
+				}
+				return
+			}
+			if managed["refreshToken"] != "synthetic-refresh" || managed["tokenExpiresAt"] != float64(1712345678000) || !service.IsManagedSub2ApiTokenDue(managed["tokenExpiresAt"]) {
+				t.Error("managed refresh cannot read the normalized session credential")
+			}
+		})
+	}
+}
 
 func setupSub2ApiAccountFixture(t *testing.T, db *store.DB, r chi.Router, extraConfig string) (int64, int64) {
 	t.Helper()

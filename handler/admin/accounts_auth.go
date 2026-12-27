@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -14,10 +13,12 @@ import (
 	"github.com/deliciousbuding/metapi-go/routing"
 	"github.com/deliciousbuding/metapi-go/service"
 	"github.com/deliciousbuding/metapi-go/service/checkin"
+	"github.com/deliciousbuding/metapi-go/service/oauth"
 	"github.com/deliciousbuding/metapi-go/store"
 )
 
 func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
 	var body payloads.AccountLoginPayload
 	if err := decodeJSONRequest(r, &body); err != nil {
 		writeErrorWithRequest(w, r, http.StatusBadRequest, "Invalid login payload: "+err.Error())
@@ -49,34 +50,46 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		writeErrorWithRequest(w, r, http.StatusBadRequest, "unsupported platform: "+site.Platform)
 		return
 	}
-	var existing store.Account
-	err := h.db.Get(&existing,
-		"SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE a.site_id = ? AND a.username = ?",
+	var matches []store.Account
+	if err := h.db.Select(&matches,
+		"SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE a.site_id = ? AND a.username = ? LIMIT 2",
 		body.SiteID, body.Username,
-	)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	); err != nil {
 		writeErrorWithRequest(w, r, http.StatusInternalServerError, "Failed to load account.")
 		return
 	}
-	reused := err == nil
-	existingCredential := ""
+	// A display name can also belong to a relay key or OAuth connection.
+	// Never attach a password to an ambiguous or independently managed row.
+	if len(matches) > 1 {
+		writeErrorWithRequest(w, r, http.StatusConflict, "Multiple accounts match this site and username.")
+		return
+	}
+	reused := len(matches) == 1
+	var existing store.Account
 	if reused {
-		existingCredential = existing.AccessToken
+		existing = matches[0]
+		if service.IsAPIKeyConnection(&existing) || oauth.GetOauthInfoFromAccount(&existing) != nil {
+			writeErrorWithRequest(w, r, http.StatusConflict, "This username belongs to a different connection type.")
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	loginResult, err := platform.LoginReusingCredential(adp, ctx, site.URL, body.Username, body.Password, nil, service.BuildPlatformProxyConfigForToken(h.cfg, &site, body.Username), existingCredential)
-	if err != nil {
-		slog.Warn("Account login failed", "err", err, "site_id", site.ID, "platform", site.Platform)
-		writeErrorWithRequest(w, r, http.StatusUnauthorized, "login failed")
-		return
-	}
-	if loginResult == nil || !loginResult.Success || strings.TrimSpace(loginResult.AccessToken) == "" {
+	loginResult, err := platform.LoginReusingCredential(adp, ctx, site.URL, body.Username, body.Password, nil, service.BuildPlatformProxyConfigForToken(h.cfg, &site, body.Username), existing.AccessToken)
+	if err != nil || loginResult == nil || !loginResult.Success || strings.TrimSpace(loginResult.AccessToken) == "" {
 		message := "login failed"
-		if loginResult != nil && strings.TrimSpace(loginResult.Message) != "" {
+		if err == nil && loginResult != nil && strings.TrimSpace(loginResult.Message) != "" {
 			message = strings.TrimSpace(loginResult.Message)
+			// Keep adapter guidance (MFA, manual PAT import, rate limits) but
+			// never relay an upstream echo of a submitted or stored credential.
+			for _, secret := range []string{body.Password, existing.AccessToken, coalescePtr(existing.APIToken, ""), loginResult.AccessToken} {
+				if secret = strings.TrimSpace(secret); secret != "" && strings.Contains(message, secret) {
+					message = "login failed"
+					break
+				}
+			}
 		}
-		writeErrorWithRequest(w, r, http.StatusUnauthorized, message)
+		writeErrorCodeWithRequest(w, r, http.StatusUnauthorized, ErrorCodeUpstreamLoginFailed, message)
 		return
 	}
 	loginAccessToken := strings.TrimSpace(loginResult.AccessToken)
@@ -100,29 +113,43 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if uid := loginResult.PlatformUserID; uid != nil && *uid > 0 {
+		if previous, ok := service.GetPlatformUserIdFromExtraConfig(existing.ExtraConfig); ok && previous > 0 && previous != int64(*uid) {
+			writeErrorWithRequest(w, r, http.StatusConflict, "Login returned a different platform user ID.")
+			return
+		}
 		extraConfig["platformUserId"] = *uid
 	}
 	extraConfigStr := service.MarshalExtraConfig(extraConfig)
 
+	accountID := existing.ID
 	if reused {
-		// Update existing account
-		if _, err := h.db.Exec(
-			`UPDATE accounts SET access_token = ?, checkin_enabled = ?, status = 'active',
-			 extra_config = ?, updated_at = ? WHERE id = ?`,
-			loginAccessToken, true, extraConfigStr, now, existing.ID,
-		); err != nil {
+		expected := &service.AccountWithSite{Account: existing, Site: site}
+		err := service.WithAccountTarget(r.Context(), h.db, expected, func(tx *store.Tx, current *service.AccountWithSite) error {
+			merged, err := passwordBindingConfig(current.Account.ExtraConfig, extraConfig)
+			if err != nil {
+				return err
+			}
+			return service.UpdateAccountFieldsTx(tx, accountID, map[string]any{
+				"accessToken": loginAccessToken, "status": "active", "extraConfig": merged,
+			})
+		})
+		if errors.Is(err, service.ErrAccountTargetChanged) {
+			writeErrorWithRequest(w, r, http.StatusConflict, "Account or site changed during login. Retry with the current settings.")
+			return
+		}
+		if err != nil {
 			slog.Error("Failed to update login account", "err", err, "account_id", existing.ID)
 			writeErrorWithRequest(w, r, http.StatusInternalServerError, "Failed to save account.")
 			return
 		}
 	} else {
 		sortOrder, _ := service.GetNextAccountSortOrder(h.db)
-		if _, err := h.db.Exec(
+		if err := h.db.QueryRowx(
 			`INSERT INTO accounts (site_id, username, access_token, checkin_enabled, status,
 			 is_pinned, sort_order, extra_config, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
+			 VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?) RETURNING id`,
 			body.SiteID, body.Username, loginAccessToken, true, false, sortOrder, extraConfigStr, now, now,
-		); err != nil {
+		).Scan(&accountID); err != nil {
 			slog.Error("Failed to insert login account", "err", err, "site_id", body.SiteID)
 			writeErrorWithRequest(w, r, http.StatusInternalServerError, "Failed to save account.")
 			return
@@ -131,7 +158,7 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 
 	// Fetch the created/updated account for response
 	var loginAcct store.Account
-	if err := h.db.Get(&loginAcct, "SELECT "+store.AccountSelectColumns+" FROM accounts a WHERE a.site_id = ? AND a.username = ?", body.SiteID, body.Username); err != nil {
+	if err := h.db.Get(&loginAcct, store.AccountByIDSQL, accountID); err != nil {
 		slog.Error("Failed to load login account", "err", err, "site_id", body.SiteID)
 		writeErrorCodeWithRequest(w, r, http.StatusInternalServerError, ErrorCodeResourceLoadFailed, "Failed to load account.")
 		return
@@ -140,17 +167,21 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		"id":             loginAcct.ID,
 		"siteId":         loginAcct.SiteID,
 		"username":       loginAcct.Username,
-		"accessToken":    loginAcct.AccessToken,
 		"apiToken":       loginAcct.APIToken,
 		"balance":        loginAcct.Balance,
 		"status":         loginAcct.Status,
 		"isPinned":       loginAcct.IsPinned,
 		"sortOrder":      loginAcct.SortOrder,
 		"checkinEnabled": loginAcct.CheckinEnabled,
-		"extraConfig":    loginAcct.ExtraConfig,
+		"extraConfig":    extraConfigStr,
 		"createdAt":      loginAcct.CreatedAt,
 		"updatedAt":      loginAcct.UpdatedAt,
 	}
+	// Only the newly obtained session is provisioned to the caller. The
+	// caller has no need for saved proxy details, relay keys or passwordCipher.
+	service.RedactAccountSecrets(loginAcctMap)
+	loginAcctMap["accessToken"] = loginAccessToken
+	loginAcctMap["apiToken"] = nil
 	// Auto-sync upstream tokens for the session-credential account (#1002);
 	// report the real persisted count instead of a fixed tokenCount.
 	syncReport := syncTokensAfterAccountCreate(r.Context(), h.db, h.cfg, loginAcct.ID)
@@ -177,4 +208,26 @@ func (h *accountsHandler) loginAccount(w http.ResponseWriter, r *http.Request) {
 		"reusedAccount":    reused,
 		"checkinStatus":    checkin.InspectBinding(r.Context(), h.cfg, h.db, &site, &loginAcct),
 	})
+}
+
+// Merge preferences from the locked row. Rebuild identity and expiration
+// fields exclusively from this login, even when it supplied no user ID.
+func passwordBindingConfig(stored *string, binding map[string]any) (*string, error) {
+	config := service.ParseExtraConfig(stored)
+	if config == nil {
+		if stored != nil && strings.TrimSpace(*stored) != "" {
+			return nil, errors.New("invalid account configuration")
+		}
+		config = make(map[string]any)
+	}
+	for _, key := range []string{"platformUserId", "oauth", "sub2apiAuth", "tokenExpiresAt", "refreshToken", "accessToken", "apiToken", "sessionToken", "idToken"} {
+		delete(config, key)
+	}
+	if health, ok := config["runtimeHealth"].(map[string]any); ok && health["source"] == string(service.HealthSourceAuth) {
+		delete(config, "runtimeHealth")
+	}
+	for k, v := range binding {
+		config[k] = v
+	}
+	return service.MarshalExtraConfig(config), nil
 }

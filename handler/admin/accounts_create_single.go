@@ -206,9 +206,15 @@ func (h *accountsHandler) createSingleAccount(ctx context.Context, body payloads
 	if resolvedPlatformUserID != nil {
 		extraConfig["platformUserId"] = *resolvedPlatformUserID
 	}
-	// Store tokenExpiresAt for session-mode accounts
-	if body.TokenExpiresAt != nil && resolvedCredentialMode == service.CredentialModeSession {
-		extraConfig["tokenExpiresAt"] = *body.TokenExpiresAt
+	if tokenType == "session" {
+		if service.IsSub2ApiPlatform(site.Platform) {
+			// The scheduler and balance refresh both read the managed block.
+			if auth := service.BuildMergedSub2ApiAuth(nil, body.RefreshToken, body.TokenExpiresAt, nil); auth != nil {
+				extraConfig["sub2apiAuth"] = auth
+			}
+		} else if body.TokenExpiresAt != nil {
+			extraConfig["tokenExpiresAt"] = *body.TokenExpiresAt
+		}
 	}
 	// Preserve skipModelFetch intent for docs / future init queues.
 	if skipModelFetch {

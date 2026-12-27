@@ -33,6 +33,10 @@ const (
 	// tokens / accounts-health route families).
 	ErrorCodeAccountNotFound = "accountNotFound"
 
+	// ErrorCodeUpstreamLoginFailed distinguishes a site login rejection from
+	// a missing or expired admin session on the same route.
+	ErrorCodeUpstreamLoginFailed = "upstreamLoginFailed"
+
 	// ErrorCodeOperationNotImplemented marks an honest 501 residual surface
 	// (a known unimplemented feature — never a fake stub success). Emitted on
 	// the residual 501 bodies via writeNotImplementedResidual.

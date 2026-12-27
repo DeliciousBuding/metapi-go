@@ -117,8 +117,15 @@ apiClient.interceptors.response.use(
     // like a 401 (legacy Bearer track after a rotation). IP-allowlist 403s
     // carry "IP not allowed" and must NOT clear the session — they fall
     // through to the generic error toast below.
+    // Password binding can fail at the upstream while the admin cookie is
+    // still valid. A missing or expired admin session on this same POST
+    // must still redirect, including a legacy 401 without an error code.
+    const upstreamLoginFailed =
+      config?.url === '/api/accounts/login' &&
+      config.method === 'post' &&
+      resolveAuthErrorCode(data) === 'upstreamLoginFailed'
     const sessionInvalid =
-      status === 401 ||
+      (status === 401 && !upstreamLoginFailed) ||
       (status === 403 && resolveAuthErrorCode(data) === 'authInvalidToken')
     const sessionInvalidMessageKey =
       status === 401 ? 'common.sessionExpired' : 'common.tokenInvalid'
