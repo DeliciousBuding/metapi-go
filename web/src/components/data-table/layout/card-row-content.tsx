@@ -1,17 +1,11 @@
 // metapi-go/data-table — CardRowContent: one row rendered as a card.
 //
-// The mobile list and the desktop card grid differ only in their container (a
-// single bordered list versus a responsive grid), so the per-row content lives
-// here and both render the same thing. That is the whole reason this module
-// exists: a card that looks different on a phone and on a narrow desktop window
-// is a bug nobody would think to file.
-//
 // Two layouts, chosen per table by `tableHasCompactMeta`:
 //
 //   compact    a column declared `mobileTitle` / `mobileBadge`, so the card gets
 //              a header row — title left, badge right — and the rest of the
-//              fields wrap into two columns beneath it, with the action menu on
-//              its own bottom-right row.
+//              fields wrap into two columns beneath it. Actions sit beside the
+//              badge when requested, otherwise below the fields.
 //   condensed  no column declared either, so every field renders as a
 //              label/value line. Used by tables that were never given a card
 //              design and still have to be readable on a phone.
@@ -20,6 +14,7 @@
 
 import type { Cell, Row } from '@tanstack/react-table'
 
+import { ExpandableText } from '@/components/common/expandable-text'
 import { cn } from '@/lib/utils'
 
 import { getCellLabel, renderCellContent } from './card-cell-utils'
@@ -34,15 +29,19 @@ type CardCells<TData> = {
 /**
  * Splits a row's visible cells into the roles the card layout needs.
  *
- * The selection column is dropped (the card is not selectable in place) and the
- * action menu is pulled out of the field flow so it can sit bottom-right. Title
+ * The list owns selection. Keep actions out of the grid of data fields. Title
  * and badge are only looked for in the compact layout: in the condensed one they
  * are ordinary fields, which is what makes the two layouts share this function.
  */
 function cardCells<TData>(row: Row<TData>, compact: boolean): CardCells<TData> {
-  const cells = row
-    .getVisibleCells()
-    .filter((cell) => cell.column.id !== 'select')
+  const cells = row.getVisibleCells().filter((cell) => {
+    const meta = cell.column.columnDef.meta
+    return (
+      cell.column.id !== 'select' &&
+      !meta?.mobileHidden &&
+      !meta?.mobileHideWhen?.(row.original)
+    )
+  })
   const actions = cells.find((cell) => cell.column.id === 'actions')
   const title = compact
     ? cells.find((cell) => cell.column.columnDef.meta?.mobileTitle)
@@ -52,14 +51,7 @@ function cardCells<TData>(row: Row<TData>, compact: boolean): CardCells<TData> {
     : undefined
 
   const fields = inMobileOrder(
-    cells.filter(
-      (cell) =>
-        cell !== title &&
-        cell !== badge &&
-        cell !== actions &&
-        !cell.column.columnDef.meta?.mobileHidden &&
-        !cell.column.columnDef.meta?.mobileHideWhen?.(row.original)
-    )
+    cells.filter((cell) => cell !== title && cell !== badge && cell !== actions)
   )
 
   return { actions, badge, fields, title }
@@ -68,7 +60,7 @@ function cardCells<TData>(row: Row<TData>, compact: boolean): CardCells<TData> {
 /**
  * Fields by `mobileOrder`, unordered ones last. `Array.prototype.sort` is
  * stable, so "no order declared" keeps the table's own column order rather than
-// reshuffling it.
+ * reshuffling it.
  */
 function inMobileOrder<TData>(cells: Cell<TData, unknown>[]) {
   return [...cells].sort((a, b) => {
@@ -82,6 +74,19 @@ function inMobileOrder<TData>(cells: Cell<TData, unknown>[]) {
   })
 }
 
+function renderField<TData>(cell: Cell<TData, unknown>) {
+  const content = renderCellContent(cell) ?? '-'
+  if (!cell.column.columnDef.meta?.mobileFullWidth) return content
+  const value = cell.getValue()
+  // The value determines disclosure length only. Always display the column's
+  // own renderer, including safe external links and formatted values.
+  return typeof value === 'string' ? (
+    <ExpandableText text={value}>{content}</ExpandableText>
+  ) : (
+    content
+  )
+}
+
 /**
  * Header row plus a two-column field grid. The grid is what keeps a card with
  * six fields short: fields wrap into columns instead of squeezing onto one line.
@@ -92,16 +97,18 @@ function CompactContent<TData>({ row }: { row: Row<TData> }) {
 
   return (
     <>
-      <div className='flex items-center justify-between gap-2'>
+      <div className='flex flex-wrap items-start gap-x-2 gap-y-1'>
         {title && (
-          <div className='min-w-0 flex-1 text-sm leading-snug font-semibold'>
+          <div className='min-w-0 flex-1 basis-36 self-center text-sm leading-snug font-semibold wrap-anywhere [&_span.truncate]:line-clamp-2 [&_span.truncate]:max-w-full [&_span.truncate]:whitespace-normal'>
             {renderCellContent(title)}
           </div>
         )}
-        <div className='flex shrink-0 items-center gap-1.5'>
-          {badge && <div>{renderCellContent(badge)}</div>}
-          {actionsInHeader && actions && renderCellContent(actions)}
-        </div>
+        {(badge || (actionsInHeader && actions)) && (
+          <div className='ms-auto flex max-w-full flex-wrap items-center justify-end gap-1.5'>
+            {badge && <div>{renderCellContent(badge)}</div>}
+            {actionsInHeader && actions && renderCellContent(actions)}
+          </div>
+        )}
       </div>
 
       {fields.length > 0 && (
@@ -114,7 +121,8 @@ function CompactContent<TData>({ row }: { row: Row<TData> }) {
                 key={cell.id}
                 className={cn(
                   'min-w-0 flex-1 overflow-hidden',
-                  cell.column.columnDef.meta?.mobileFullWidth && 'col-span-2'
+                  cell.column.columnDef.meta?.mobileFullWidth &&
+                    'col-span-2 [&_a]:max-w-full [&_span.truncate]:max-w-full [&_span.truncate]:whitespace-normal'
                 )}
               >
                 {label && (
@@ -123,7 +131,7 @@ function CompactContent<TData>({ row }: { row: Row<TData> }) {
                   </div>
                 )}
                 <div className='text-foreground min-w-0 overflow-hidden text-sm leading-normal [overflow-wrap:anywhere]'>
-                  {renderCellContent(cell) ?? '-'}
+                  {renderField(cell)}
                 </div>
               </div>
             )
@@ -155,7 +163,10 @@ function CondensedContent<TData>({ row }: { row: Row<TData> }) {
 
         if (!label) {
           return (
-            <div key={cell.id} className='flex justify-end overflow-hidden'>
+            <div
+              key={cell.id}
+              className='flex justify-end overflow-hidden wrap-anywhere'
+            >
               {renderCellContent(cell)}
             </div>
           )
@@ -166,7 +177,7 @@ function CondensedContent<TData>({ row }: { row: Row<TData> }) {
             key={cell.id}
             className='flex items-start justify-between gap-2 overflow-hidden'
           >
-            <span className='text-muted-foreground shrink-0 text-xs leading-snug font-medium select-none'>
+            <span className='text-muted-foreground max-w-1/2 shrink-0 text-xs leading-snug font-medium wrap-anywhere select-none'>
               {label}
             </span>
             <div className='text-foreground flex min-w-0 flex-1 items-center justify-end overflow-hidden text-right text-sm leading-normal [overflow-wrap:anywhere]'>

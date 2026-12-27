@@ -12,6 +12,7 @@
 // the current pages need; a third hatch would only be a way to fork the layout.
 import type { Row, Table as TanstackTable } from '@tanstack/react-table'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { QueryErrorBanner } from '@/components/common/query-error-banner'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -171,6 +172,8 @@ export function DataTablePage<TData>(props: DataTablePageProps<TData>) {
   // band intentionally still uses the mobile drawer navigation (768px
   // threshold in useIsMobile) — see lib/breakpoints for the rationale.
   const showMobile = useMediaQuery(TABLE_MOBILE_MEDIA_QUERY)
+  const { t } = useTranslation()
+  const rowCount = props.table.getRowModel().rows.length
 
   const errorBanner = props.error ? (
     <QueryErrorBanner
@@ -178,7 +181,13 @@ export function DataTablePage<TData>(props: DataTablePageProps<TData>) {
       messageKey={props.errorMessageKey}
       onRetry={props.onErrorRetry}
       isRetrying={props.isErrorRetrying}
-    />
+    >
+      {props.errorPlacement === 'inline' && rowCount > 0 && (
+        <span className='text-muted-foreground text-sm'>
+          {t('dataTable.staleRows')}
+        </span>
+      )}
+    </QueryErrorBanner>
   ) : null
 
   // Replace placement (default): the failed load swaps the whole region —
@@ -188,19 +197,25 @@ export function DataTablePage<TData>(props: DataTablePageProps<TData>) {
     return errorBanner
   }
 
+  // An inline failure without cached rows says nothing about the result set.
+  // Keep the toolbar mounted through retry so focus and search drafts survive.
+  const showResults = !errorBanner || rowCount > 0
+
   const tableState = props.table.getState()
   const isFiltered =
     (tableState.columnFilters ?? []).length > 0 ||
     Boolean(tableState.globalFilter) ||
     props.toolbarProps?.hasAdditionalFilters === true ||
     props.toolbarProps?.hasExpandedActiveFilters === true
-  const clearFilters = () => {
-    props.table.resetColumnFilters()
-    props.table.setGlobalFilter('')
-    props.toolbarProps?.onReset?.()
-  }
+  // The toolbar owns the draft as well as Reset. Only a toolbar-less list
+  // needs a separate reset action inside the empty state.
+  const clearFilters = props.toolbarProps
+    ? undefined
+    : () => {
+        props.table.resetColumnFilters(true)
+        props.table.setGlobalFilter('')
+      }
 
-  const rowCount = props.table.getRowModel().rows.length
   // A few rows do not need an internal scroll region. Let the table and its
   // border end with the data instead of filling the rest of a desktop viewport.
   // Loaded pages with more rows keep the sticky header and bounded scrolling.
@@ -223,55 +238,57 @@ export function DataTablePage<TData>(props: DataTablePageProps<TData>) {
           <DataTableToolbar table={props.table} {...props.toolbarProps} />
         )}
 
-        {showMobile ? (
-          // Phone cards grow with their rows and scroll with the page. Keeping
-          // the desktop's fixed-height flex region here clipped later cards
-          // behind the pagination footer, leaving no scrollable way to reach
-          // them.
-          <MobileCardList
-            table={props.table}
-            isLoading={props.isLoading}
-            emptyTitle={props.emptyTitle}
-            emptyDescription={props.emptyDescription}
-            emptyAction={props.emptyAction}
-            emptyIcon={props.emptyIcon}
-            isFiltered={isFiltered}
-            onClearFilters={clearFilters}
-            rowDisclosure={props.rowDisclosure}
-          />
-        ) : (
-          <DataTableView
-            table={props.table}
-            isLoading={props.isLoading}
-            emptyTitle={props.emptyTitle}
-            emptyDescription={props.emptyDescription}
-            emptyAction={props.emptyAction}
-            emptyIcon={props.emptyIcon}
-            isFiltered={isFiltered}
-            onClearFilters={clearFilters}
-            skeletonKeyPrefix={props.skeletonKeyPrefix}
-            renderRow={props.renderRow}
-            rowDisclosure={props.rowDisclosure}
-            splitHeader={fixedHeight}
-            srOnlyHeader={props.srOnlyHeader}
-            containerClassName={cn(
-              fixedHeight && 'min-h-0 flex-1',
-              'transition-opacity duration-150',
-              // Subtle dim only during user-driven page/filter transitions
-              // (`isPlaceholderData`) — never pulse on quiet background
-              // auto-polling (`isFetching && !isPlaceholderData`), and never
-              // block pointer events so rows stay interactive.
-              props.isPlaceholderData && !props.isLoading && 'opacity-80'
-            )}
-          />
-        )}
+        {showResults &&
+          (showMobile ? (
+            // Phone cards grow with their rows and scroll with the page. Keeping
+            // the desktop's fixed-height flex region here clipped later cards
+            // behind the pagination footer, leaving no scrollable way to reach
+            // them.
+            <MobileCardList
+              table={props.table}
+              isLoading={props.isLoading}
+              emptyTitle={props.emptyTitle}
+              emptyDescription={props.emptyDescription}
+              emptyAction={props.emptyAction}
+              emptyIcon={props.emptyIcon}
+              isFiltered={isFiltered}
+              onClearFilters={clearFilters}
+              rowDisclosure={props.rowDisclosure}
+            />
+          ) : (
+            <DataTableView
+              table={props.table}
+              isLoading={props.isLoading}
+              emptyTitle={props.emptyTitle}
+              emptyDescription={props.emptyDescription}
+              emptyAction={props.emptyAction}
+              emptyIcon={props.emptyIcon}
+              isFiltered={isFiltered}
+              onClearFilters={clearFilters}
+              skeletonKeyPrefix={props.skeletonKeyPrefix}
+              renderRow={props.renderRow}
+              rowDisclosure={props.rowDisclosure}
+              splitHeader={fixedHeight}
+              srOnlyHeader={props.srOnlyHeader}
+              containerClassName={cn(
+                fixedHeight && 'min-h-0 flex-1',
+                'transition-opacity duration-150',
+                // Subtle dim only during user-driven page/filter transitions
+                // (`isPlaceholderData`) — never pulse on quiet background
+                // auto-polling (`isFetching && !isPlaceholderData`), and never
+                // block pointer events so rows stay interactive.
+                props.isPlaceholderData && !props.isLoading && 'opacity-80'
+              )}
+            />
+          ))}
       </div>
 
-      {props.bulkActions}
-
-      <div className='pt-2'>
-        <DataTablePagination table={props.table} />
-      </div>
+      {showResults && props.bulkActions}
+      {showResults && (
+        <div className='pt-2'>
+          <DataTablePagination table={props.table} />
+        </div>
+      )}
     </>
   )
 }

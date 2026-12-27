@@ -4,7 +4,7 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import '@/i18n/config'
@@ -16,7 +16,10 @@ const columns: ColumnDef<Row, unknown>[] = [
   { accessorKey: 'name', header: 'Name' },
 ]
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function renderPage(count: number) {
   Object.defineProperty(window, 'matchMedia', {
@@ -44,6 +47,48 @@ function renderPage(count: number) {
 }
 
 describe('desktop table height', () => {
+  it.each([3, 8])(
+    'makes only an overflowing table a keyboard stop (%i rows)',
+    (count) => {
+      const observers = new Set<() => void>()
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(update: () => void) {
+            observers.add(update)
+          }
+          observe() {}
+          disconnect() {}
+        }
+      )
+      renderPage(count)
+      const table = screen.getByRole('table', {
+        name: `Showing 1-${count} of ${count} rows`,
+      })
+      const scroller = table.parentElement
+      if (!scroller) throw new Error('Missing scroll container')
+      let width = 800
+      Object.defineProperties(scroller, {
+        scrollWidth: { value: 800 },
+        clientWidth: { get: () => width },
+      })
+      const resize = (next: number) => {
+        width = next
+        act(() => observers.forEach((update) => update()))
+      }
+      resize(800)
+      expect(scroller).not.toHaveAttribute('tabindex', '0')
+      resize(640)
+      const region = screen.getByRole('region', { name: 'Scrollable table' })
+      expect(region).toBe(scroller)
+      expect(region).toHaveAttribute('tabindex', '0')
+      region.focus()
+      expect(region).toHaveFocus()
+      resize(800)
+      expect(scroller).not.toHaveAttribute('tabindex', '0')
+    }
+  )
+
   it('lets a sparse list end with its rows', () => {
     renderPage(3)
     expect(screen.getAllByRole('row')).toHaveLength(4)

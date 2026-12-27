@@ -31,9 +31,9 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 const INVALID_SELECTOR = '[aria-invalid="true"]'
-const MESSAGE_SELECTOR = '[data-slot="form-message"]'
+const MESSAGE_SELECTOR = '[data-slot="form-message"][role="alert"]'
 const FOCUSABLE_SELECTOR =
-  'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+  'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'
 
 const FormScopeContext = React.createContext<string | null>(null)
 
@@ -59,24 +59,36 @@ function hasFieldErrors(errors: unknown): boolean {
  * "First" is document order, which is what a keyboard or screen-reader user
  * expects after a rejected submit. When the invalid node is not itself focusable
  * — a composite `role="group"` control, or an error message with no marked
- * control — focus lands on the first focusable element of the same item, so the
- * announcement is never left dangling on an unfocusable node.
+ * control — prefer an actionable child of the invalid group over unrelated
+ * controls next to its label. Skip fields that cannot receive focus.
  */
 function focusFirstInvalidField(scopeId: string): void {
   const scopedItems = `[data-form-id="${scopeId}"][data-slot="form-item"]`
 
   for (const item of document.querySelectorAll<HTMLElement>(scopedItems)) {
-    const invalid =
-      item.querySelector<HTMLElement>(INVALID_SELECTOR) ??
-      item.querySelector<HTMLElement>(MESSAGE_SELECTOR)
-    if (!invalid) continue
+    const invalid = item.querySelector<HTMLElement>(INVALID_SELECTOR)
+    if (!invalid && !item.querySelector(MESSAGE_SELECTOR)) continue
 
-    item.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    const focusTarget = invalid.matches(FOCUSABLE_SELECTOR)
-      ? invalid
-      : item.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
-    focusTarget?.focus({ preventScroll: true })
-    return
+    const targets = invalid?.matches(FOCUSABLE_SELECTOR)
+      ? [invalid]
+      : (invalid ?? item).querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+    for (const target of targets) {
+      if (
+        target.matches(':disabled, [aria-disabled="true"]') ||
+        target.closest('[hidden], [inert]')
+      )
+        continue
+      target.focus({ preventScroll: true })
+      if (document.activeElement !== target) continue
+      const reduced = window.matchMedia?.(
+        '(prefers-reduced-motion: reduce)'
+      ).matches
+      item.scrollIntoView({
+        block: 'center',
+        behavior: reduced ? 'instant' : 'smooth',
+      })
+      return
+    }
   }
 }
 
@@ -93,19 +105,21 @@ function SubmitErrorFocus() {
   const scopeId = React.useContext(FormScopeContext)
   const { control } = useFormContext()
   const { errors, submitCount } = useFormState({ control })
+  const hasErrors = hasFieldErrors(errors)
   const handledSubmit = React.useRef(0)
 
   React.useEffect(() => {
-    if (!scopeId || submitCount === 0 || !hasFieldErrors(errors)) return
-    if (handledSubmit.current === submitCount) return
-
-    handledSubmit.current = submitCount
-
-    const frame = window.requestAnimationFrame(() =>
+    if (submitCount === 0) {
+      handledSubmit.current = 0
+      return
+    }
+    if (!scopeId || !hasErrors || handledSubmit.current === submitCount) return
+    const frame = window.requestAnimationFrame(() => {
+      handledSubmit.current = submitCount
       focusFirstInvalidField(scopeId)
-    )
+    })
     return () => window.cancelAnimationFrame(frame)
-  }, [errors, scopeId, submitCount])
+  }, [hasErrors, scopeId, submitCount])
 
   return null
 }
@@ -233,11 +247,9 @@ function FormControl({
       'data-slot': 'form-control',
       id: formItemId,
       'aria-invalid': !!error,
-      // The message joins aria-describedby only once it exists, so an errored
-      // field is announced with its reason and a clean one is not left pointing
-      // at an id that renders nothing.
+      // After failed validation, announce the reason before the longer hint.
       'aria-describedby': error
-        ? `${formDescriptionId} ${formMessageId}`
+        ? `${formMessageId} ${formDescriptionId}`
         : formDescriptionId,
       ...props,
     },
@@ -278,8 +290,8 @@ function FormMessage({
       // Assertive live region: errors mount after a failed submit, and the
       // role makes screen readers announce them without waiting for focus to
       // reach the (aria-describedby-linked) control.
-      role='alert'
-      className={cn('text-destructive text-sm', className)}
+      role={error ? 'alert' : undefined}
+      className={cn('text-destructive text-sm wrap-anywhere', className)}
       {...props}
     >
       {typeof body === 'string' ? t(body) : body}

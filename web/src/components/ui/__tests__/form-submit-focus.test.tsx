@@ -59,7 +59,7 @@ function NamedForm({ label }: { label: string }) {
 }
 
 /** Same field, but the control is a non-focusable group wrapping a button. */
-function CompositeForm() {
+function CompositeForm({ reset = false }: { reset?: boolean }) {
   const form = useForm<Values>({ defaultValues: { name: '' } })
 
   return (
@@ -72,8 +72,12 @@ function CompositeForm() {
           render={({ field }) => (
             <FormItem>
               <FormLabel>{field.name}</FormLabel>
+              <button type='button'>Help</button>
               <FormControl>
                 <div role='group' aria-label='Endpoints'>
+                  <button type='button' disabled>
+                    Remove endpoint
+                  </button>
                   <button type='button'>Add endpoint</button>
                 </div>
               </FormControl>
@@ -82,6 +86,11 @@ function CompositeForm() {
           )}
         />
         <button type='submit'>Submit</button>
+        {reset && (
+          <button type='button' onClick={() => form.reset()}>
+            Reset
+          </button>
+        )}
       </form>
     </Form>
   )
@@ -133,5 +142,18 @@ describe('Form submit-error focus', () => {
         screen.getByRole('button', { name: 'Add endpoint' })
       )
     })
+  })
+
+  it('focuses the invalid control again after the form is reset and resubmitted', async () => {
+    render(<CompositeForm reset />)
+    await submitAndAwaitInvalid()
+    const add = screen.getByRole('button', { name: 'Add endpoint' })
+    await waitFor(() => expect(add).toHaveFocus())
+    const reset = screen.getByRole('button', { name: 'Reset' })
+    reset.focus()
+    fireEvent.click(reset)
+    expect(screen.queryByRole('alert')).toBeNull()
+    await submitAndAwaitInvalid()
+    await waitFor(() => expect(add).toHaveFocus())
   })
 })

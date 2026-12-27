@@ -36,6 +36,7 @@ export function DataTableViewOptions<TData>({
   const hideableColumns = table
     .getAllColumns()
     .filter((column) => column.accessorFn !== undefined && column.getCanHide())
+  if (hideableColumns.length === 0) return null
 
   return (
     <DropdownMenu modal={false}>
