@@ -59,10 +59,10 @@ container environment.
 | Variable | Default | Description |
 |:---------|:--------|:------------|
 | `PORT` | `4000` | HTTP listen port. |
-| `HOST` | platform-dependent | Empty = `127.0.0.1` on Windows dev builds (avoids firewall prompts), `0.0.0.0` on server platforms; explicit values always win; the shipped container configs set `0.0.0.0`. |
+| `HOST` | platform-dependent | Empty = `127.0.0.1` on Windows dev builds (avoids firewall prompts), `0.0.0.0` on server platforms; IPv6 addresses with or without brackets are supported. An explicit value takes precedence; the shipped container configs set `0.0.0.0`. |
 | `DATA_DIR` | `./data` | SQLite database and upload storage directory. |
 | `LOG_LEVEL` | `info` | slog threshold: `debug` / `info` / `warn` / `error`. |
-| `METAPI_HEALTHCHECK_URL` / `METAPI_HEALTHCHECK_PATH` | — / `/ready` | Override the container healthcheck target. |
+| `METAPI_HEALTHCHECK_URL` / `METAPI_HEALTHCHECK_PATH` | — / `/ready` | Override the container healthcheck target. The default `/ready` probe checks both status and database. An explicit URL or a different path accepts a direct 2xx response. Redirects are never followed. |
 | `SYSTEM_NAME`, `LOGO`, `FOOTER`, `ABOUT` | brand defaults | Optional site branding; runtime settings in the admin UI override these. |
 | `SERVER_ADDRESS` | empty | Public base URL used when the server has to build an absolute link back to itself (OAuth callbacks, exported key/backup URLs). Empty = derived from the request's `Host`; the scheme is direct TLS, or `X-Forwarded-Proto` when the request arrived from a `TRUSTED_PROXY_CIDRS` peer. `X-Forwarded-Host` is only a fallback (trusted proxy, empty `Host`) — direct clients cannot steer the exported URL. |
 

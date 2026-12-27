@@ -399,6 +399,8 @@ pg_dump -Fc 'postgres://<user>:<password>@<host>:5432/metapi?sslmode=require' > 
 - Metrics: `GET /metrics` needs no token and serves Prometheus text directly; see [API health](api/health.md#get-metrics) for the series contract. Scrape it from a network you control, or allowlist the path in your reverse proxy.
 - Docker healthcheck runs `metapi healthcheck`, which polls `/ready` every 30 seconds by default
 - Override the healthcheck target with `METAPI_HEALTHCHECK_URL` or `METAPI_HEALTHCHECK_PATH`
+- The default readiness probe checks the JSON status and database fields. It uses the configured listener address or the corresponding loopback address for a wildcard listener. Redirects fail the probe.
+- A missing `.env` is allowed. The server and healthcheck stop if a present file cannot be read or parsed.
 - Startup exits before binding the HTTP port when database bootstrap, runtime settings load, or runtime schema migration fails.
 - Admin events are logged in the database `events` table
 - Proxy request logs are stored in `proxy_logs`
